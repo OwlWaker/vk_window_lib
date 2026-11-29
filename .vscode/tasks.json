@@ -1,0 +1,19 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build with CMake",
+            "type": "shell",
+            "command": "cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON && cmake --build --preset macos --target vk_window_lib_example",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "CMake: Configure and build the desktop demo application",
+            "problemMatcher": ["$gcc"]
+        }
+    ]
+}
