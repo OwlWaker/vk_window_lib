@@ -1,0 +1,26 @@
+{
+    "configurations": [
+        {
+            "name": "Mac",
+            "includePath": [
+                "${workspaceFolder}/src",
+                "${workspaceFolder}/examples",
+                "${workspaceFolder}/include",
+                "${workspaceFolder}/deps",
+                "${workspaceFolder}/deps/glfw/include",
+                "${workspaceFolder}/out/macos",
+                "/opt/homebrew/include"
+            ],
+            "defines": [
+                "GLFW_EXPOSE_NATIVE_COCOA"
+            ],
+            "compileCommands": "${workspaceFolder}/out/macos/compile_commands.json",
+            "cStandard": "c17",
+            "cppStandard": "c++20",
+            "intelliSenseMode": "macos-clang-arm64",
+            "compilerPath": "/usr/bin/clang++",
+            "compilerArgs": ["-fblocks"]
+        }
+    ],
+    "version": 4
+}
