@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-#include "font.hpp"
+#include "text.hpp"
 #include "renderer.hpp"
 #include "triangle.hpp"
 #include "window.hpp"

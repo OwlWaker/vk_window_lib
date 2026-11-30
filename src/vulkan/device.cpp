@@ -18,11 +18,11 @@
 
 #include <vk_window_lib/graphics_device.hpp>
 
-#include "vulkan_device.hpp"
-#include "vulkan_image.hpp"
-#include "vulkan_shared_resources.hpp"
-#include "vulkan_test_hooks.hpp"
-#include "vulkan_validation.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/image.hpp"
+#include "vulkan/resources.hpp"
+#include "vulkan/test_hooks.hpp"
+#include "vulkan/validation.hpp"
 
 namespace vk_window_lib
 {

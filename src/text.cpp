@@ -4,8 +4,8 @@
 #include <unordered_set>
 #include <utility>
 
-#include "font.hpp"
-#include "glyph_atlas.hpp"
+#include "text.hpp"
+#include "vulkan/glyph_atlas.hpp"
 
 namespace vk_window_lib
 {

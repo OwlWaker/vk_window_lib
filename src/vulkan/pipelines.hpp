@@ -1,6 +1,6 @@
 #pragma once
 
-#include "vulkan_common.hpp"
+#include "vulkan/common.hpp"
 
 namespace vk_window_lib
 {

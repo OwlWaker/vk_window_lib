@@ -46,7 +46,7 @@ The public API includes:
 - Headers under `include/vk_window_lib/`.
 - The `vk_window_lib::vk_window_lib` target exported through CMake.
 
-Implementation details under `src/` and internal headers such as `vulkan_validation.hpp` and `vulkan_test_hooks.hpp` are not covered by any compatibility promise.
+Files under `src/`, including `src/vulkan/validation.hpp` and `src/vulkan/test_hooks.hpp`, are internal implementation details.
 
 ## Threading and Error Contracts
 
@@ -125,7 +125,7 @@ void OldFunction();
 - `include/vk_window_lib/` 下的头文件。
 - 通过 CMake 导出的 `vk_window_lib::vk_window_lib` 目标。
 
-`src/` 下的实现细节、`vulkan_validation.hpp`、`vulkan_test_hooks.hpp` 等内部头文件不构成兼容承诺。
+`src/` 下的文件是内部实现细节，包括 `src/vulkan/validation.hpp` 和 `src/vulkan/test_hooks.hpp`。
 
 ### 线程与错误契约
 

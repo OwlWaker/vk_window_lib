@@ -8,9 +8,9 @@
 #include <string_view>
 #include <tuple>
 
-#include "vulkan_device.hpp"
-#include "vulkan_pipelines.hpp"
-#include "vulkan_upload.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/pipelines.hpp"
+#include "vulkan/upload.hpp"
 
 namespace vk_window_lib
 {

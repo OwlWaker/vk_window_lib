@@ -9,10 +9,10 @@
 #include <string>
 #include <utility>
 
-#include "vulkan_device.hpp"
-#include "vulkan_image.hpp"
-#include "vulkan_shared_resources.hpp"
-#include "vulkan_upload.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/image.hpp"
+#include "vulkan/resources.hpp"
+#include "vulkan/upload.hpp"
 
 namespace vk_window_lib
 {

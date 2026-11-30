@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "platform.hpp"
-#include "vulkan_image.hpp"
+#include "vulkan/image.hpp"
 
 namespace vk_window_lib
 {

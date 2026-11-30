@@ -5,7 +5,7 @@ if(NOT DEFINED OUT OR NOT DEFINED PAIRS)
 endif()
 
 file(WRITE "${OUT}"
-    "// Embedded bytecode is generated at build time; the source files live in src/shaders\n"
+    "// Embedded bytecode is generated at build time; the source files live in src/vulkan/shaders\n"
     "#pragma once\n\n"
     "#include <cstddef>\n"
     "#include <cstdint>\n\n"
