@@ -5,8 +5,8 @@
 #include <memory>
 #include <utility>
 
-#include "vulkan_device.hpp"
-#include "vulkan_frame.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/frame.hpp"
 
 namespace vk_window_lib
 {

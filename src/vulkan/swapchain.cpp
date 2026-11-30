@@ -7,8 +7,8 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_metal.h>
 
-#include "vulkan_device.hpp"
-#include "vulkan_swapchain.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/swapchain.hpp"
 
 namespace vk_window_lib
 {

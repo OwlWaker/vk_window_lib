@@ -9,8 +9,8 @@
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/color_palette.hpp>
 
-#include "vulkan_test_hooks.hpp"
-#include "vulkan_validation.hpp"
+#include "vulkan/test_hooks.hpp"
+#include "vulkan/validation.hpp"
 
 namespace
 {

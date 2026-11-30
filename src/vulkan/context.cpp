@@ -1,19 +1,65 @@
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/graphics_device.hpp>
 
-#include "vulkan_context.hpp"
-#include "vulkan_shared_resources.hpp"
-#include "vulkan_state.hpp"
+#include "draw_list.hpp"
+#include "vulkan/context.hpp"
+#include "vulkan/device.hpp"
+#include "vulkan/frame.hpp"
+#include "vulkan/image.hpp"
+#include "vulkan/resources.hpp"
+#include "vulkan/swapchain.hpp"
 
 namespace vk_window_lib
 {
+/** @brief Owns shared backend resources plus the window-specific swapchain and frame slots in dependency order. */
+struct VulkanContextState
+{
+
+    /** @brief Retains the shared resources and initializes the window's swapchain state. */
+    explicit VulkanContextState(std::shared_ptr<VulkanSharedResources> resources, bool transparent);
+    /** @brief Waits for the device to stop, then destroys resources in reverse member order. */
+    ~VulkanContextState();
+
+    /** @brief Refuses further recording on a failed device, frame, or upload state. */
+    void RequireUsable() const;
+
+    /** @brief Checks whether the device and both command recording states can still be reused. */
+    bool IsUsable() const noexcept;
+    /** @brief Records the queue this window borrows exclusively or falls back to. */
+    void SetQueue(QueueLease lease) noexcept;
+    /** @brief Borrows the queue used for submission and presentation. */
+    VkQueue GetQueue() const noexcept
+    {
+        return queue_.queue;
+    }
+    /** @brief Borrows the family index of the submission queue. */
+    uint32_t GetQueueFamily() const noexcept
+    {
+        return queue_.family;
+    }
+    /** @brief Owns the shared backend resources; destroyed last. */
+    const std::shared_ptr<VulkanSharedResources> shared;
+    /** @brief Surface, presentable images, and linear canvas. Frame slots are destroyed before them. */
+    SwapchainResources swapchain_resources;
+    /** @brief Window frame slots using the shared upload context. */
+    FrameScheduler frames;
+
+  private:
+    QueueLease queue_{};
+};
+
 namespace
 {
 /** @brief Vulkan resources shared on the main thread; recreated by the next window after the last one releases them. */
@@ -350,5 +396,327 @@ void VulkanContext::AbortFrame() noexcept
     const bool aborted = s.frames.AbortRecording(*s.shared->device_resources);
 
     if (aborted && s.IsUsable()) s.swapchain_resources.RequestRebuild();
+}
+
+static Vec4 ToVulkanColor(LinearColor color)
+{
+    return {color.r, color.g, color.b, color.a};
+}
+
+static Vec4 ToVulkanRadii(CornerRadii radii)
+{
+    // Converts the public clockwise order into the quadrant order expected by the shader.
+    return {radii.bottom_right, radii.top_right, radii.bottom_left, radii.top_left};
+}
+
+static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, const void* vertices,
+                         std::size_t vertex_bytes, int vertex_count, const void* push, uint32_t push_size)
+{
+    s.RequireUsable();
+
+    if (!s.frames.IsActive()) throw UsageError("Drawing requires an active frame");
+
+    if (vertex_count <= 0 || !vertices) return;
+
+    const auto allocation = s.frames.AllocateVertices(*s.shared->device_resources, vertices, vertex_bytes);
+
+    s.frames.QueueGeometry(pipeline, layout, descriptor, allocation.buffer, allocation.offset, vertex_bytes, static_cast<uint32_t>(vertex_count),
+                           push, push_size);
+}
+
+static void DrawShapeGeometry(VulkanContextState& s, const ShapeVertex* vertices, std::size_t vertex_bytes, int vertex_count,
+                              const ShapeUniform& uniform)
+{
+    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    DrawGeometry(s, pipelines.shape_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, vertices, vertex_bytes, vertex_count, &uniform,
+                 sizeof(uniform));
+}
+
+static ShapeVertex MakeShapeVertex(const Transform2D& transform, Point local)
+{
+    const auto screen = transform.ToTransformed(local);
+    return {local.x, local.y, screen.x, screen.y};
+}
+
+static void FillShapeVertices(ShapeVertex (&vertices)[6], const Transform2D& transform, Rect coverage)
+{
+    const auto corners = GetRectCorners(coverage);
+    vertices[0] = MakeShapeVertex(transform, corners[0]);
+    vertices[1] = MakeShapeVertex(transform, corners[1]);
+    vertices[2] = MakeShapeVertex(transform, corners[2]);
+    vertices[3] = vertices[0];
+    vertices[4] = vertices[2];
+    vertices[5] = MakeShapeVertex(transform, corners[3]);
+}
+
+static void DrawRectCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    const Rect rect = command.rect;
+
+    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
+
+    ShapeUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.rect_pos = {rect.x, rect.y};
+    uniform.rect_size = {rect.w, rect.h};
+    uniform.radius = ToVulkanRadii(command.radii);
+    uniform.color = ToVulkanColor(command.color);
+    uniform.border_color = ToVulkanColor(command.border);
+    uniform.border_width = command.border_width;
+    uniform.mode = ShapeMode::Rect;
+
+    ShapeVertex vertices[6];
+    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
+    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+}
+
+static void DrawShadowCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    const Rect rect = command.rect;
+
+    if (command.spread <= 0.0f) return;
+
+    ShapeUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.rect_pos = {rect.x, rect.y};
+    uniform.rect_size = {rect.w, rect.h};
+    uniform.radius = ToVulkanRadii(command.radii);
+    uniform.color = ToVulkanColor(command.color);
+    uniform.shadow_spread = command.spread;
+    uniform.mode = ShapeMode::Shadow;
+
+    ShapeVertex vertices[6];
+    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
+    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+}
+
+static void DrawLineCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    if (command.thickness <= 0.0f) return;
+
+    ShapeUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.color = ToVulkanColor(command.color);
+    uniform.line_p0 = {command.from.x, command.from.y};
+    uniform.line_p1 = {command.to.x, command.to.y};
+    uniform.thickness = command.thickness;
+    uniform.mode = ShapeMode::Line;
+
+    ShapeVertex vertices[6];
+    FillShapeVertices(vertices, command.transform, command.coverage_bounds);
+    DrawShapeGeometry(s, vertices, sizeof(vertices), 6, uniform);
+}
+
+static void DrawTextCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    if (!command.texture || command.text_vertices.empty()) return;
+
+    if (command.texture->device_owner != s.shared->device_resources) throw UsageError("Texture belongs to a different Vulkan device");
+
+    if (command.text_vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        throw UsageError("Too many vertices in a single draw");
+    }
+
+    TextUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.text_color = ToVulkanColor(command.color);
+    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    s.frames.RetainTexture(command.texture);
+    DrawGeometry(s, pipelines.font_pipeline, pipelines.font_layout, command.texture->set.Get(), command.text_vertices.data(),
+                 command.text_vertices.size() * sizeof(TextureVertex), static_cast<int>(command.text_vertices.size()), &uniform, sizeof(uniform));
+}
+
+static void DrawTextureCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    if (!command.texture) return;
+
+    if (command.texture->device_owner != s.shared->device_resources) throw UsageError("Texture belongs to a different Vulkan device");
+
+    if (command.texture->set.Get() == VK_NULL_HANDLE) throw UsageError("Texture has no sampler descriptor");
+
+    TextUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.text_color = ToVulkanColor(command.tint);
+
+    if (command.nearest) uniform.use_nearest = 1.0f;
+
+    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    s.frames.RetainTexture(command.texture);
+    DrawGeometry(s, pipelines.texture_pipeline, pipelines.font_layout, command.texture->set.Get(), command.texture_quad.data(),
+                 sizeof(command.texture_quad), 6, &uniform, sizeof(uniform));
+}
+
+static void DrawMeshCommand(VulkanContextState& s, const DrawCommand& command)
+{
+    if (command.mesh.empty()) return;
+
+    if (command.mesh.size() % 3 != 0 || command.mesh.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        throw UsageError("Invalid triangle mesh size");
+    }
+    CoverageUniform uniform{};
+    uniform.resolution = s.frames.GetResolution();
+    uniform.color = ToVulkanColor(command.color);
+    const PipelineSet pipelines = s.shared->pipelines.GetPipelines();
+    DrawGeometry(s, pipelines.coverage_pipeline, pipelines.shape_layout, VK_NULL_HANDLE, command.mesh.data(),
+                 command.mesh.size() * sizeof(CoverageVertex), static_cast<int>(command.mesh.size()), &uniform, sizeof(uniform));
+}
+
+static void ClearCommand(VulkanContextState& s, PixelRegion region)
+{
+    VkClearRect clear_rect{};
+    clear_rect.rect = ToVulkanRect(region);
+    clear_rect.baseArrayLayer = 0;
+    clear_rect.layerCount = 1;
+    VkClearAttachment attachment{};
+    attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    attachment.colorAttachment = 0;
+    attachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    // Emit the pending batched draws first, then clear the pixels to preserve call order.
+    s.frames.FlushGeometry();
+    vkCmdClearAttachments(s.frames.GetCommandBuffer(s.frames.GetCurrentSlot()), 1, &attachment, 1, &clear_rect);
+}
+
+void VulkanContext::ExecuteDrawList(const DrawList& list)
+{
+    VulkanContextState& s = *state_;
+    s.RequireUsable();
+    for (const auto& command : list.GetCommands())
+    {
+        if (command.op == DrawOp::Clear)
+        {
+            ClearCommand(s, command.clear_region);
+            continue;
+        }
+        if (command.scissor.width <= 0 || command.scissor.height <= 0) continue;
+
+        s.frames.SetScissor(ToVulkanRect(command.scissor));
+        switch (command.op)
+        {
+        case DrawOp::Clear: break;
+        case DrawOp::Rect: DrawRectCommand(s, command); break;
+        case DrawOp::Shadow: DrawShadowCommand(s, command); break;
+        case DrawOp::Line: DrawLineCommand(s, command); break;
+        case DrawOp::Text: DrawTextCommand(s, command); break;
+        case DrawOp::Mesh: DrawMeshCommand(s, command); break;
+        case DrawOp::Texture: DrawTextureCommand(s, command); break;
+        }
+    }
+}
+
+static std::uint8_t LinearToSrgb(float value)
+{
+    value = std::clamp(value, 0.0f, 1.0f);
+    if (value <= 0.0031308f) return static_cast<std::uint8_t>(value * 12.92f * 255.0f + 0.5f);
+
+    return static_cast<std::uint8_t>((1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f) * 255.0f + 0.5f);
+}
+
+std::vector<std::uint8_t> VulkanContext::ReadPixels(PixelRegion region) const
+{
+    VulkanContextState& s = *state_;
+    s.RequireUsable();
+
+    if (s.frames.IsActive()) throw UsageError("ReadPixels requires an idle window");
+
+    auto& swapchain = s.swapchain_resources;
+
+    if (!swapchain.CanRedrawRegion()) throw UsageError("ReadPixels requires a presented frame");
+
+    const auto extent = swapchain.GetExtent();
+    if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 || static_cast<uint32_t>(region.x + region.width) > extent.width ||
+        static_cast<uint32_t>(region.y + region.height) > extent.height)
+    {
+        throw UsageError("ReadPixels region exceeds the canvas");
+    }
+
+    auto& device_resources = *s.shared->device_resources;
+    const VkDevice device = device_resources.GetDevice();
+    const VkQueue queue = s.GetQueue();
+    const VkResult wait_result = vkQueueWaitIdle(queue);
+    device_resources.ObserveResult(wait_result);
+    Check(wait_result, "Cannot wait for the window queue before reading pixels");
+
+    const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * 8;
+    BufferAllocation buffer = CreateBuffer(device_resources.GetPhysicalDevice(), device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+
+    CommandPoolOwner pool({device});
+    VkCommandPoolCreateInfo pool_ci{};
+    pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_ci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pool_ci.queueFamilyIndex = s.GetQueueFamily();
+    Check(vkCreateCommandPool(device, &pool_ci, nullptr, pool.Put()), "Cannot create the readback command pool");
+
+    CommandBufferOwner command({device, pool.Get()});
+    VkCommandBufferAllocateInfo command_ci{};
+    command_ci.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    command_ci.commandPool = pool.Get();
+    command_ci.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    command_ci.commandBufferCount = 1;
+    Check(vkAllocateCommandBuffers(device, &command_ci, command.Put()), "Cannot allocate the readback command buffer");
+
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    Check(vkBeginCommandBuffer(command, &begin), "Cannot begin the readback command buffer");
+
+    const auto& canvas = swapchain.GetCanvas();
+    const VkImageLayout canvas_layout = swapchain.GetCanvasLayout();
+    VkAccessFlags source_access = VK_ACCESS_TRANSFER_READ_BIT;
+    VkPipelineStageFlags source_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+
+    if (canvas_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+    {
+        source_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        source_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    }
+    TransitionImage(command, canvas.image, canvas_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, source_access, source_stage,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    swapchain.SetCanvasLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageOffset = {region.x, region.y, 0};
+    copy.imageExtent = {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height), 1};
+    vkCmdCopyImageToBuffer(command, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.buffer, 1, &copy);
+    Check(vkEndCommandBuffer(command), "Cannot end the readback command buffer");
+
+    VkFenceCreateInfo fence_ci{};
+    fence_ci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    FenceOwner fence({device});
+    Check(vkCreateFence(device, &fence_ci, nullptr, fence.Put()), "Cannot create the readback fence");
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.commandBufferCount = 1;
+    const VkCommandBuffer command_buffer = command;
+    submit.pCommandBuffers = &command_buffer;
+    const VkFence readback_fence = fence;
+    Check(vkQueueSubmit(queue, 1, &submit, readback_fence), "Cannot submit the readback command");
+    Check(vkWaitForFences(device, 1, &readback_fence, VK_TRUE, UINT64_MAX), "Cannot wait for the readback fence");
+
+    const auto* source = static_cast<const std::uint16_t*>(buffer.mapped);
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4);
+
+    for (std::size_t index = 0; index < pixels.size(); index += 4)
+    {
+        const float alpha = float(source[index + 3]) / 65535.0f;
+        float red = float(source[index + 0]) / 65535.0f;
+        float green = float(source[index + 1]) / 65535.0f;
+        float blue = float(source[index + 2]) / 65535.0f;
+
+        if (alpha > 0.0f)
+        {
+            red /= alpha;
+            green /= alpha;
+            blue /= alpha;
+        }
+        pixels[index + 0] = LinearToSrgb(red);
+        pixels[index + 1] = LinearToSrgb(green);
+        pixels[index + 2] = LinearToSrgb(blue);
+        pixels[index + 3] = static_cast<std::uint8_t>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+    }
+    return pixels;
 }
 }

@@ -7,7 +7,7 @@
 
 #include "draw_list.hpp"
 #include "vk_window_lib_spirv.h"
-#include "vulkan_pipelines.hpp"
+#include "vulkan/pipelines.hpp"
 
 namespace vk_window_lib
 {

@@ -4,6 +4,12 @@ English | [中文](#中文)
 
 This project's first public release is `0.1.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 0.1.3
+
+- Consolidate per-window Vulkan state, draw command recording, and canvas readback in the Vulkan context implementation.
+- Group private Vulkan headers and shader sources under `src/vulkan/` and use matching names for implementation and header pairs.
+- Standardize source file names and use the `_macos` suffix for files dedicated to macOS system frameworks.
+
 ## 0.1.2
 
 - Add a geometry test covering triangle coverage, scissor clipping, transforms, and pixel-region rounding.
@@ -55,6 +61,12 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `0.1.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 0.1.3
+
+- 将每窗口 Vulkan 状态、绘制命令录制和画布回读合并到 Vulkan 上下文的实现文件中。
+- 将 Vulkan 私有头文件和着色器源码归到 `src/vulkan/`，对应的实现与头文件使用相同的基名。
+- 统一源码文件命名，专门对接 macOS 系统框架的文件使用 `_macos` 后缀。
 
 ### 0.1.2
 

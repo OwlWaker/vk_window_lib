@@ -1,4 +1,4 @@
-set(SHADER_SOURCE_DIR "${PROJECT_SOURCE_DIR}/src/shaders")
+set(SHADER_SOURCE_DIR "${PROJECT_SOURCE_DIR}/src/vulkan/shaders")
 set(SPV_DIR "${PROJECT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SPV_DIR}")
 

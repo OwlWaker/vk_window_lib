@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "font.hpp"
+#include "text.hpp"
 
 namespace vk_window_lib
 {

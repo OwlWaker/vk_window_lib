@@ -12,10 +12,10 @@
 
 #include <vk_window_lib/texture.hpp>
 
-#include "font.hpp"
-#include "glyph_atlas.hpp"
-#include "vulkan_image.hpp"
-#include "vulkan_shared_resources.hpp"
+#include "text.hpp"
+#include "vulkan/glyph_atlas.hpp"
+#include "vulkan/image.hpp"
+#include "vulkan/resources.hpp"
 
 namespace vk_window_lib
 {
