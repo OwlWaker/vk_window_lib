@@ -177,6 +177,12 @@ PixelRegion ToClippedPixelRegion(FramebufferRect input, PixelSize target)
     return {left, top, std::max(0, right - left), std::max(0, bottom - top)};
 }
 
+bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept
+{
+    return region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 && region.x <= target.width && region.y <= target.height &&
+           region.width <= target.width - region.x && region.height <= target.height - region.y;
+}
+
 Point::Point(float x, float y) : x(x), y(y) {}
 
 Point Point::operator+(Point o) const

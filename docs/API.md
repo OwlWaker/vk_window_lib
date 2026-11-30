@@ -151,7 +151,7 @@ The library computes the integer pixel font size used for caching as `floor(logi
 
 Glyphs are stored in the atlas by pixel font size. `FontConfig::max_size_caches` limits the number of published font sizes; when the limit is exceeded, the other least recently prepared font sizes are evicted. Prepare the full text needed for each round before drawing, and make sure the budget can hold the set of glyphs used at the same time.
 
-When the atlas cannot append glyphs, `CacheText` rebuilds that font size with the glyphs from this request. A successful rebuild evicts the other glyphs of that font size. A cache or upload failure keeps the previously published glyphs. IsFontCached checks the complete input including line breaks, and DrawText validates and draws line by line.
+When the atlas cannot append glyphs, `CacheText` rebuilds that font size with the glyphs from this request. A successful rebuild evicts the other glyphs of that font size. A cache or upload failure keeps the previously published glyphs. Both `IsFontCached` and `DrawText` check the cached line break marker when the input contains a newline. `DrawText` checks all lines before recording them.
 
 `rect.y` in `DrawText` is the top of the first line's layout box, and the first baseline is `rect.y + GetLineMetrics(size).ascent`. `rect.x/w` determines the horizontal alignment range of each line; `rect.h` does not participate in vertical centering, clipping, or line wrapping. Only `\n` breaks lines explicitly; there is no automatic wrapping or ellipsis. `line_spacing` must be a finite positive number, and the distance between adjacent baselines is `GetLineHeight(size) × line_spacing`. An invalid `TextAlign` value throws `UsageError`.
 
@@ -355,7 +355,7 @@ if (task.IsReady())
 
 ### Event Queue and Capacity
 
-Each native notification is converted by the library into a `WindowEvent` and queued into the corresponding window's event queue. No user code runs inside native callbacks.
+The library converts native notifications into `WindowEvent` entries for the corresponding window's queue. A callback registered through `SetLiveResizeCallback` runs inside the native interactive resize callback.
 
 Each `Application::PollEvents` performs the following steps in order:
 
@@ -552,10 +552,10 @@ void SetLiveResizeCallback(std::function<void()> callback);
 | Present | Submits the current window frame and requests presentation; the display may show the image only later |
 | NeedsPresentationRetry | Queries whether presentation for the window needs a retry; the application decides when to call Redraw next |
 | CancelDrawing | Discards the current unsubmitted recording and keeps the previous canvas contents |
-| GetRenderStats | Cumulative counters for this window's backend; not single-frame statistics for the last frame |
+| GetRenderStats | Cumulative drawing and presentation counters for the window and upload counters for the shared device |
 | ReadPixels | Waits for the owning window queue outside a frame, then reads back a physical pixel region of the canvas as top-left-origin, straight sRGB RGBA8; requires a successfully submitted frame |
-| GetDroppedEventCount | Number of events dropped because of the event queue capacity limit since the window was created |
-| SetLiveResizeCallback | Called synchronously inside the native size callback of AppKit interactive resize; callback exceptions are reported on the next PollEvents |
+| GetDroppedEventCount | Number of events dropped because of the event queue capacity limit since the window was created. Call on the main thread |
+| SetLiveResizeCallback | Runs synchronously inside AppKit's interactive resize callback. The next PollEvents reports exceptions. Replacing or clearing a running callback takes effect for subsequent resize events |
 
 The `region` of `ReadPixels` uses framebuffer physical pixel coordinates with the origin at the top-left, and the right and bottom edges are exclusive. `x` and `y` must be non-negative, `width` and `height` must be positive, and the region must not exceed `GetPixelSize()`. The window must not be in an active drawing, and at least one frame must have been submitted successfully; otherwise `UsageError` is thrown. The return value is row-major with 4 bytes per pixel, has length `width * height * 4`, and the colors are straight sRGB RGBA8. The function waits for the owning window queue to become idle, so it suits screenshots and tests, not per-frame capture.
 
@@ -750,7 +750,7 @@ void SetBackdrop(const WindowBackdropOptions& options);
 | SetSizeLimits | Validates and applies the limits, clamping the current size while windowed; only updates the limits while in system fullscreen |
 | SetTitle | Copies the title text, which must not contain NUL; the system title value can still be changed when title_visible=false |
 | SetTitlebarRegion | Sets the hit region of the self-drawn title bar; a left-button press on it drags the window automatically, and a double click performs the system title bar action. Disabled when width or height is not positive |
-| SetBackdrop | Switches the window background effect and rebuilds the native view; materials other than None require a transparent framebuffer enabled when the window was created. None only removes the effect and does not change the transparency capability |
+| SetBackdrop | Switches the window background effect. A non-None material requires a transparent framebuffer enabled at window creation. None removes the effect and preserves framebuffer transparency. The previous effect stays active if creating the replacement fails |
 
 ### Window Queries
 
@@ -877,7 +877,7 @@ vk_window_lib::Window window({.width = 800,
 
 When `material` is not `None`, the window automatically uses a transparent framebuffer, so `transparent` does not need to be set at the same time, and the title bar is hidden automatically. The effect view sits below the Vulkan content; a non-Glass whole-window background usually uses `BehindWindow`, and only transparent or semi-transparent drawn pixels reveal the blur. The system "Reduce Transparency" accessibility setting takes effect. `blending`, `state`, and `emphasized` apply only to non-Glass materials (including the old-system fallback of Glass); Glass uses `glass_style`, `tint`, `interactive`, and `corner_radius`.
 
-`SetBackdrop` can switch materials at runtime and rebuilds the native effect view; materials other than `None` require a transparent framebuffer enabled when the window was created (`transparent=true` or a `backdrop` that is not `None`). Switching back to `None` only removes the effect view, and the window still keeps a transparent framebuffer. Glass falls back to `UnderWindowBackground` on older systems, where `glass_style`, `tint`, and `interactive` have no effect.
+`SetBackdrop` can switch materials at runtime and rebuilds the native effect view. A non-`None` material requires a transparent framebuffer at window creation. Use `transparent=true` or a non-`None` `backdrop` to enable it. Switching to `None` removes the effect view and preserves framebuffer transparency. On older systems, Glass uses the `UnderWindowBackground` fallback and passes `blending` to AppKit, which can select a mode supported by the material. The `glass_style`, `tint`, and `interactive` options apply to native Glass.
 
 The blur radius is determined by the system material; AppKit does not expose an arbitrary radius parameter, and this library only uses public APIs.
 
@@ -1377,7 +1377,7 @@ public:
 
 ### `RenderStats`
 
-RenderStats is a cumulative snapshot of the backend since creation, with no reset interface. Comparing two snapshots can estimate the work done over a period. Vulkan counts draws, after batching, that are written into command buffers and whole-canvas presentation conversions, and upload bytes include staging buffer alignment padding. Frames canceled before the backend starts executing do not increase the draw count, while backend recording or execution already completed before a failed submission still counts.
+RenderStats contains cumulative counters. `recorded_draws` and `presentation_copy_pixels` count work since the window was created. `texture_upload_bytes`, `upload_submissions`, and `upload_wait_ms` cover the shared device, including uploads from other windows and glyph atlases. Comparing two snapshots gives the work over an interval. Draws are counted after batching. Upload bytes include staging buffer alignment padding. Frames canceled before backend execution add no draws, while work recorded or executed before a submission failure still counts.
 
 ```cpp
 struct RenderStats
@@ -1578,7 +1578,7 @@ Window 自行取得共享运行环境，单窗口程序不必另建 Application�
 
 字形按像素字号存入图集。`FontConfig::max_size_caches` 限制已发布的字号数量，超过上限时淘汰最近最少准备的其他字号。每轮绘制前准备本轮需要的全文，并确保预算能容纳同时使用的字形集合。
 
-图集无法追加字形时，`CacheText` 会用本次请求的字形重建该字号。重建成功会淘汰该字号的其他字形。缓存或上传失败会保留之前发布的字形。IsFontCached 检查包括换行在内的完整输入，DrawText 按行校验和绘制。
+图集无法追加字形时，`CacheText` 会用本次请求的字形重建该字号。重建成功会淘汰该字号的其他字形。缓存或上传失败会保留之前发布的字形。输入包含换行时，`IsFontCached` 和 `DrawText` 都会检查换行标记是否已缓存。`DrawText` 在录制前检查所有行。
 
 `DrawText` 的 `rect.y` 是首行排版顶部，首条基线为 `rect.y + GetLineMetrics(size).ascent`。`rect.x/w` 决定每一行的水平对齐范围，`rect.h` 不参与垂直居中、裁剪或折行。只有 `\n` 显式换行；不自动换行或添加省略号。`line_spacing` 须为有限正数，相邻基线间距为 `GetLineHeight(size) × line_spacing`。非法的 `TextAlign` 值会抛出 `UsageError`。
 
@@ -1782,7 +1782,7 @@ if (task.IsReady())
 
 #### 事件队列与容量
 
-每条原生通知由库转换为 `WindowEvent` 并排入对应窗口的事件队列。原生回调内不执行用户代码。
+库将原生通知转换为 `WindowEvent`，排入对应窗口的队列。通过 `SetLiveResizeCallback` 注册的回调在原生交互缩放回调中执行。
 
 每次 `Application::PollEvents` 依次执行以下步骤：
 
@@ -1979,10 +1979,10 @@ void SetLiveResizeCallback(std::function<void()> callback);
 | Present | 提交当前窗口帧并请求呈现；显示器可能稍后才显示画面 |
 | NeedsPresentationRetry | 查询窗口呈现是否待重试；应用决定下次调用 Redraw 的时间 |
 | CancelDrawing | 放弃当前未提交的录制，保留上次画布内容 |
-| GetRenderStats | 本窗口后端的累计计数；不是上一帧的单帧统计 |
+| GetRenderStats | 窗口的累计绘制与呈现计数，以及共享设备的累计上传计数 |
 | ReadPixels | 帧外等待所属窗口队列后，把画布物理像素区域回读为左上原点、直通 sRGB RGBA8；要求已经成功提交过画面 |
-| GetDroppedEventCount | 自窗口创建以来因事件队列容量上限丢弃的事件数量 |
-| SetLiveResizeCallback | 在 AppKit 交互缩放的原生尺寸回调内同步调用；回调异常延迟到下一次 PollEvents 报告 |
+| GetDroppedEventCount | 自窗口创建以来因事件队列容量上限丢弃的事件数量。在主线程调用 |
+| SetLiveResizeCallback | 在 AppKit 交互缩放的原生尺寸回调内同步执行。下一次 PollEvents 报告回调异常。替换或清除正在运行的回调从后续缩放事件开始生效 |
 
 `ReadPixels` 的 `region` 使用帧缓冲物理像素坐标，原点在左上，右边界和下边界为开区间。`x`、`y` 必须非负，`width`、`height` 必须为正，且区域不能超出 `GetPixelSize()`。调用时窗口不能处于活动绘制，并且至少成功提交过一帧；不满足时抛 `UsageError`。返回值按行排列、每像素 4 字节，长度为 `width * height * 4`，颜色为直通 sRGB RGBA8。该函数会等待所属窗口队列空闲，适合截图和测试，不适合每帧采集。
 
@@ -2177,7 +2177,7 @@ void SetBackdrop(const WindowBackdropOptions& options);
 | SetSizeLimits | 校验并应用限制，窗口化时夹紧当前尺寸；系统全屏期间仅更新限制 |
 | SetTitle | 复制标题文本，禁止包含 NUL；title_visible=false 时仍可修改系统标题值 |
 | SetTitlebarRegion | 设置自绘标题栏的命中区域；左键按下命中时自动拖动窗口，双击执行系统标题栏动作。宽或高非正时禁用 |
-| SetBackdrop | 切换窗口背景效果并重建原生视图；非 None 材质要求窗口创建时启用透明帧缓冲。None 只移除效果，不改变透明能力 |
+| SetBackdrop | 切换窗口背景效果。非 None 材质要求窗口创建时启用透明帧缓冲。None 移除效果并保留帧缓冲的透明能力。新视图创建失败时保留原来的效果 |
 
 #### 窗口查询
 
@@ -2304,7 +2304,7 @@ vk_window_lib::Window window({.width = 800,
 
 `material` 非 `None` 时窗口自动使用透明帧缓冲，因此无需同时设置 `transparent`，标题栏也会自动隐藏。效果视图位于 Vulkan 内容下方；非 Glass 的整窗背景通常使用 `BehindWindow`，只有透明或半透明的绘制像素才会露出模糊。系统“降低透明度”辅助功能生效。`blending`、`state` 和 `emphasized` 仅用于非 Glass 材质（含 Glass 的旧系统回退）；Glass 使用 `glass_style`、`tint`、`interactive` 和 `corner_radius`。
 
-`SetBackdrop` 可在运行时切换材质并重建原生效果视图；非 `None` 材质要求窗口创建时已启用透明帧缓冲（`transparent=true` 或非 `None` 的 `backdrop`）。切换回 `None` 只移除效果视图，窗口仍保持透明帧缓冲。Glass 在旧系统回退为 `UnderWindowBackground`，此时 `glass_style`、`tint` 和 `interactive` 不生效。
+`SetBackdrop` 可在运行时切换材质并重建原生效果视图。非 `None` 材质要求窗口创建时启用透明帧缓冲，可通过 `transparent=true` 或非 `None` 的 `backdrop` 开启。切换回 `None` 会移除效果视图并保留帧缓冲的透明能力。旧系统上，Glass 回退为 `UnderWindowBackground`，并将 `blending` 传给 AppKit，系统可为材质选择支持的模式。`glass_style`、`tint` 和 `interactive` 用于原生 Glass。
 
 模糊半径由系统材质决定，AppKit 不提供任意半径参数；本库只使用公开 API。
 
@@ -2804,7 +2804,7 @@ public:
 
 #### `RenderStats`
 
-RenderStats 是后端自创建以来的累计快照，无清零接口。比较两次快照的差值可估算一个时间段内的工作量。Vulkan 按合批后写入命令缓冲的绘制和整幅呈现转换计数，上传字节包含暂存缓冲对齐填充。后端开始执行前取消的帧不增加绘制计数，提交失败前已经完成的后端录制或执行仍计入。
+RenderStats 提供累计计数。`recorded_draws` 和 `presentation_copy_pixels` 记录窗口创建以来的工作。`texture_upload_bytes`、`upload_submissions` 和 `upload_wait_ms` 涵盖共享设备，包括其他窗口和字形图集的上传。两次快照的差值反映该时间段的工作量。绘制次数在合批后计算，上传字节包含暂存缓冲对齐填充。后端开始执行前取消的帧不增加绘制计数，提交失败前已录制或执行的工作仍计入。
 
 ```cpp
 struct RenderStats

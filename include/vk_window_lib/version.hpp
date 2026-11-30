@@ -8,7 +8,7 @@
 /** @brief Current public API minor version. */
 #define VK_WINDOW_LIB_VERSION_MINOR 0
 /** @brief Current public API patch version. */
-#define VK_WINDOW_LIB_VERSION_PATCH 3
+#define VK_WINDOW_LIB_VERSION_PATCH 4
 /** @brief Marks a public interface scheduled for removal in the next major or minor version. */
 #define VK_WINDOW_LIB_DEPRECATED(message) [[deprecated(message)]]
 

@@ -334,11 +334,6 @@ void DeviceResources::ObserveException(const std::exception_ptr& error) noexcept
     }
 }
 
-DeviceResources::~DeviceResources()
-{
-    if (debug_messenger_ && destroy_debug_messenger_ && instance_) destroy_debug_messenger_(instance_, debug_messenger_, nullptr);
-}
-
 void DeviceResources::CreateInstance()
 {
     if (instance_) throw UsageError("Device resource initialization cannot be repeated");
@@ -397,9 +392,12 @@ void DeviceResources::CreateInstance()
     {
         auto create_messenger =
             reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance_, "vkCreateDebugUtilsMessengerEXT"));
-        destroy_debug_messenger_ =
+        auto destroy_messenger =
             reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));
-        if (!create_messenger || !destroy_debug_messenger_) throw Error("Cannot load the debug messenger entry points");
+
+        if (!create_messenger || !destroy_messenger) throw Error("Cannot load the debug messenger entry points");
+
+        debug_messenger_.SetDeleter({instance_.Get(), destroy_messenger});
 
         VkDebugUtilsMessengerCreateInfoEXT messenger_ci{};
         messenger_ci.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
@@ -407,7 +405,7 @@ void DeviceResources::CreateInstance()
         messenger_ci.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                                    VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
         messenger_ci.pfnUserCallback = DebugMessageCallback;
-        Check(create_messenger(instance_, &messenger_ci, nullptr, &debug_messenger_), "Cannot create the debug messenger");
+        Check(create_messenger(instance_, &messenger_ci, nullptr, debug_messenger_.Put()), "Cannot create the debug messenger");
     }
 }
 

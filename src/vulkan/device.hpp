@@ -49,9 +49,6 @@ struct DeviceResources
     DeviceResources() = default;
     DeviceResources(const DeviceResources&) = delete;
     DeviceResources& operator=(const DeviceResources&) = delete;
-    /** @brief Releases the optional validation layer debug messenger. */
-    ~DeviceResources();
-
     /** @brief Creates a Vulkan instance that supports Metal surfaces and requests the available portability extensions. */
     void CreateInstance();
     /** @brief Creates a logical device and acquires the queue chosen during surface validation. */
@@ -101,7 +98,20 @@ struct DeviceResources
         bool leased = false;
     };
 
+    struct DebugMessengerDeleter
+    {
+        VkInstance instance = VK_NULL_HANDLE;
+        PFN_vkDestroyDebugUtilsMessengerEXT destroy = nullptr;
+
+        void operator()(VkDebugUtilsMessengerEXT messenger) const noexcept
+        {
+            if (messenger != VK_NULL_HANDLE) destroy(instance, messenger, nullptr);
+        }
+    };
+
     InstanceOwner instance_;
+    /** @brief Keeps validation active through logical device destruction. */
+    VulkanHandleOwner<VkDebugUtilsMessengerEXT, DebugMessengerDeleter> debug_messenger_;
     DeviceOwner device_;
     VkPhysicalDevice physical_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
@@ -112,8 +122,6 @@ struct DeviceResources
     SamplerOwner nearest_sampler_;
     /** @brief Owns only the current pool. Allocated atlases independently retain the pools they use. */
     std::shared_ptr<DescriptorPoolOwner> descriptor_pool_;
-    VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
-    PFN_vkDestroyDebugUtilsMessengerEXT destroy_debug_messenger_ = nullptr;
     bool unusable_ = false;
     bool lost_ = false;
 };

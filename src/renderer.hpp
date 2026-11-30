@@ -148,6 +148,8 @@ class Renderer
 
     /** @brief Loads the window's configured font on demand and creates the glyph atlas manager. */
     FontRenderer& GetFont();
+    /** @brief Finds the window's configured font without loading it. */
+    FontRenderer* FindFont() const;
 
     /** @brief Borrowed by the font and drawing commands; must be destroyed after those members. */
     VulkanContext backend_;

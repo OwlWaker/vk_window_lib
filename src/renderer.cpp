@@ -573,7 +573,7 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
 
     if (line_spacing <= 0.0f) throw UsageError("Line spacing must be positive");
 
-    if (text.find_first_not_of('\n') == std::string_view::npos) return;
+    if (text.empty()) return;
 
     // All lines must pass cache validation before recording can start.
     FontRenderer& font = GetFont();
@@ -690,11 +690,7 @@ void Renderer::RemoveTextCache(std::string_view text, float font_size)
     RequireIdle("RemoveTextCache");
     const int font_pixel_size = ToPixelFontSize(font_size);
 
-    FontRenderer* font = font_;
-
-    if (!font) font = backend_.FindFont(font_path_, font_config_);
-
-    if (font) font->RemoveTextCache(text, font_pixel_size);
+    if (auto* font = FindFont()) font->RemoveTextCache(text, font_pixel_size);
 }
 
 bool Renderer::IsFontCached(std::string_view text, float font_size)
@@ -703,11 +699,15 @@ bool Renderer::IsFontCached(std::string_view text, float font_size)
     const int font_pixel_size = ToPixelFontSize(font_size);
     if (text.empty()) return true;
 
-    FontRenderer* font = font_;
-
-    if (!font) font = backend_.FindFont(font_path_, font_config_);
-
+    auto* font = FindFont();
     return font && font->IsFontCached(text, font_pixel_size);
+}
+
+FontRenderer* Renderer::FindFont() const
+{
+    if (font_) return font_;
+
+    return backend_.FindFont(font_path_, font_config_);
 }
 
 FontRenderer& Renderer::GetFont()
