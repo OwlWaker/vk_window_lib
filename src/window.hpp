@@ -30,15 +30,11 @@ template <class Function, class... Args> auto CallWindowApi(const char* operatio
     if constexpr (std::is_void_v<std::invoke_result_t<Function, Args...>>)
     {
         std::invoke(function, std::forward<Args>(args)...);
-        /** @brief Reads and clears the current thread's GLFW error immediately.
-         * @exception WindowError GLFW reported an error. The exception contains the call name and original error code. */
         CheckWindowApi(operation);
     }
     else
     {
         auto result = std::invoke(function, std::forward<Args>(args)...);
-        /** @brief Reads and clears the current thread's GLFW error immediately.
-         * @exception WindowError GLFW reported an error. The exception contains the call name and original error code. */
         CheckWindowApi(operation);
         return result;
     }
