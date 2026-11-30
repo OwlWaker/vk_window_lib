@@ -22,16 +22,22 @@ static int ToGlfwBool(bool value)
 
 void Window::RequestClose()
 {
+    impl_->runtime.RequireMainThread();
     impl_->events.RequestClose();
 }
 bool Window::PollEvent(WindowEvent& event)
 {
+    impl_->runtime.RequireMainThread();
     return impl_->events.PollEvent(event);
 }
 
 std::optional<WindowEvent> Window::PollEvent()
 {
-    return impl_->events.PollEvent();
+    WindowEvent event;
+
+    if (!PollEvent(event)) return std::nullopt;
+
+    return event;
 }
 
 std::u32string_view Window::GetTextInput() const
@@ -180,17 +186,22 @@ void Window::Impl::ApplySizeLimits(const WindowSizeLimits& limits)
 
 void Window::Impl::Show(bool activate)
 {
-    if (activate && CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_ICONIFIED))
-    {
-        CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, window.get());
-    }
+    if (activate && owner_.IsMinimized()) CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, window.get());
+
     // Temporarily override GLFW's FOCUS_ON_SHOW so Show(false) does not steal focus.
     const int previous_focus = CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW);
-    CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, ToGlfwBool(activate));
-    CallWindowApi("glfwShowWindow", &glfwShowWindow, window.get());
+    try
+    {
+        CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, ToGlfwBool(activate));
+        CallWindowApi("glfwShowWindow", &glfwShowWindow, window.get());
+    }
+    catch (...)
+    {
+        glfwSetWindowAttrib(window.get(), GLFW_FOCUS_ON_SHOW, previous_focus);
+        (void)glfwGetError(nullptr);
+        throw;
+    }
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW, previous_focus);
-
-    if (activate) CallWindowApi("glfwFocusWindow", &glfwFocusWindow, window.get());
 }
 
 void Window::Impl::RequireWindowed() const
@@ -205,10 +216,15 @@ bool Window::Impl::IsResizable() const
 
 void Window::Impl::ApplyBackdrop(const WindowBackdropOptions& options)
 {
-    backdrop_.reset();
-    backdrop_options_ = options;
+    std::unique_ptr<void, BackdropRelease> next;
+    if (options.material != BackdropMaterial::None)
+    {
+        next.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
 
-    if (options.material != BackdropMaterial::None) backdrop_.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
+        if (!next) throw Error("Cannot create the window backdrop");
+    }
+    backdrop_ = std::move(next);
+    backdrop_options_ = options;
 }
 
 bool Window::Impl::IsFullscreen() const
@@ -230,7 +246,7 @@ bool Window::IsVisible() const
 }
 bool Window::IsPresentable() const
 {
-    return IsVisible() && !CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_ICONIFIED);
+    return IsVisible() && !IsMinimized();
 }
 bool Window::IsHovered() const
 {

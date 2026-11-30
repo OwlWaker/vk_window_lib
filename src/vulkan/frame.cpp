@@ -35,11 +35,6 @@ void FrameScheduler::RecordPresentationCopy(uint64_t pixels) noexcept
     presentation_copy_pixels_ += pixels;
 }
 
-void FrameScheduler::SetResolution(Vec2 value) noexcept
-{
-    resolution_ = value;
-}
-
 Vec2 FrameScheduler::GetResolution() const noexcept
 {
     return resolution_;
@@ -172,17 +167,18 @@ void FrameScheduler::BeginRecording()
     phase_ = Phase::BeforeRenderPass;
 }
 
-void FrameScheduler::BeginPass(const VkRenderPassBeginInfo& pass, VkExtent2D extent)
+void FrameScheduler::BeginPass(const VkRenderPassBeginInfo& pass, PixelSize size)
 {
     const VkCommandBuffer command_buffer = GetRecordingSlot().command_buffer;
     vkCmdBeginRenderPass(command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
 
     VkViewport viewport{};
-    viewport.width = static_cast<float>(extent.width);
-    viewport.height = static_cast<float>(extent.height);
+    viewport.width = static_cast<float>(size.width);
+    viewport.height = static_cast<float>(size.height);
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
 
+    resolution_ = {viewport.width, viewport.height};
     geometry_.Reset(pass.renderArea);
     vertex_cursor_ = 0;
     phase_ = Phase::InRenderPass;

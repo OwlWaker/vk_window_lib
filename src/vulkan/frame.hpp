@@ -77,8 +77,6 @@ struct FrameScheduler
     void Initialize(const DeviceResources& device, uint32_t queue_family);
     /** @brief Adds the pixel count of the recorded canvas-to-swapchain copy. */
     void RecordPresentationCopy(uint64_t pixels) noexcept;
-    /** @brief Stores the physical pixel width and height of the current draw target. */
-    void SetResolution(Vec2 value) noexcept;
     /** @brief Changes the target pixel clip of the current frame and counts the draws emitted by the clip change. */
     void SetScissor(VkRect2D scissor);
     /** @brief Appends a vertex span to the current pipeline batch and records the necessary draw commands. */
@@ -91,7 +89,7 @@ struct FrameScheduler
     /** @brief Starts command recording for the current frame slot. */
     void BeginRecording();
     /** @brief Begins the linear canvas render pass and sets the initial dynamic state. */
-    void BeginPass(const VkRenderPassBeginInfo& pass, VkExtent2D extent);
+    void BeginPass(const VkRenderPassBeginInfo& pass, PixelSize size);
     /** @brief Ends the current linear canvas render pass. */
     void EndPass();
     /** @brief Waits for and recycles the frame slot about to be used, restoring synchronization objects when needed. */

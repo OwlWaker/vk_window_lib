@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -39,7 +40,7 @@ static void Unpremultiply(std::uint8_t* pixels, std::size_t count)
     }
 }
 
-static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t width, std::size_t height, int orientation)
+static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t& width, std::size_t& height, int orientation)
 {
     if (orientation < 2 || orientation > 8) return;
 
@@ -96,6 +97,8 @@ static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t widt
         }
     }
     pixels = std::move(rotated);
+    width = destination_width;
+    height = destination_height;
 }
 
 DecodedImage LoadImageFile(std::string_view path)
@@ -114,7 +117,7 @@ DecodedImage LoadImageFile(std::string_view path)
 
         if (!source) throw Error("Cannot open the image file: " + std::string(path));
 
-        CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
+        std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
         int orientation = 1;
         CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
 
@@ -130,13 +133,12 @@ DecodedImage LoadImageFile(std::string_view path)
 
         if (!image) throw Error("Cannot decode the image file: " + std::string(path));
 
-        std::size_t width = CGImageGetWidth(image);
-        std::size_t height = CGImageGetHeight(image);
+        std::size_t width = CGImageGetWidth(image.get());
+        std::size_t height = CGImageGetHeight(image.get());
 
         if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
             width > static_cast<std::size_t>(INT_MAX) / 4 / height)
         {
-            CFRelease(image);
             throw Error("Image dimensions are not supported");
         }
 
@@ -147,20 +149,14 @@ DecodedImage LoadImageFile(std::string_view path)
         CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, color_space, bitmap_info);
         CGColorSpaceRelease(color_space);
 
-        if (!context)
-        {
-            CFRelease(image);
-            throw Error("Cannot allocate the image bitmap");
-        }
+        if (!context) throw Error("Cannot allocate the image bitmap");
 
         CGContextSetBlendMode(context, kCGBlendModeCopy);
-        CGContextDrawImage(context, CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image);
+        CGContextDrawImage(context, CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image.get());
         CGContextRelease(context);
-        CFRelease(image);
+        image.reset();
         Unpremultiply(pixels.data(), pixels.size());
         ApplyOrientation(pixels, width, height, orientation);
-
-        if (orientation >= 5) std::swap(width, height);
 
         return {PixelSize{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)};
     }

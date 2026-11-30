@@ -34,16 +34,6 @@ bool SwapchainResources::CanRedrawRegion() const noexcept
     return canvas_valid_;
 }
 
-VkImageLayout SwapchainResources::GetCanvasLayout() const noexcept
-{
-    return canvas_layout_;
-}
-
-void SwapchainResources::SetCanvasLayout(VkImageLayout layout) noexcept
-{
-    canvas_layout_ = layout;
-}
-
 void SwapchainResources::InvalidateCanvas() noexcept
 {
     canvas_valid_ = false;

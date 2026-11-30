@@ -212,6 +212,8 @@ class FontRenderer
     void EvictOldSizes(int current_size);
     /** @brief Finds the first requested key missing any subpixel phase. */
     static std::optional<GlyphKey> FindMissingGlyph(const SizeCache* cache, std::span<const GlyphKey> keys);
+    /** @brief Checks the cached newline marker when the text contains a line break. */
+    static std::optional<GlyphKey> FindMissingNewline(const SizeCache* cache, std::string_view text);
     /** @brief Checks each line and the newline codepoint against the current atlas. */
     std::optional<GlyphKey> FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size);
     /** @brief Reserves atlas space for a bitmap in the candidate cache, adding a page within budget when existing pages cannot fit. */

@@ -4,6 +4,14 @@ English | [中文](#中文)
 
 This project's first public release is `0.1.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 0.1.4
+
+- Preserve canvas contents during pixel readback, report device loss from readback, and share pixel-region validation with texture updates and uploads.
+- Check the runtime thread for window event queue operations, keep pending close requests when a callback error is queued, and preserve the lifetime of a running resize callback.
+- Fix window activation and backdrop replacement. Apply the requested blending mode to the Glass fallback and compute the demo title bar from the actual window size.
+- Use the same newline cache check for text queries and drawing. Refresh the demo's glyph cache before drawing and keep decoded image dimensions in sync with EXIF orientation.
+- Fix shader embedding paths and isolate the installed CMake package's loader setting. Document shared-device upload counters and strengthen the existing GPU and soak validation checks.
+
 ## 0.1.3
 
 - Consolidate per-window Vulkan state, draw command recording, and canvas readback in the Vulkan context implementation.
@@ -61,6 +69,14 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `0.1.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 0.1.4
+
+- 在像素回读时保留画布内容并记录设备丢失，统一回读、纹理更新和上传的像素区域校验。
+- 为窗口事件队列操作检查运行线程，在回调异常待报告时保留关闭请求，并保证正在执行的缩放回调的寿命。
+- 修复窗口激活和背景效果替换。为 Glass 回退应用请求的混合模式，并用实际窗口尺寸计算示例标题栏。
+- 统一文字查询和绘制的换行缓存校验，在示例绘制前准备字形，并让解码后的图片尺寸与 EXIF 方向同步。
+- 修复着色器嵌入路径并隔离已安装 CMake 包的 loader 设置。说明共享设备上传计数的范围，完善现有 GPU 和 soak 用例的验证层检查。
 
 ### 0.1.3
 

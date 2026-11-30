@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 
+#include "geometry.hpp"
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
 #include "vulkan/resources.hpp"
@@ -118,11 +119,7 @@ void UploadContext::QueueTextureRegion(DeviceResources& device, const std::share
 
     if (texture->device_owner.get() != &device) throw UsageError("Texture belongs to a different Vulkan device");
 
-    const auto [texture_width, texture_height] = texture->size;
-    if (region.x < 0 || region.y < 0 || region.width > texture_width - region.x || region.height > texture_height - region.y)
-    {
-        throw UsageError("Texture upload rectangle exceeds the texture");
-    }
+    if (!PixelRegionFits(region, texture->size)) throw UsageError("Texture upload rectangle exceeds the texture");
 
     const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * VkDeviceSize(texture->bytes_per_pixel);
 

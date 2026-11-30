@@ -12,6 +12,7 @@
 
 #include <vk_window_lib/texture.hpp>
 
+#include "geometry.hpp"
 #include "text.hpp"
 #include "vulkan/glyph_atlas.hpp"
 #include "vulkan/image.hpp"
@@ -348,12 +349,7 @@ void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& 
 
     if (texture->device_owner != device_resources) throw UsageError("Texture belongs to a different Vulkan device");
 
-    const auto [texture_width, texture_height] = texture->size;
-    if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 || region.width > texture_width - region.x ||
-        region.height > texture_height - region.y)
-    {
-        throw UsageError("Texture update rectangle exceeds the texture");
-    }
+    if (!PixelRegionFits(region, texture->size)) throw UsageError("Texture update rectangle exceeds the texture");
 
     const std::size_t expected_size = static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4;
 
@@ -404,9 +400,14 @@ void SubmitGlyphUploads(VulkanSharedResources& backend, std::span<const GlyphUpl
     }
 }
 
+static auto MakeFontKey(std::string_view path, const FontConfig& config)
+{
+    return std::make_tuple(std::string(path), config.atlas_size, config.max_pages, config.max_size_caches);
+}
+
 FontRenderer& VulkanSharedResources::AcquireFont(std::string_view path, const FontConfig& config)
 {
-    auto key = std::make_tuple(std::string(path), config.atlas_size, config.max_pages, config.max_size_caches);
+    auto key = MakeFontKey(path, config);
     auto entry = fonts.find(key);
 
     if (entry == fonts.end()) entry = fonts.emplace(std::move(key), std::make_shared<FontRenderer>(*this, path, config)).first;
@@ -416,8 +417,7 @@ FontRenderer& VulkanSharedResources::AcquireFont(std::string_view path, const Fo
 
 FontRenderer* VulkanSharedResources::FindFont(std::string_view path, const FontConfig& config) const
 {
-    auto key = std::make_tuple(std::string(path), config.atlas_size, config.max_pages, config.max_size_caches);
-    const auto entry = fonts.find(key);
+    const auto entry = fonts.find(MakeFontKey(path, config));
 
     if (entry == fonts.end()) return nullptr;
 

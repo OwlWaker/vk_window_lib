@@ -99,14 +99,17 @@ std::optional<GlyphKey> FontRenderer::FindMissingGlyph(const SizeCache* cache, s
     return std::nullopt;
 }
 
+std::optional<GlyphKey> FontRenderer::FindMissingNewline(const SizeCache* cache, std::string_view text)
+{
+    if (text.find('\n') == std::string_view::npos) return std::nullopt;
+
+    return FindMissingGlyph(cache, {&kNewlineGlyph, 1});
+}
+
 std::optional<GlyphKey> FontRenderer::FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size)
 {
-    if (text.find('\n') != std::string_view::npos)
-    {
-        const auto missing = FindMissingGlyph(cache, {&kNewlineGlyph, 1});
+    if (const auto missing = FindMissingNewline(cache, text)) return missing;
 
-        if (missing) return missing;
-    }
     for (std::size_t cursor = 0; cursor < text.size();)
     {
         const auto line = NextTextLine(text, cursor);
@@ -132,6 +135,9 @@ bool FontRenderer::IsFontCached(std::string_view text, int pixel_size)
 std::vector<std::shared_ptr<const TextLayout>> FontRenderer::GetCachedLineLayouts(std::string_view text, int pixel_size)
 {
     const auto* cache = FindSize(pixel_size);
+
+    if (const auto missing = FindMissingNewline(cache, text)) ThrowUncachedGlyph(*missing, pixel_size);
+
     std::vector<std::shared_ptr<const TextLayout>> lines;
     for (std::size_t cursor = 0; cursor < text.size();)
     {
