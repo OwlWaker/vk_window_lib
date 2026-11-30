@@ -1,8 +1,5 @@
 #pragma once
 
-#include <cstdint>
-
-#include "draw_list.hpp"
 #include "vulkan_common.hpp"
 
 namespace vk_window_lib

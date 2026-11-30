@@ -4,9 +4,8 @@
 #include <limits>
 #include <utility>
 
+#include "font.hpp"
 #include "renderer.hpp"
-
-#include "vulkan_runtime.hpp"
 
 namespace vk_window_lib
 {
@@ -614,11 +613,11 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
     RequireFinite(rotation);
     RequireColor(tint);
 
-    if (!texture.resource_) throw UsageError("DrawTexture requires a valid texture");
+    if (!texture.IsValid()) throw UsageError("DrawTexture requires a valid texture");
 
     if (!GetGraphicsDevice().CanUse(texture)) throw UsageError("Texture belongs to a different Vulkan device");
 
-    const PixelSize texture_size = texture.resource_->size;
+    const PixelSize texture_size = texture.GetSize();
     const float texture_width = static_cast<float>(texture_size.width);
     const float texture_height = static_cast<float>(texture_size.height);
     const Rect source_rect = source.value_or(Rect{0.0f, 0.0f, texture_width, texture_height});
