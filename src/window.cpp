@@ -560,42 +560,6 @@ void Window::CacheText(std::string_view text, float font_size)
 {
     impl_->SynchronizeScale("CacheText").CacheText(text, font_size);
 }
-void Window::DrawRect(Rect rect, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRect(LogicalRect{rect}, fill, border, thickness);
-}
-void Window::DrawRoundedRect(Rect rect, float radius, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRoundedRect(LogicalRect{rect}, radius, fill, border, thickness);
-}
-void Window::DrawCircle(Point center, float radius, Color color)
-{
-    impl_->renderer.DrawCircle(LogicalPoint{center}, radius, color);
-}
-void Window::DrawCircleOutline(Point center, float radius, Color color, float thickness)
-{
-    impl_->renderer.DrawCircleOutline(LogicalPoint{center}, radius, color, thickness);
-}
-void Window::DrawTriangle(Point a, Point b, Point c, Color color)
-{
-    impl_->renderer.DrawTriangle(LogicalPoint{a}, LogicalPoint{b}, LogicalPoint{c}, color);
-}
-void Window::DrawLine(Point from, Point to, Color color, float thickness)
-{
-    impl_->renderer.DrawLine(LogicalPoint{from}, LogicalPoint{to}, color, thickness);
-}
-void Window::DrawText(Rect rect, std::string_view text, Color color, float font_size, TextAlign align, float line_spacing)
-{
-    impl_->renderer.DrawText(LogicalRect{rect}, text, color, font_size, align, line_spacing);
-}
-void Window::DrawTexture(Rect destination, const Texture& texture, float rotation, bool nearest, Color tint)
-{
-    impl_->renderer.DrawTexture(LogicalRect{destination}, texture, std::nullopt, rotation, nearest, tint);
-}
-void Window::DrawTexture(Rect destination, const Texture& texture, Rect source, float rotation, bool nearest, Color tint)
-{
-    impl_->renderer.DrawTexture(LogicalRect{destination}, texture, source, rotation, nearest, tint);
-}
 void Window::PushTransform(const Transform2D& transform)
 {
     impl_->renderer.PushTransform(transform);
@@ -612,10 +576,6 @@ Transform2D Window::GetTransform() const
 {
     return impl_->renderer.GetTransform();
 }
-void Window::SetScissor(Rect rect)
-{
-    impl_->renderer.SetScissor(LogicalRect{rect});
-}
 void Window::PushScissor(Rect rect)
 {
     impl_->renderer.PushScissor(LogicalRect{rect});
@@ -627,30 +587,6 @@ void Window::PopScissor()
 void Window::ClearScissor()
 {
     impl_->renderer.ClearScissor();
-}
-void Window::ClearRect(Rect rect)
-{
-    impl_->renderer.ClearRect(LogicalRect{rect});
-}
-void Window::DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Color border, float thickness)
-{
-    impl_->renderer.DrawRoundedRect(LogicalRect{rect}, radii, fill, border, thickness);
-}
-void Window::DrawRoundedOutline(Rect rect, float radius, Color color, float thickness)
-{
-    impl_->renderer.DrawRoundedOutline(LogicalRect{rect}, radius, color, thickness);
-}
-void Window::DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness)
-{
-    impl_->renderer.DrawRoundedOutline(LogicalRect{rect}, radii, color, thickness);
-}
-void Window::DrawShadow(Rect rect, float radius, Color color, float spread)
-{
-    impl_->renderer.DrawShadow(LogicalRect{rect}, radius, color, spread);
-}
-void Window::DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)
-{
-    impl_->renderer.DrawShadow(LogicalRect{rect}, radii, color, spread);
 }
 void Window::RemoveTextCache(std::string_view text, float font_size)
 {

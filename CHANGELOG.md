@@ -9,6 +9,7 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 - Add a geometry test covering triangle coverage, scissor clipping, transforms, and pixel-region rounding.
 - Add `tools/check_docs.py` and a CI check that keep public API names and version numbers aligned with both documentation languages.
 - Derive `kVersionString` from the version macros, document `Texture::GetDevice`, and remove the pre-0.1 naming migration table.
+- Remove the drawing methods duplicated between `Window` and the internal renderer, so each drawing operation has one declaration, and move triangle coverage into its own internal header.
 
 ## 0.1.1
 
@@ -60,6 +61,7 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 - 增加几何测试，覆盖三角形覆盖率、裁剪、变换和像素区域取整。
 - 增加 `tools/check_docs.py` 和 CI 检查，保持公开 API 名称与版本号和两份文档一致。
 - `kVersionString` 改为由版本宏派生，补充 `Texture::GetDevice` 文档，并移除 0.1 之前的命名迁移表。
+- 移除 `Window` 与内部渲染器之间重复的绘制方法，使每种绘制操作只有一处声明，并把三角形覆盖率计算拆到独立的内部头文件。
 
 ### 0.1.1
 
