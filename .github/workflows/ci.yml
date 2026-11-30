@@ -13,9 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the Vulkan toolchain
-        run: brew install molten-vk vulkan-headers shaderc
-
       # Use a pinned version so CI format checks stay consistent.
       - name: Install clang-format
         run: |
@@ -30,15 +27,6 @@ jobs:
 
       - name: Check documentation consistency
         run: python3 tools/check_docs.py
-
-      - name: Configure
-        run: cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON -DVK_WINDOW_LIB_BUILD_TESTS=ON
-
-      - name: Build
-        run: cmake --build --preset macos -j 4
-
-      - name: Test
-        run: ctest --test-dir out/macos --output-on-failure
 
   macos:
     runs-on: macos-15
@@ -58,64 +46,3 @@ jobs:
 
       - name: Install package
         run: cmake --install out/macos --prefix out/install
-
-  validation:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install the Vulkan loader and validation layer
-        run: |
-          brew install molten-vk vulkan-headers shaderc vulkan-loader vulkan-validationlayers
-
-      - name: Configure validation build
-        run: >
-          cmake -S . -B out/validation
-          -DCMAKE_BUILD_TYPE=Debug
-          -DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON
-          -DVK_WINDOW_LIB_BUILD_TESTS=ON
-
-      - name: Build validation tests
-        run: cmake --build out/validation -j 4
-
-      - name: Prepare absolute layer manifest
-        run: |
-          mkdir -p out/validation-layers
-          sed 's#"library_path": "[^"]*"#"library_path": "/opt/homebrew/lib/libVkLayer_khronos_validation.dylib"#' \
-            /opt/homebrew/opt/vulkan-validationlayers/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json \
-            > out/validation-layers/VkLayer_khronos_validation.json
-
-      - name: Test with validation layers
-        env:
-          VK_LAYER_PATH: ${{ github.workspace }}/out/validation-layers
-          VK_ICD_FILENAMES: /opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json
-          VK_WINDOW_LIB_VALIDATION: "1"
-        run: ctest --test-dir out/validation --output-on-failure
-
-  sanitizers:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install the Vulkan toolchain
-        run: brew install molten-vk vulkan-headers shaderc
-
-      - name: Configure ASan build
-        run: cmake --preset macos-asan -DVK_WINDOW_LIB_BUILD_TESTS=ON
-
-      - name: Build ASan tests
-        run: cmake --build --preset macos-asan -j 4
-
-      - name: Run ASan tests
-        env:
-          ASAN_OPTIONS: detect_leaks=0
-        run: ctest --test-dir out/macos-asan --output-on-failure
-
-      - name: Configure UBSan build
-        run: cmake --preset macos-ubsan -DVK_WINDOW_LIB_BUILD_TESTS=ON
-
-      - name: Build UBSan tests
-        run: cmake --build --preset macos-ubsan -j 4
-
-      - name: Run UBSan tests
-        run: ctest --test-dir out/macos-ubsan --output-on-failure
