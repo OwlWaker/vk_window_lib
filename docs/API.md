@@ -44,7 +44,6 @@ See the [Versioning and Compatibility Policy](COMPATIBILITY.md) for upgrade rule
 - [Validation Layer and Tests](#validation-layer-and-tests)
 - [Common Issues Quick Reference](#common-issues-quick-reference)
 - [Interface Boundaries](#interface-boundaries)
-- [Naming Migration](#naming-migration)
 
 ## Integration and Minimal Program
 
@@ -222,6 +221,7 @@ Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, Textu
 Texture LoadTexture(std::string_view path, TextureOptions options = {});
 TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {});
 void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8);
+const GraphicsDevice& Texture::GetDevice() const noexcept;
 
 struct TextureOptions
 {
@@ -272,6 +272,7 @@ if (window.Redraw(vk_window_lib::color_white))
 ### Lifetime and Device Ownership
 
 - `Texture` is a copyable shared handle; copying does not copy pixels.
+- `GetDevice` returns the shared device handle that created the texture; an empty texture returns an empty device.
 - `Reset()` only clears the current handle; the GPU texture is reclaimed when the last handle is reset or destroyed.
 - A texture is bound to the shared device that created it; drawing it with a window on another device throws `UsageError`.
 - As long as a `Texture` or `GraphicsDevice` handle remains, new windows automatically reuse that device.
@@ -1422,25 +1423,6 @@ For build, layer manifest, and test run commands, see [Building and Installing: 
 
 The library handles logical point to pixel conversion, texture uploads, and command recording internally, and applications draw through Window.
 
-## Naming Migration
-
-The following old interfaces have been renamed consistently, and callers must update them; arguments, return values, and behavior keep the original contracts.
-
-`Window::PollEvents` has been removed: single-window loops use `Application::PollEvents` instead, then call `PollEvent` for each window to retrieve `CloseRequested`. Synchronous event callbacks and refresh callbacks have been replaced by the per-window event queue. `FontUsageError` now only means font or glyph cache errors; other calling convention errors use `UsageError`.
-
-| Old name | Current name |
-| --- | --- |
-| `Application::QuitRequested` | `Application::IsQuitRequested` |
-| `Application::PrimaryWorkArea` | `Application::GetPrimaryWorkArea` |
-| `Application::PrimaryRefreshRate` | `Application::GetPrimaryRefreshRate` |
-| `Window::ConsumeCloseRequest` | `Window::PollEvent` + `WindowEventType::CloseRequested` |
-| `Window::BindEventCallback` | `Window::PollEvent` |
-| `Window::BindRefreshCallback` | `WindowEventType::Refresh` |
-| `Window::BeginNativeDrag` | `WindowOptions::titlebar_region` or `Window::SetTitlebarRegion` |
-| `Window::DrawRoundedRectEx` | `Window::DrawRoundedRect(Rect, CornerRadii, ...)` |
-| `Window::DrawRoundedOutlineEx` | `Window::DrawRoundedOutline(Rect, CornerRadii, ...)` |
-| `Window::DrawShadowEx` | `Window::DrawShadow(Rect, CornerRadii, ...)` |
-
 ---
 
 ## 中文
@@ -1489,7 +1471,6 @@ The following old interfaces have been renamed consistently, and callers must up
 - [验证层与测试](#验证层与测试)
 - [常见问题速查](#常见问题速查)
 - [接口边界](#接口边界)
-- [命名迁移](#命名迁移)
 
 ### 接入与最小程序
 
@@ -1667,6 +1648,7 @@ Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, Textu
 Texture LoadTexture(std::string_view path, TextureOptions options = {});
 TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {});
 void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8);
+const GraphicsDevice& Texture::GetDevice() const noexcept;
 
 struct TextureOptions
 {
@@ -1717,6 +1699,7 @@ if (window.Redraw(vk_window_lib::color_white))
 #### 寿命与设备归属
 
 - `Texture` 是可复制的共享句柄，复制不复制像素。
+- `GetDevice` 返回创建该纹理的共享设备句柄；空句柄返回空设备。
 - `Reset()` 只清除当前句柄；最后一个句柄重置或销毁时回收 GPU 纹理。
 - 纹理绑定创建它的共享设备；用其他设备的窗口绘制会抛 `UsageError`。
 - 只要仍有 `Texture` 或 `GraphicsDevice` 句柄，后续新窗口会自动复用该设备。
@@ -2866,22 +2849,3 @@ validation layer 通过 Vulkan loader 加载。运行时设置 `VK_WINDOW_LIB_VA
 ### 接口边界
 
 库内部负责逻辑点到像素的转换、纹理上传和命令录制，应用通过 Window 绘图。
-
-### 命名迁移
-
-以下旧接口已统一命名，调用方需要同步替换；参数、返回值和行为保持原有契约。
-
-`Window::PollEvents` 已移除：单窗口循环改用 `Application::PollEvents`，再对每个窗口调用 `PollEvent` 取出 `CloseRequested`。同步事件回调和刷新回调已由每窗口事件队列取代。`FontUsageError` 现在只表示字体或字形缓存错误；其他调用约定错误改用 `UsageError`。
-
-| 旧名称 | 当前名称 |
-| --- | --- |
-| `Application::QuitRequested` | `Application::IsQuitRequested` |
-| `Application::PrimaryWorkArea` | `Application::GetPrimaryWorkArea` |
-| `Application::PrimaryRefreshRate` | `Application::GetPrimaryRefreshRate` |
-| `Window::ConsumeCloseRequest` | `Window::PollEvent` + `WindowEventType::CloseRequested` |
-| `Window::BindEventCallback` | `Window::PollEvent` |
-| `Window::BindRefreshCallback` | `WindowEventType::Refresh` |
-| `Window::BeginNativeDrag` | `WindowOptions::titlebar_region` 或 `Window::SetTitlebarRegion` |
-| `Window::DrawRoundedRectEx` | `Window::DrawRoundedRect(Rect, CornerRadii, ...)` |
-| `Window::DrawRoundedOutlineEx` | `Window::DrawRoundedOutline(Rect, CornerRadii, ...)` |
-| `Window::DrawShadowEx` | `Window::DrawShadow(Rect, CornerRadii, ...)` |

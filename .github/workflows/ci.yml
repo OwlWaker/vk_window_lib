@@ -28,6 +28,9 @@ jobs:
           files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
           out/tools-venv/bin/clang-format --dry-run --Werror $files
 
+      - name: Check documentation consistency
+        run: python3 tools/check_docs.py
+
       - name: Configure
         run: cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON -DVK_WINDOW_LIB_BUILD_TESTS=ON
 

@@ -4,6 +4,12 @@ English | [中文](#中文)
 
 This project's first public release is `0.1.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## Unreleased
+
+- Add a geometry test covering triangle coverage, scissor clipping, transforms, and pixel-region rounding.
+- Add `tools/check_docs.py` and a CI check that keep public API names and version numbers aligned with both documentation languages.
+- Derive `kVersionString` from the version macros, document `Texture::GetDevice`, and remove the pre-0.1 naming migration table.
+
 ## 0.1.1
 
 - Reuse deduplicated glyph keys from line layouts during cache preparation, queries, and drawing. Width measurements compute only the layout.
@@ -35,6 +41,7 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 ### Release Checklist
 
 - [ ] Confirm that [README](README.md), [Getting Started](docs/GETTING_STARTED.md), [Building and Installing](docs/BUILDING.md), and [API documentation](docs/API.md) match the public headers.
+- [ ] Run `python3 tools/check_docs.py` and confirm the public API and version checks pass.
 - [ ] Confirm that [LICENSE](LICENSE), the license statement in the README, and the license file in the installation package are consistent.
 - [ ] Run CTest in a macOS graphical session, covering the event queue, textures, GPU readback, and soak tests.
 - [ ] Build and run the tests with the loader and validation layer, and confirm there are no validation errors.
@@ -47,6 +54,12 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `0.1.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 未发布
+
+- 增加几何测试，覆盖三角形覆盖率、裁剪、变换和像素区域取整。
+- 增加 `tools/check_docs.py` 和 CI 检查，保持公开 API 名称与版本号和两份文档一致。
+- `kVersionString` 改为由版本宏派生，补充 `Texture::GetDevice` 文档，并移除 0.1 之前的命名迁移表。
 
 ### 0.1.1
 
@@ -79,6 +92,7 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 #### 发布检查
 
 - [ ] 确认 [README](README.md)、[从零开始](docs/GETTING_STARTED.md)、[构建与安装](docs/BUILDING.md) 和 [API 文档](docs/API.md) 与公开头文件一致。
+- [ ] 运行 `python3 tools/check_docs.py`，确认公开 API 与版本检查通过。
 - [ ] 确认 [LICENSE](LICENSE)、README 的许可证说明和安装包中的许可证文件一致。
 - [ ] 在 macOS 图形会话运行 CTest，覆盖事件队列、纹理、GPU 回读和 soak。
 - [ ] 使用 loader 和 validation layer 构建并运行测试，确认无 validation error。

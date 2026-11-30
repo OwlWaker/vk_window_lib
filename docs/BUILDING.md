@@ -92,7 +92,7 @@ With the default Unix Makefiles generator, the resulting static library is at `o
 | Option | Default | Effect |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | Builds the `examples/main.cpp` desktop demo; requires the Vulkan toolchain. |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | Builds the CTest executables for the event queue, texture handles, GPU readback, and soak tests. |
+| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | Builds the CTest executables for the event queue, texture handles, geometry, GPU readback, and soak tests. |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | Links against the Vulkan loader instead of MoltenVK directly; validation builds require this. |
 | `VK_WINDOW_LIB_WERROR` | `ON` | Treats project warnings as errors. When using an unverified new compiler, it can be temporarily set to `OFF` to investigate warnings. |
 
@@ -134,6 +134,7 @@ ctest --test-dir out/macos --output-on-failure
 | --- | --- |
 | `event_queue` | Ordering, event coalescing, the capacity limit, and dropping the oldest events |
 | `texture` | Empty handles, default device state, and one-shot load tasks |
+| `geometry` | Triangle coverage area, scissor clipping, transforms, and pixel-region rounding |
 | `gpu` | Pixel readback, texture sampling, mipmaps, tint, region updates, shared device reuse, and device-loss recovery |
 | `soak` | Long-running event queue operations and window/texture/mip/update loops |
 
@@ -180,6 +181,12 @@ python3 -m venv out/tools-venv
 out/tools-venv/bin/pip install clang-format==21.1.8
 files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
 out/tools-venv/bin/clang-format --dry-run --Werror $files
+```
+
+The public API names and version numbers are checked against the bilingual documentation:
+
+```sh
+python3 tools/check_docs.py
 ```
 
 ## Installation and Integration
@@ -281,6 +288,7 @@ Relative paths for runtime resources such as images are resolved against the pro
 | `docs/BUILDING.md` | Dependencies, build options, tests, validation, formatting, and installation integration. |
 | `docs/COMPATIBILITY.md` | Versions, compatibility, deprecation, and threading contracts. |
 | `CHANGELOG.md` | Changes and migration notes for each version. |
+| `tools/check_docs.py` | Checks public API names and version numbers against the bilingual documentation. |
 | `deps/` | Third-party dependencies bundled with the source; see [deps/README.md](../deps/README.md) for details. |
 
 ---
@@ -379,7 +387,7 @@ cmake --build out/build
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `VK_WINDOW_LIB_BUILD_DESKTOP_DEMO` | `OFF` | 构建 `examples/main.cpp` 桌面示例；需要 Vulkan 工具链。 |
-| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | 构建事件队列、纹理句柄、GPU 回读和 soak 的 CTest 可执行文件。 |
+| `VK_WINDOW_LIB_BUILD_TESTS` | `OFF` | 构建事件队列、纹理句柄、几何、GPU 回读和 soak 的 CTest 可执行文件。 |
 | `VK_WINDOW_LIB_USE_VULKAN_LOADER` | `OFF` | 链接 Vulkan loader 而不是直接链接 MoltenVK；validation 构建需要此项。 |
 | `VK_WINDOW_LIB_WERROR` | `ON` | 将项目警告视为错误。使用尚未验证的新编译器时，可临时设为 `OFF` 排查警告。 |
 
@@ -421,6 +429,7 @@ ctest --test-dir out/macos --output-on-failure
 | --- | --- |
 | `event_queue` | 顺序、事件合并、容量上限和最旧事件丢弃 |
 | `texture` | 空句柄、默认设备状态和一次性加载任务 |
+| `geometry` | 三角形覆盖面积、裁剪、变换和像素区域取整 |
 | `gpu` | 像素回读、纹理采样、mipmap、色调、区域更新、共享设备复用、设备丢失恢复 |
 | `soak` | 事件队列长期操作、窗口/纹理/mip/更新循环 |
 
@@ -467,6 +476,12 @@ python3 -m venv out/tools-venv
 out/tools-venv/bin/pip install clang-format==21.1.8
 files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
 out/tools-venv/bin/clang-format --dry-run --Werror $files
+```
+
+公开 API 名称和版本号会与双语文档做一致性检查：
+
+```sh
+python3 tools/check_docs.py
 ```
 
 ### 安装与接入
@@ -568,4 +583,5 @@ cmake -S . -B build \
 | `docs/BUILDING.md` | 依赖、构建选项、测试、validation、格式化和安装接入。 |
 | `docs/COMPATIBILITY.md` | 版本、兼容、弃用和线程契约。 |
 | `CHANGELOG.md` | 各版本变更和迁移说明。 |
+| `tools/check_docs.py` | 检查公开 API 名称和版本号与双语文档是否一致。 |
 | `deps/` | 随源码提供的第三方依赖；详情见 [deps/README.md](../deps/README.md)。 |
