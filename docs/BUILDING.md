@@ -263,7 +263,7 @@ Relative paths for runtime resources such as images are resolved against the pro
 | `src/input.cpp` | Pending input and published snapshots. |
 | `src/graphics_device.cpp` | Shared device handles and synchronous and asynchronous image loading. |
 | `src/event_queue.cpp` | Per-window event queues and consecutive notification coalescing. |
-| `src/renderer.cpp` | Frame recording, primitives and text, transforms, and clipping. |
+| `src/renderer.cpp` | Window drawing entry points, frame recording, primitives and text, transforms, and clipping. |
 | `src/text.cpp` | Text layout, glyph atlas, UTF-8 decoding, and cache budget. |
 | `src/texture.cpp` | Public Texture handles and asynchronous decode tasks. |
 | `src/font_source_macos.cpp` | CoreText/CoreGraphics font loading, layout, and glyph bitmaps. |
@@ -558,7 +558,7 @@ cmake -S . -B build \
 | `src/input.cpp` | 待处理输入和已发布的快照。 |
 | `src/graphics_device.cpp` | 共享设备句柄以及同步和异步图片加载。 |
 | `src/event_queue.cpp` | 每窗口事件队列与连续通知合并。 |
-| `src/renderer.cpp` | 帧录制、图元和文字、变换与裁剪。 |
+| `src/renderer.cpp` | Window 绘图入口、帧录制、图元和文字、变换与裁剪。 |
 | `src/text.cpp` | 文字排版、字形图集、UTF-8 解码与缓存预算。 |
 | `src/texture.cpp` | 公开 Texture 句柄和异步解码任务。 |
 | `src/font_source_macos.cpp` | CoreText/CoreGraphics 字体加载、排版与字形位图。 |

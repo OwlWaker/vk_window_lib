@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "geometry.hpp"
-#include "renderer.hpp"
+#include "triangle.hpp"
 
 namespace
 {
