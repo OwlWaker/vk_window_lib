@@ -251,16 +251,26 @@ Relative paths for runtime resources such as images are resolved against the pro
 | Path | Contents |
 | --- | --- |
 | `include/vk_window_lib/` | Public C++ headers installed for consumers. |
-| `src/core.cpp` | Draw commands, coordinate validation, and input snapshots. |
-| `src/graphics_device.cpp` | Explicit shared device handles, texture creation, and asynchronous image loading. |
+| `src/draw_list.cpp` | Drawing command storage and recording. |
+| `src/geometry.cpp` | Geometry, coordinate conversion, and transforms. |
+| `src/input.cpp` | Pending input and published snapshots. |
+| `src/graphics_device.cpp` | Shared device handles and synchronous and asynchronous image loading. |
 | `src/event_queue.cpp` | Per-window event queues and consecutive notification coalescing. |
 | `src/renderer.cpp` | Frame recording, primitives and text, transforms, and clipping. |
 | `src/text.cpp` | Text layout, glyph atlas, UTF-8 decoding, and cache budget. |
-| `src/texture.cpp` | Public Texture handles, asynchronous decode tasks, and GPU texture resource lifetime. |
+| `src/texture.cpp` | Public Texture handles and asynchronous decode tasks. |
 | `src/font_source_macos.cpp` | CoreText/CoreGraphics font loading, layout, and glyph bitmaps. |
 | `src/image_source_macos.mm` | ImageIO image decoding, EXIF orientation, and RGBA8 straight alpha conversion. |
 | `src/triangle.cpp` | The pixel coverage grid for triangles. |
-| `src/vulkan_context.hpp`, `src/vulkan/` | The window's Vulkan backend: the instance, device, sampler, pipelines, atlas, and upload context shared by multiple windows, plus per-window swapchains and frames. |
+| `src/vulkan/context.cpp` | Per-window Vulkan context setup and frame lifecycle coordination. |
+| `src/vulkan/device.cpp` | Vulkan instance, device selection, queues, sampler descriptors, and diagnostics. |
+| `src/vulkan/swapchain.cpp` | Window surface, swapchain, canvas, image acquisition, and presentation. |
+| `src/vulkan/frame.cpp` | Frame recording phases, frame slots, synchronization, and geometry batching. |
+| `src/vulkan/draw_commands.cpp` | Vulkan recording of the drawing commands in a DrawList. |
+| `src/vulkan/readback.cpp` | Canvas pixel readback. |
+| `src/vulkan/resources.cpp` | GPU buffers, images, textures, shared fonts, and glyph atlases. |
+| `src/vulkan/upload.cpp` | Upload command recording, submission, and staging buffers. |
+| `src/vulkan/pipelines.cpp` | Vulkan pipeline and render pass setup with embedded shaders. |
 | `src/platform.mm` | AppKit exit requests, initial window style, and the Metal layer; declared in `src/platform.hpp`. |
 | `src/window.cpp` | Window interface, native window lifetime, size limits, and drawing scale synchronization. |
 | `src/window_events.cpp` | Native event collection, per-window event queues, input snapshots, and deferred errors. |
@@ -528,16 +538,26 @@ cmake -S . -B build \
 | 路径 | 内容 |
 | --- | --- |
 | `include/vk_window_lib/` | 安装给使用方的公开 C++ 头文件。 |
-| `src/core.cpp` | 绘制命令、坐标校验和输入快照。 |
-| `src/graphics_device.cpp` | 显式共享设备句柄、纹理创建与异步图片加载。 |
+| `src/draw_list.cpp` | 绘制命令的存储和记录。 |
+| `src/geometry.cpp` | 几何运算、坐标转换和变换。 |
+| `src/input.cpp` | 待处理输入和已发布的快照。 |
+| `src/graphics_device.cpp` | 共享设备句柄以及同步和异步图片加载。 |
 | `src/event_queue.cpp` | 每窗口事件队列与连续通知合并。 |
 | `src/renderer.cpp` | 帧录制、图元和文字、变换与裁剪。 |
 | `src/text.cpp` | 文字排版、字形图集、UTF-8 解码与缓存预算。 |
-| `src/texture.cpp` | 公开 Texture 句柄、异步解码任务与 GPU 纹理资源寿命。 |
+| `src/texture.cpp` | 公开 Texture 句柄和异步解码任务。 |
 | `src/font_source_macos.cpp` | CoreText/CoreGraphics 字体加载、排版与字形位图。 |
 | `src/image_source_macos.mm` | ImageIO 图片解码、EXIF 方向与 RGBA8 直通 alpha 转换。 |
 | `src/triangle.cpp` | 三角形的像素覆盖率网格。 |
-| `src/vulkan_context.hpp`、`src/vulkan/` | 窗口的 Vulkan 后端：多窗口共享的实例、设备、采样器、管线、图集与上传上下文，以及每窗口的交换链和帧。 |
+| `src/vulkan/context.cpp` | 每窗口 Vulkan 上下文的初始化和帧生命周期协调。 |
+| `src/vulkan/device.cpp` | Vulkan 实例、设备选择、队列、采样器描述符和诊断。 |
+| `src/vulkan/swapchain.cpp` | 窗口表面、交换链、画布、图像获取和呈现。 |
+| `src/vulkan/frame.cpp` | 帧录制阶段、帧槽、同步和几何批处理。 |
+| `src/vulkan/draw_commands.cpp` | 将 DrawList 中的绘制命令录制为 Vulkan 命令。 |
+| `src/vulkan/readback.cpp` | 画布像素回读。 |
+| `src/vulkan/resources.cpp` | GPU 缓冲区、图像、纹理、共享字体和字形图集。 |
+| `src/vulkan/upload.cpp` | 上传命令的录制、提交和暂存缓冲区。 |
+| `src/vulkan/pipelines.cpp` | 使用嵌入着色器创建 Vulkan 管线和渲染通道。 |
 | `src/platform.mm` | AppKit 退出请求、初始窗口样式与 Metal 图层；声明在 `src/platform.hpp`。 |
 | `src/window.cpp` | Window 接口、原生窗口生命周期、尺寸限制和绘制倍率同步。 |
 | `src/window_events.cpp` | 原生事件收集、每窗口事件队列、输入快照和延迟错误。 |

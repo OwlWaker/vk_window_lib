@@ -32,10 +32,23 @@ add_subdirectory(deps/glfw)
 include("${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake")
 add_custom_target(vk_window_lib_spirv_header DEPENDS "${EMBED_HEADER}")
 
+set(VK_WINDOW_LIB_VULKAN_SOURCES
+    src/vulkan/context.cpp
+    src/vulkan/device.cpp
+    src/vulkan/draw_commands.cpp
+    src/vulkan/frame.cpp
+    src/vulkan/pipelines.cpp
+    src/vulkan/readback.cpp
+    src/vulkan/resources.cpp
+    src/vulkan/swapchain.cpp
+    src/vulkan/upload.cpp)
+
 add_library(vk_window_lib STATIC
-    src/core.cpp
+    src/draw_list.cpp
     src/event_queue.cpp
+    src/geometry.cpp
     src/graphics_device.cpp
+    src/input.cpp
     src/renderer.cpp
     src/text.cpp
     src/texture.cpp
@@ -46,10 +59,7 @@ add_library(vk_window_lib STATIC
     src/application.cpp
     src/window.cpp
     src/window_events.cpp
-    src/vulkan/context.cpp
-    src/vulkan/frame.cpp
-    src/vulkan/pipelines.cpp
-    src/vulkan/resources.cpp)
+    ${VK_WINDOW_LIB_VULKAN_SOURCES})
 add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
 add_dependencies(vk_window_lib vk_window_lib_spirv_header)
@@ -57,10 +67,9 @@ add_dependencies(vk_window_lib vk_window_lib_spirv_header)
 set_source_files_properties(src/platform.mm src/image_source_macos.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
 target_compile_features(vk_window_lib PUBLIC cxx_std_20)
 target_compile_options(vk_window_lib PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
-target_include_directories(vk_window_lib PRIVATE
-    "${PROJECT_SOURCE_DIR}/src"
-    "${PROJECT_BINARY_DIR}"
-    "${VULKAN_INCLUDE_DIR}")
+set_property(SOURCE ${VK_WINDOW_LIB_VULKAN_SOURCES} APPEND PROPERTY INCLUDE_DIRECTORIES "${VULKAN_INCLUDE_DIR}")
+set_property(SOURCE src/vulkan/pipelines.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${PROJECT_BINARY_DIR}")
+target_include_directories(vk_window_lib PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(vk_window_lib PUBLIC
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")

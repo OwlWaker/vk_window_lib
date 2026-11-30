@@ -4,25 +4,25 @@
 #include <vector>
 
 #include "platform.hpp"
-#include "vulkan_common.hpp"
-#include "vulkan_device.hpp"
-#include "vulkan_runtime.hpp"
+#include "vulkan_image.hpp"
 
 namespace vk_window_lib
 {
+struct DeviceResources;
+
 /** @brief Owns the window's Metal surface, swapchain, and a linear canvas independent of the swapchain images. */
 struct SwapchainResources
 {
 
-    /** @brief Stores the window's transparency and vertical sync configuration. */
-    SwapchainResources(bool transparent, bool vsync);
+    /** @brief Stores the window's transparency configuration. */
+    explicit SwapchainResources(bool transparent);
     SwapchainResources(const SwapchainResources&) = delete;
     SwapchainResources& operator=(const SwapchainResources&) = delete;
 
-    /** @brief Validates the chosen device and queue against the surface formats, modes, and transform capabilities, and selects the present mode. */
-    void ValidateSurfaceFormat(const DeviceResources& device);
+    /** @brief Stores the validated present mode before the swapchain is created. */
+    void SetPresentMode(VkPresentModeKHR mode) noexcept;
     /** @brief Installs a Metal layer on GLFW's NSWindow and creates the Vulkan surface. */
-    void AttachWindow(const DeviceResources& device, void* window);
+    void AttachWindow(VkInstance instance, void* window);
     /** @brief Submits the present request for the current image and flags a rebuild or extent check based on the result. */
     void Present(VkQueue queue);
     /** @brief Registers a swapchain rebuild request to handle before the next frame acquisition. */
@@ -82,7 +82,6 @@ struct SwapchainResources
 
     const bool transparent_ = false;
     void* native_window_ = nullptr;
-    const bool vsync_ = true;
 
     MetalLayer layer_;
     SurfaceOwner surface_;
