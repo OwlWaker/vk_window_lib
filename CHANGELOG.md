@@ -4,7 +4,7 @@ English | [中文](#中文)
 
 This project's first public release is `0.1.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-## Unreleased
+## 0.1.2
 
 - Add a geometry test covering triangle coverage, scissor clipping, transforms, and pixel-region rounding.
 - Add `tools/check_docs.py` and a CI check that keep public API names and version numbers aligned with both documentation languages.
@@ -56,7 +56,7 @@ This project's first public release is `0.1.0`. For versioning and compatibility
 
 本项目首个公开版本为 `0.1.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 
-### 未发布
+### 0.1.2
 
 - 增加几何测试，覆盖三角形覆盖率、裁剪、变换和像素区域取整。
 - 增加 `tools/check_docs.py` 和 CI 检查，保持公开 API 名称与版本号和两份文档一致。
