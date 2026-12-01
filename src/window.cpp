@@ -592,6 +592,10 @@ Transform2D Window::GetTransform() const
 {
     return impl_->renderer.GetTransform();
 }
+void Window::SetScissor(Rect rect)
+{
+    impl_->renderer.SetScissor(LogicalRect{rect});
+}
 void Window::PushScissor(Rect rect)
 {
     impl_->renderer.PushScissor(LogicalRect{rect});

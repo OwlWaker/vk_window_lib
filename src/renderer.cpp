@@ -290,12 +290,11 @@ Transform2D Renderer::GetTransform() const
     return result;
 }
 
-void Window::SetScissor(Rect rect)
+void Renderer::SetScissor(LogicalRect rect)
 {
-    Renderer& renderer = impl_->renderer;
-    const auto pixels = renderer.ToFramebufferRegion(LogicalRect{rect});
-    renderer.RequireActiveFrame();
-    renderer.frame_scissor_ = renderer.ClipToFrame(pixels);
+    const auto pixels = ToFramebufferRegion(rect);
+    RequireActiveFrame();
+    frame_scissor_ = ClipToFrame(pixels);
 }
 
 void Renderer::ClearScissor()

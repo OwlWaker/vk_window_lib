@@ -34,6 +34,8 @@ class Renderer
     GraphicsDevice GetGraphicsDevice() const;
     /** @brief Creates a texture on this window's shared device outside a frame. */
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {});
+    /** @brief Replaces the current clip within the frame's redraw region and preserves the clipping stack. */
+    void SetScissor(LogicalRect rect);
     /** @brief Saves the current clipping region and intersects it with the given target logical rectangle. */
     void PushScissor(LogicalRect rect);
     /** @brief Restores the clipping region from before the push. @exception UsageError The clipping stack is empty. */
