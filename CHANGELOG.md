@@ -4,6 +4,11 @@ English | [中文](#中文)
 
 This project's first public release is `1.0.0`. For versioning and compatibility rules, see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## 2.1.0
+
+- Start background image decoding with `TextureLoadTask::Start(path, options)`, then pass the destination device to `Wait` or `TryTake`. `GraphicsDevice::LoadTextureAsync` is deprecated.
+- Check that the window is idle once before synchronizing the display scale for text operations, and return converted mouse pixel coordinates directly.
+
 ## 2.0.0
 
 - Store each draw command's own payload, reuse shape vertices computed during recording, and restore clipping from saved pixel regions.
@@ -74,6 +79,11 @@ This project's first public release is `1.0.0`. For versioning and compatibility
 [English](#changelog) | 中文
 
 本项目首个公开版本为 `1.0.0`。版本与兼容规则见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+### 2.1.0
+
+- 使用 `TextureLoadTask::Start(path, options)` 启动后台图片解码，再向 `Wait` 或 `TryTake` 传入目标设备。`GraphicsDevice::LoadTextureAsync` 已弃用。
+- 文字操作在同步显示比例前只检查一次窗口是否空闲，鼠标像素坐标转换后直接返回。
 
 ### 2.0.0
 

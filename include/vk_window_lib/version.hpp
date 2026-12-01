@@ -6,7 +6,7 @@
 /** @brief Current public API major version. */
 #define VK_WINDOW_LIB_VERSION_MAJOR 2
 /** @brief Current public API minor version. */
-#define VK_WINDOW_LIB_VERSION_MINOR 0
+#define VK_WINDOW_LIB_VERSION_MINOR 1
 /** @brief Current public API patch version. */
 #define VK_WINDOW_LIB_VERSION_PATCH 0
 /** @brief Marks a public interface scheduled for removal in the next major or minor version. */

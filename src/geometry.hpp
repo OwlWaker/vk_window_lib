@@ -16,14 +16,6 @@ struct LogicalPoint
     explicit constexpr LogicalPoint(Point point) : value(point) {}
 };
 
-/** @brief Tags framebuffer physical pixel coordinates. */
-struct FramebufferPoint
-{
-    Point value;
-
-    /** @brief Tags framebuffer physical pixel coordinates. */
-    explicit constexpr FramebufferPoint(Point point) : value(point) {}
-};
 /** @brief Tags a logical rectangle before the display scale is applied. */
 struct LogicalRect
 {
@@ -88,6 +80,6 @@ PixelRegion ToClippedPixelRegion(FramebufferRect rect, PixelSize target);
 bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept;
 
 /** @brief Converts pointer coordinates using the per-axis ratio between the framebuffer and content area sizes. */
-FramebufferPoint ToFramebufferCursor(LogicalPoint point, Size logical_size, PixelSize pixel_size);
+Point ToFramebufferCursor(LogicalPoint point, Size logical_size, PixelSize pixel_size);
 
 }

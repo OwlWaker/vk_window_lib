@@ -240,8 +240,6 @@ Rect Renderer::SnapUntransformedRect(Rect rect) const
 
 void Renderer::SetDisplayScale(float display_scale)
 {
-    RequireIdle("SetDisplayScale");
-
     if (!std::isfinite(display_scale) || display_scale <= 0) throw UsageError("Display scale must be finite and positive");
 
     if (display_scale != display_scale_) backend_.InvalidateCanvas();
@@ -632,7 +630,6 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
 
 void Renderer::CacheText(std::string_view text, float font_size)
 {
-    RequireIdle("CacheText");
     const int font_pixel_size = ToPixelFontSize(font_size);
 
     if (!text.empty()) GetFont().CacheText(text, font_pixel_size);
@@ -640,7 +637,6 @@ void Renderer::CacheText(std::string_view text, float font_size)
 
 void Renderer::RemoveTextCache(std::string_view text, float font_size)
 {
-    RequireIdle("RemoveTextCache");
     const int font_pixel_size = ToPixelFontSize(font_size);
 
     if (auto* font = FindFont()) font->RemoveTextCache(text, font_pixel_size);
@@ -648,7 +644,6 @@ void Renderer::RemoveTextCache(std::string_view text, float font_size)
 
 bool Renderer::IsFontCached(std::string_view text, float font_size)
 {
-    RequireIdle("IsFontCached");
     const int font_pixel_size = ToPixelFontSize(font_size);
     if (text.empty()) return true;
 
@@ -672,14 +667,12 @@ FontRenderer& Renderer::GetFont()
 
 float Renderer::GetTextWidth(std::string_view text, float font_size)
 {
-    RequireIdle("GetTextWidth");
     const int font_pixel_size = ToPixelFontSize(font_size);
     return GetFont().GetTextWidth(text, font_pixel_size) / display_scale_;
 }
 
 TextInkBounds Renderer::GetTextInkBounds(std::string_view text, float font_size)
 {
-    RequireIdle("GetTextInkBounds");
     const int font_pixel_size = ToPixelFontSize(font_size);
     const auto bounds = GetFont().GetTextInkBounds(text, font_pixel_size);
     return {bounds.top / display_scale_, bounds.bottom / display_scale_};
@@ -687,7 +680,6 @@ TextInkBounds Renderer::GetTextInkBounds(std::string_view text, float font_size)
 
 LineMetrics Renderer::GetLineMetrics(float font_size)
 {
-    RequireIdle("GetLineMetrics");
     const int font_pixel_size = ToPixelFontSize(font_size);
     const auto metrics = GetFont().GetLineMetrics(font_pixel_size);
     return {metrics.ascent / display_scale_, metrics.descent / display_scale_, metrics.line_gap / display_scale_};
@@ -695,7 +687,6 @@ LineMetrics Renderer::GetLineMetrics(float font_size)
 
 float Renderer::GetLineHeight(float font_size)
 {
-    RequireIdle("GetLineHeight");
     const int font_pixel_size = ToPixelFontSize(font_size);
     return SumLineMetrics(GetFont().GetLineMetrics(font_pixel_size)) / display_scale_;
 }

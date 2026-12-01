@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include <vk_window_lib/types.hpp>
+#include <vk_window_lib/version.hpp>
 
 namespace vk_window_lib
 {
@@ -50,8 +51,9 @@ class GraphicsDevice
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {}) const;
     /** @brief Decodes an image file and creates a texture on the device. */
     Texture LoadTexture(std::string_view path, TextureOptions options = {}) const;
-    /** @brief Starts background image decoding. Pass the destination device when taking the result.
+    /** @brief Starts background image decoding. Use TextureLoadTask::Start for new code.
      * @pre This device handle is valid. */
+    VK_WINDOW_LIB_DEPRECATED("use TextureLoadTask::Start instead")
     TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {}) const;
 
   private:
