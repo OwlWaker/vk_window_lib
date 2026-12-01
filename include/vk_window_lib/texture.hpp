@@ -16,7 +16,6 @@ struct VulkanTexture;
 class GraphicsDevice;
 class Renderer;
 class TextureLoadTask;
-class Window;
 
 /** @brief Shared-ownership GPU texture handle. Copies do not copy pixels; GPU resources are reclaimed when the last handle is destroyed or Reset. */
 class Texture
@@ -70,6 +69,9 @@ class TextureLoadTask
     TextureLoadTask(TextureLoadTask&& other) noexcept;
     TextureLoadTask& operator=(TextureLoadTask&& other) noexcept;
 
+    /** @brief Starts decoding in the background. Pass the destination device when taking the result. */
+    static TextureLoadTask Start(std::string path, TextureOptions options = {});
+
     /** @brief Queries whether the task holds a background decode. */
     bool IsValid() const noexcept;
     /** @brief Queries whether decoding has completed, without waiting or rethrowing decode exceptions. */
@@ -81,13 +83,9 @@ class TextureLoadTask
     std::optional<Texture> TryTake(const GraphicsDevice& device);
 
   private:
-    friend class GraphicsDevice;
-    friend class Window;
     struct Impl;
 
     explicit TextureLoadTask(std::unique_ptr<Impl> impl) noexcept;
-    /** @brief Starts decoding in the background without binding a device. */
-    static TextureLoadTask Start(std::string path, TextureOptions options);
 
     std::unique_ptr<Impl> impl_;
 };

@@ -54,7 +54,7 @@ Point Window::GetMousePixelPosition() const
     const auto point = LogicalPoint{impl_->events.GetCursorPosition()};
     const auto logical = GetSize();
     const auto pixels = GetPixelSize();
-    return ToFramebufferCursor(point, logical, pixels).value;
+    return ToFramebufferCursor(point, logical, pixels);
 }
 Point Window::GetScrollDelta() const
 {

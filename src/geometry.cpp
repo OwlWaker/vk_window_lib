@@ -231,7 +231,7 @@ bool Rect::Contains(float px, float py) const
     return px >= x && px < x + w && py >= y && py < y + h;
 }
 
-FramebufferPoint ToFramebufferCursor(LogicalPoint point, Size logical_size, PixelSize pixel_size)
+Point ToFramebufferCursor(LogicalPoint point, Size logical_size, PixelSize pixel_size)
 {
     float x = 0.0f;
     float y = 0.0f;
@@ -240,6 +240,6 @@ FramebufferPoint ToFramebufferCursor(LogicalPoint point, Size logical_size, Pixe
 
     if (logical_size.height > 0) y = point.value.y * static_cast<float>(pixel_size.height) / logical_size.height;
 
-    return FramebufferPoint{{x, y}};
+    return {x, y};
 }
 }

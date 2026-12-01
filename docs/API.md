@@ -210,7 +210,7 @@ int main()
 | --- | --- |
 | Display an image from a file | `LoadTexture` → `DrawTexture` |
 | Create from in-memory RGBA8 | `CreateTexture` → `DrawTexture` |
-| Decode a large image in the background | `LoadTextureAsync` → `TryTake` / `Wait` |
+| Decode a large image in the background | `TextureLoadTask::Start` → `TryTake` / `Wait` |
 | Update part of a texture | `Texture::Update` |
 | Use mipmaps when minifying | `TextureOptions{.generate_mipmaps = true}` |
 
@@ -233,7 +233,7 @@ struct TextureOptions
 | --- | --- |
 | CreateTexture | Both axes of `size` must be positive; the length of `rgba8` must be `width * height * 4`; the origin is top-left, RGB is sRGB, and alpha is straight. The window must have no active drawing when called |
 | LoadTexture | The path must not be empty or contain NUL; EXIF orientation is applied after ImageIO decoding, and the returned pixels and size are in display orientation. Decoding or upload failures throw `Error` |
-| LoadTextureAsync | The background thread only performs ImageIO decoding; `Wait` blocks for the upload, and `TryTake` returns `nullopt` when not finished. A task can be taken only once; taking it outside a frame is recommended |
+| `TextureLoadTask::Start`, `Window::LoadTextureAsync` | Both start ImageIO decoding in the background. Choose the upload device when taking the result |
 | generate_mipmaps | Creates a full mip chain; minification filters linearly between mips, while within a level `nearest` selects nearest-neighbor or linear sampling; magnification uses only the base level |
 | Texture::Update | Replaces an integer pixel region; the region must lie entirely inside the texture, and the data length equals `width * height * 4`. With mipmaps, the mips are rebuilt and the device is waited to become idle so in-flight sampling is not overwritten |
 
@@ -297,6 +297,7 @@ public:
 
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {}) const;
     Texture LoadTexture(std::string_view path, TextureOptions options = {}) const;
+    VK_WINDOW_LIB_DEPRECATED("use TextureLoadTask::Start instead")
     TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {}) const;
 };
 ```
@@ -332,8 +333,10 @@ Old windows and textures are **not migrated automatically** after device loss. R
 
 ### Asynchronous Image Loading
 
+`TextureLoadTask::Start` takes a file path and optional texture options. You can call it before creating a window or obtaining a graphics device.
+
 ```cpp
-vk_window_lib::TextureLoadTask task = window.LoadTextureAsync("photo.jpg", vk_window_lib::TextureOptions{.generate_mipmaps = true});
+auto task = vk_window_lib::TextureLoadTask::Start("photo.jpg", {.generate_mipmaps = true});
 
 if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 {
@@ -344,10 +347,12 @@ if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 `TextureLoadTask` is a move-only one-shot task:
 
 - The background thread only performs ImageIO decoding and never touches Vulkan.
-- `Wait(device)` blocks and creates the texture; `TryTake(device)` returns `nullopt` when not finished.
+- `Wait(device)` waits for decoding and uploads the texture. `TryTake(device)` returns `nullopt` while decoding is in progress and uploads synchronously once decoding finishes. Take the result outside a frame when possible.
 - `IsReady()` checks whether decoding has finished without waiting or reporting decode errors.
-- The destination is the valid device passed to `Wait` or `TryTake`. It may differ from the device used to start decoding.
+- The destination is the valid device passed to `Wait` or `TryTake`.
 - Destroying a task that is still decoding waits for the background thread to finish.
+
+`Window::LoadTextureAsync` also starts a task without binding a device. `GraphicsDevice::LoadTextureAsync` is deprecated as of 0.2.1. Replace `device.LoadTextureAsync(path, options)` with `TextureLoadTask::Start(path, options)` and pass the desired device when taking the result.
 
 ## Input, Events, and Multiple Windows
 
@@ -1631,7 +1636,7 @@ int main()
 | --- | --- |
 | 从文件显示图片 | `LoadTexture` → `DrawTexture` |
 | 从内存 RGBA8 创建 | `CreateTexture` → `DrawTexture` |
-| 后台解码大图 | `LoadTextureAsync` → `TryTake` / `Wait` |
+| 后台解码大图 | `TextureLoadTask::Start` → `TryTake` / `Wait` |
 | 更新纹理局部 | `Texture::Update` |
 | 缩小时使用 mip | `TextureOptions{.generate_mipmaps = true}` |
 
@@ -1654,7 +1659,7 @@ struct TextureOptions
 | --- | --- |
 | CreateTexture | `size` 两轴须为正；`rgba8` 长度必须为 `width * height * 4`；原点在左上，RGB 为 sRGB，alpha 为直通值。调用时窗口不能有活动绘制 |
 | LoadTexture | 路径不能为空或含 NUL；ImageIO 解码后应用 EXIF 方向，返回的像素和尺寸均为显示方向。解码或上传失败抛 `Error` |
-| LoadTextureAsync | 后台只做 ImageIO 解码；`Wait` 阻塞上传，`TryTake` 在未完成时返回 `nullopt`。任务只能取用一次，建议在帧外取用 |
+| `TextureLoadTask::Start`、`Window::LoadTextureAsync` | 两者均在后台启动 ImageIO 解码。取用结果时选择上传设备 |
 | generate_mipmaps | 创建完整 mip 链；缩小时在 mip 间线性过滤，层内仍由 `nearest` 选择最近邻或线性采样；放大只使用基础层 |
 | Texture::Update | 替换整数像素区域；区域必须完全落在纹理内，数据长度等于 `width * height * 4`。有 mip 时会重建 mip，并等待设备空闲以避免覆盖在途采样 |
 
@@ -1718,6 +1723,7 @@ public:
 
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options = {}) const;
     Texture LoadTexture(std::string_view path, TextureOptions options = {}) const;
+    VK_WINDOW_LIB_DEPRECATED("use TextureLoadTask::Start instead")
     TextureLoadTask LoadTextureAsync(std::string path, TextureOptions options = {}) const;
 };
 ```
@@ -1753,8 +1759,10 @@ vk_window_lib::Window second({.width = 320, .height = 200, .title = "Second", .d
 
 #### 异步图片加载
 
+`TextureLoadTask::Start` 接受文件路径和可选的纹理选项。可以在创建窗口或取得图形设备前调用。
+
 ```cpp
-vk_window_lib::TextureLoadTask task = window.LoadTextureAsync("photo.jpg", vk_window_lib::TextureOptions{.generate_mipmaps = true});
+auto task = vk_window_lib::TextureLoadTask::Start("photo.jpg", {.generate_mipmaps = true});
 
 if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 {
@@ -1765,10 +1773,12 @@ if (auto texture = task.TryTake(window.GetGraphicsDevice()))
 `TextureLoadTask` 是 move-only 的一次性任务：
 
 - 后台线程只做 ImageIO 解码，不接触 Vulkan。
-- `Wait(device)` 阻塞并创建纹理；`TryTake(device)` 未完成时返回 `nullopt`。
+- `Wait(device)` 等待解码完成并上传纹理。`TryTake(device)` 在解码进行中返回 `nullopt`，解码完成后同步上传。尽量在帧外取用结果。
 - `IsReady()` 查询解码是否结束，调用会立即返回，解码错误由取用结果的接口报告。
-- 上传目标由传给 `Wait` 或 `TryTake` 的有效设备决定，可以与启动解码时使用的设备不同。
+- 上传目标由传给 `Wait` 或 `TryTake` 的有效设备决定。
 - 销毁仍在解码的任务会等待后台线程结束。
+
+`Window::LoadTextureAsync` 也能启动任务，且不绑定设备。`GraphicsDevice::LoadTextureAsync` 自 0.2.1 起弃用。将 `device.LoadTextureAsync(path, options)` 换成 `TextureLoadTask::Start(path, options)`，并在取用结果时传入所需设备。
 
 ### 输入、事件与多窗口
 

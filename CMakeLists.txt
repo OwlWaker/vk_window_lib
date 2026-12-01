@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 0.2.0 LANGUAGES CXX)
+project(vk_window_lib VERSION 0.2.1 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "vk_window_lib supports macOS only.")

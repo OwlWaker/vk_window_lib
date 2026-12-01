@@ -37,7 +37,7 @@ VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
 void OldFunction();
 ```
 
-A deprecated interface is kept for at least one minor version, and migration guidance is provided in `CHANGELOG.md` and the API documentation. No public interface is currently deprecated; the first deprecation will add an annotation and a changelog entry.
+A deprecated interface is kept for at least one minor version, and migration guidance is provided in `CHANGELOG.md` and the API documentation. Since 0.2.1, use `TextureLoadTask::Start` in place of `GraphicsDevice::LoadTextureAsync`.
 
 ## Public Scope
 
@@ -116,7 +116,7 @@ VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
 void OldFunction();
 ```
 
-弃用接口至少保留一个次版本，并在 `CHANGELOG.md` 和 API 文档中给出迁移方式。当前没有公开接口被弃用；首次弃用时会添加标注和更新日志条目。
+弃用接口至少保留一个次版本，并在 `CHANGELOG.md` 和 API 文档中给出迁移方式。自 0.2.1 起，请使用 `TextureLoadTask::Start` 代替 `GraphicsDevice::LoadTextureAsync`。
 
 ### 公开范围
 
