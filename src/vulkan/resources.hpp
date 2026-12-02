@@ -1,12 +1,13 @@
 #pragma once
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
+
+#include <vk_window_lib/drawing.hpp>
+#include <vk_window_lib/graphics_device.hpp>
 
 #include "vulkan/device.hpp"
 #include "vulkan/pipelines.hpp"
@@ -14,9 +15,7 @@
 
 namespace vk_window_lib
 {
-class FontRenderer;
-enum class GraphicsDeviceStatus;
-struct FontConfig;
+struct GlyphUpload;
 
 /** @brief Vulkan instance, logical device, descriptors, upload slots, and draw pipelines shared by all windows on the main thread. */
 struct VulkanSharedResources
@@ -31,23 +30,22 @@ struct VulkanSharedResources
     UploadContext uploads;
     /** @brief Identity incremented on each device creation, used to diagnose exposed device handles. */
     uint64_t generation = 0;
-    /** @brief Text engines shared by font path and atlas budget; must be destroyed before the device and pipelines. */
-    std::map<std::tuple<std::string, int, int, int>, std::shared_ptr<FontRenderer>> fonts;
 
+    VulkanSharedResources();
     /** @brief Waits for the device to stop, then destroys shared resources in reverse member order. */
     ~VulkanSharedResources();
 
     /** @brief Reports whether the device and the shared resources can accept work. */
-    GraphicsDeviceStatus GetStatus() const noexcept;
+    GraphicsDevice::Status GetStatus() const noexcept;
     /** @brief Creates the shared upload command pool and initializes the upload context. */
     void InitializeUploads();
     /** @brief Creates an RGBA8 sRGB texture on the shared device and submits its upload. */
-    std::shared_ptr<VulkanTexture> CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, TextureOptions options = {});
+    std::shared_ptr<VulkanTexture> CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps = false);
     /** @brief Waits for the device to idle, replaces the texture region, and rebuilds the available mip chain. */
     void UpdateTexture(const std::shared_ptr<VulkanTexture>& texture, PixelRegion region, std::span<const unsigned char> rgba8);
-    /** @brief Gets or creates the text engine shared for the given font and budget. */
-    FontRenderer& AcquireFont(std::string_view path, const FontConfig& config);
-    /** @brief Finds an existing shared text engine without triggering font loading. */
-    FontRenderer* FindFont(std::string_view path, const FontConfig& config) const;
+    /** @brief Creates one single-channel atlas page on the shared device. */
+    std::shared_ptr<VulkanTexture> CreateAtlas(PixelSize size);
+    /** @brief Uploads prepared glyph coverage as one batch. */
+    void SubmitUploads(std::span<const GlyphUpload> uploads);
 };
 }

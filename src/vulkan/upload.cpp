@@ -9,31 +9,15 @@
 #include <string>
 #include <utility>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "geometry.hpp"
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
-#include "vulkan/resources.hpp"
 #include "vulkan/upload.hpp"
 
 namespace vk_window_lib
 {
-void VulkanSharedResources::InitializeUploads()
-{
-    if (upload_pool) throw UsageError("Upload resources are already initialized");
-
-    const VkDevice device = device_resources->GetDevice();
-
-    if (device == VK_NULL_HANDLE) throw UsageError("Upload initialization requires a device");
-
-    upload_pool.SetDeleter({device});
-    VkCommandPoolCreateInfo pool_ci{};
-    pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pool_ci.queueFamilyIndex = device_resources->GetSharedQueueFamily();
-    Check(vkCreateCommandPool(device, &pool_ci, nullptr, upload_pool.Put()), "Cannot create the upload command pool");
-    uploads.Initialize(device, upload_pool);
-}
-
 bool UploadContext::IsInvalid() const noexcept
 {
     return upload_state_invalid_;
@@ -53,12 +37,12 @@ void UploadContext::RequireUsable() const
 {
     cleanup_.RequireUsable("Upload");
 
-    if (upload_state_invalid_) throw Error("Texture upload state is invalid after a failed upload");
+    if (upload_state_invalid_) throw UploadError("Texture upload state is invalid after a failed upload");
 }
 
 void UploadContext::Initialize(VkDevice device, VkCommandPool pool)
 {
-    if (current_.upload_command) throw UsageError("Upload context is already initialized");
+    if (current_.upload_command) throw StateError("Upload context is already initialized");
 
     VkCommandBufferAllocateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -83,13 +67,15 @@ void UploadContext::Initialize(VkDevice device, VkCommandPool pool)
 
 void UploadContext::Begin(DeviceResources& device)
 {
-    if (!current_.upload_command) throw UsageError("Upload context is not initialized");
+    if (!current_.upload_command) throw StateError("Upload context is not initialized");
 
     RequireUsable();
 
-    if (device.IsUnusable()) throw Error("Vulkan device is unusable; recreate the context");
+    if (device.IsLost()) Check(VK_ERROR_DEVICE_LOST, "Vulkan device was lost; recreate the context");
 
-    if (upload_batch_active_) throw UsageError("BeginTextureUploads called while a batch is already active");
+    if (device.IsUnusable()) throw DeviceUnavailableError("Vulkan device is unusable; recreate the context");
+
+    if (upload_batch_active_) throw StateError("BeginTextureUploads called while a batch is already active");
 
     Advance(device);
     Check(vkResetCommandBuffer(current_.upload_command, 0), "Cannot reset the upload command buffer");
@@ -101,9 +87,7 @@ void UploadContext::Begin(DeviceResources& device)
     upload_batch_active_ = true;
     upload_recording_ = true;
     upload_cursor_ = 0;
-    upload_touched_.clear();
-    touched_index_.clear();
-    current_.upload_resources.clear();
+    current_.original_layouts.clear();
 }
 
 void UploadContext::QueueTextureRegion(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture, PixelRegion region,
@@ -111,19 +95,21 @@ void UploadContext::QueueTextureRegion(DeviceResources& device, const std::share
 {
     RequireUsable();
 
-    if (device.IsUnusable()) throw Error("Vulkan device is unusable; recreate the context");
+    if (device.IsLost()) Check(VK_ERROR_DEVICE_LOST, "Vulkan device was lost; recreate the context");
 
-    if (!upload_batch_active_) throw UsageError("QueueTextureRegion called without BeginTextureUploads");
+    if (device.IsUnusable()) throw DeviceUnavailableError("Vulkan device is unusable; recreate the context");
 
-    if (!texture || region.width <= 0 || region.height <= 0) throw UsageError("Invalid texture upload");
+    if (!upload_batch_active_) throw StateError("QueueTextureRegion called without BeginTextureUploads");
 
-    if (texture->device_owner.get() != &device) throw UsageError("Texture belongs to a different Vulkan device");
+    if (!texture || region.width <= 0 || region.height <= 0) throw TextureUsageError("Invalid texture upload");
 
-    if (!PixelRegionFits(region, texture->size)) throw UsageError("Texture upload rectangle exceeds the texture");
+    if (texture->device_owner.get() != &device) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
+
+    if (!PixelRegionFits(region, texture->size)) throw TextureUsageError("Texture upload rectangle exceeds the texture");
 
     const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * VkDeviceSize(texture->bytes_per_pixel);
 
-    if (pixels.size() != bytes) throw UsageError("Texture upload data has the wrong size");
+    if (pixels.size() != bytes) throw TextureUsageError("Texture upload data has the wrong size");
 
     // Buffer offsets for Vulkan image copies must be aligned to four bytes.
     VkDeviceSize buffer_offset = (upload_cursor_ + 3) & ~VkDeviceSize(3);
@@ -146,22 +132,8 @@ void UploadContext::QueueTextureRegion(DeviceResources& device, const std::share
         }
     }
 
-    // Transition each atlas page layout once per submission and store it for restoration on abort.
-    auto [touch_it, first_touch] = touched_index_.insert(texture.get());
-    if (first_touch)
+    if (current_.original_layouts.try_emplace(texture, texture->layout).second)
     {
-        const auto resource_count = current_.upload_resources.size();
-        try
-        {
-            current_.upload_resources.push_back(texture);
-            upload_touched_.push_back({texture, texture->layout});
-        }
-        catch (...)
-        {
-            current_.upload_resources.resize(resource_count);
-            touched_index_.erase(touch_it);
-            throw;
-        }
         if (texture->layout == VK_IMAGE_LAYOUT_UNDEFINED)
         {
             TransitionImage(current_.upload_command, texture->attachment.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
@@ -204,17 +176,19 @@ void UploadContext::QueueMipmaps(DeviceResources& device, const std::shared_ptr<
 {
     RequireUsable();
 
-    if (device.IsUnusable()) throw Error("Vulkan device is unusable; recreate the context");
+    if (device.IsLost()) Check(VK_ERROR_DEVICE_LOST, "Vulkan device was lost; recreate the context");
 
-    if (!upload_batch_active_) throw UsageError("QueueMipmaps called without BeginTextureUploads");
+    if (device.IsUnusable()) throw DeviceUnavailableError("Vulkan device is unusable; recreate the context");
 
-    if (!texture) throw UsageError("Mipmap generation requires a texture");
+    if (!upload_batch_active_) throw StateError("QueueMipmaps called without BeginTextureUploads");
 
-    if (texture->device_owner.get() != &device) throw UsageError("Texture belongs to a different Vulkan device");
+    if (!texture) throw TextureUsageError("Mipmap generation requires a texture");
+
+    if (texture->device_owner.get() != &device) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
     if (texture->mip_levels <= 1) return;
 
-    if (!touched_index_.contains(texture.get())) throw UsageError("Mipmap generation requires a base-level upload in the same batch");
+    if (!current_.original_layouts.contains(texture)) throw StateError("Mipmap generation requires a base-level upload in the same batch");
 
     const VkImage image = texture->attachment.image;
     std::uint32_t width = static_cast<std::uint32_t>(texture->size.width);
@@ -249,17 +223,18 @@ void UploadContext::End(DeviceResources& device)
 
     RequireUsable();
 
-    if (device.IsUnusable()) throw Error("Vulkan device is unusable; recreate the context");
+    if (device.IsLost()) Check(VK_ERROR_DEVICE_LOST, "Vulkan device was lost; recreate the context");
+
+    if (device.IsUnusable()) throw DeviceUnavailableError("Vulkan device is unusable; recreate the context");
 
     try
     {
-        if (upload_touched_.empty())
+        if (current_.original_layouts.empty())
         {
             const auto result = vkEndCommandBuffer(current_.upload_command);
             upload_recording_ = false;
             Check(result, "Cannot end the empty upload command buffer");
             Check(vkResetCommandBuffer(current_.upload_command, 0), "Cannot reset the empty upload command buffer");
-            current_.upload_resources.clear();
         }
         else
         {
@@ -271,17 +246,15 @@ void UploadContext::End(DeviceResources& device)
     {
         if (!upload_state_invalid_)
         {
-            for (const auto& entry : upload_touched_)
+            for (const auto& [texture, original_layout] : current_.original_layouts)
             {
-                entry.resources->layout = entry.original_layout;
+                texture->layout = original_layout;
             }
-            current_.upload_resources.clear();
+            current_.original_layouts.clear();
         }
         upload_recording_ = false;
         upload_batch_active_ = false;
         upload_cursor_ = 0;
-        upload_touched_.clear();
-        touched_index_.clear();
         throw;
     }
     upload_cursor_ = 0;
@@ -295,8 +268,6 @@ void UploadContext::Abort(DeviceResources& device) noexcept
     // After a failed wait the commands may still use resources, so do not reset the command buffer or claim the layouts were restored.
     if (device.IsUnusable() || upload_state_invalid_)
     {
-        upload_touched_.clear();
-        touched_index_.clear();
         upload_cursor_ = 0;
         upload_recording_ = false;
         upload_batch_active_ = false;
@@ -317,14 +288,12 @@ void UploadContext::Abort(DeviceResources& device) noexcept
     upload_state_invalid_ = cleanup_.HasFailed();
     if (!upload_state_invalid_)
     {
-        for (const auto& entry : upload_touched_)
+        for (const auto& [texture, original_layout] : current_.original_layouts)
         {
-            entry.resources->layout = entry.original_layout;
+            texture->layout = original_layout;
         }
-        current_.upload_resources.clear();
+        current_.original_layouts.clear();
     }
-    upload_touched_.clear();
-    touched_index_.clear();
     upload_cursor_ = 0;
     upload_batch_active_ = false;
 }
@@ -338,7 +307,7 @@ void UploadContext::Advance(DeviceResources& device)
         swap(current_, slot);
         next_slot_ = (next_slot_ + 1) % 2;
     }
-    WaitPending(device);
+    WaitPending(device, current_);
     // Only NOT_READY means the query is still executing; other errors must stop the upload and keep the resources.
     for (auto& slot : spare_)
     {
@@ -354,17 +323,17 @@ void UploadContext::Advance(DeviceResources& device)
             Check(result, "Cannot query the upload fence status");
         }
         slot.upload_pending = false;
-        slot.upload_resources.clear();
+        slot.original_layouts.clear();
     }
 }
 
 void UploadContext::Submit(DeviceResources& device, bool restart)
 {
-    for (const auto& entry : upload_touched_)
+    for (const auto& [texture, original_layout] : current_.original_layouts)
     {
-        TransitionImage(current_.upload_command, entry.resources->attachment.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        TransitionImage(current_.upload_command, texture->attachment.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                        VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, entry.resources->mip_levels);
+                        VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, texture->mip_levels);
     }
     const auto end = vkEndCommandBuffer(current_.upload_command);
     upload_recording_ = false;
@@ -416,12 +385,10 @@ void UploadContext::Submit(DeviceResources& device, bool restart)
     ++submissions_;
     uploaded_bytes_ += upload_cursor_;
 
-    for (const auto& entry : upload_touched_)
+    for (const auto& [texture, original_layout] : current_.original_layouts)
     {
-        entry.resources->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        texture->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
-    upload_touched_.clear();
-    touched_index_.clear();
     upload_cursor_ = 0;
 
     if (restart)
@@ -438,32 +405,18 @@ void UploadContext::Submit(DeviceResources& device, bool restart)
 
 void UploadContext::WaitAllPending(DeviceResources& device)
 {
-    auto wait_slot = [&](UploadSlot& slot) {
-        if (!slot.upload_pending) return;
-
-        const VkFence fence = slot.upload_fence.Get();
-        const auto wait_start = std::chrono::steady_clock::now();
-        const VkResult result = vkWaitForFences(device.GetDevice(), 1, &fence, VK_TRUE, UINT64_MAX);
-        wait_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
-        if (result != VK_SUCCESS)
-        {
-            upload_state_invalid_ = true;
-            Check(result, "Cannot wait for the texture upload");
-        }
-        slot.upload_pending = false;
-        slot.upload_resources.clear();
-    };
-
-    wait_slot(current_);
+    WaitPending(device, current_);
     for (auto& slot : spare_)
-        wait_slot(slot);
+    {
+        WaitPending(device, slot);
+    }
 }
 
-void UploadContext::WaitPending(DeviceResources& device)
+void UploadContext::WaitPending(DeviceResources& device, UploadSlot& slot)
 {
-    if (!current_.upload_pending) return;
+    if (!slot.upload_pending) return;
 
-    const VkFence fence = current_.upload_fence.Get();
+    const VkFence fence = slot.upload_fence.Get();
     const auto wait_start = std::chrono::steady_clock::now();
     const VkResult result = vkWaitForFences(device.GetDevice(), 1, &fence, VK_TRUE, UINT64_MAX);
     wait_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
@@ -472,8 +425,8 @@ void UploadContext::WaitPending(DeviceResources& device)
         upload_state_invalid_ = true;
         Check(result, "Cannot wait for the texture upload");
     }
-    current_.upload_pending = false;
-    current_.upload_resources.clear();
+    slot.upload_pending = false;
+    slot.original_layouts.clear();
 }
 
 VkResult UploadContext::RebuildFence(VkDevice device)

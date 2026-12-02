@@ -5,6 +5,8 @@
 #include <memory>
 #include <utility>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "vulkan/device.hpp"
 #include "vulkan/frame.hpp"
 
@@ -59,21 +61,7 @@ void FrameScheduler::FlushGeometry()
 
 void FrameScheduler::RetainTexture(const std::shared_ptr<VulkanTexture>& resource)
 {
-    auto& slot = GetRecordingSlot();
-    auto& seen = slot.texture_refs;
-    auto [it, inserted] = seen.insert(resource.get());
-
-    if (!inserted) return;
-
-    try
-    {
-        slot.retained_textures.push_back(resource);
-    }
-    catch (...)
-    {
-        seen.erase(it);
-        throw;
-    }
+    GetRecordingSlot().retained_textures.insert(resource);
 }
 
 bool FrameScheduler::IsActive() const noexcept
@@ -99,13 +87,12 @@ FrameScheduler::FrameSlot& FrameScheduler::GetRecordingSlot() noexcept
 void FrameScheduler::Recycle(FrameSlot& slot)
 {
     slot.retired_vertex_buffers.clear();
-    slot.texture_refs.clear();
     slot.retained_textures.clear();
 }
 
 void FrameScheduler::Initialize(const DeviceResources& device, uint32_t queue_family)
 {
-    if (command_pool_) throw UsageError("Frame resources are already initialized");
+    if (command_pool_) throw StateError("Frame resources are already initialized");
 
     FrameScheduler next;
     next.command_pool_.SetDeleter({device.GetDevice()});
@@ -312,7 +299,7 @@ void FrameScheduler::CompleteSubmission() noexcept
 
 void GeometryBatch::ValidatePushSize(uint32_t size)
 {
-    if (size > 256) throw UsageError("Push constants exceed batch storage");
+    if (size > 256) throw ArgumentError("Push constants exceed batch storage");
 }
 
 void GeometryBatch::Reset(VkRect2D scissor) noexcept

@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "text.hpp"
 
 namespace vk_window_lib
@@ -90,11 +92,11 @@ struct CoreTextFontSource::Impl
                 if (faces_[0].font) break;
             }
         }
-        if (!faces_[0].font) throw Error("Cannot load font: " + std::string(path));
+        if (!faces_[0].font) throw FontLoadError("Cannot load font: " + std::string(path));
 
         faces_[0].height = CTFontGetAscent(faces_[0].font.get()) + CTFontGetDescent(faces_[0].font.get());
 
-        if (!(faces_[0].height > 0)) throw Error("Font has invalid vertical metrics");
+        if (!(faces_[0].height > 0)) throw FontLoadError("Font has invalid vertical metrics");
     }
     uint8_t FaceForCodepoint(unsigned int cp) const
     {
@@ -158,7 +160,7 @@ struct CoreTextFontSource::Impl
         CFHandle<__CFAttributedString> attributed(CFAttributedStringCreate(nullptr, string.get(), attributes.get()));
         CFHandle<__CTLine> line(CTLineCreateWithAttributedString(attributed.get()));
 
-        if (!line) throw Error("Cannot shape text");
+        if (!line) throw FontLayoutError("Cannot shape text");
 
         // The whole line uses the primary font's scale so fallback glyphs and spacing keep CoreText's relative layout.
         const float scale = static_cast<float>(size / faces_[0].height);
@@ -216,7 +218,7 @@ struct CoreTextFontSource::Impl
             const float scale = static_cast<float>(size / faces_[font_slot].height);
             FontHandle sized(CTFontCreateCopyWithAttributes(base, CTFontGetSize(base) * scale, nullptr, nullptr));
 
-            if (!sized) throw Error("Cannot size font");
+            if (!sized) throw FontLoadError("Cannot size font");
 
             if (sized_fonts_.size() >= 32)
             {
@@ -228,7 +230,7 @@ struct CoreTextFontSource::Impl
         }
         const auto& font = it->second;
 
-        if (!font) throw Error("Cannot size font");
+        if (!font) throw FontLoadError("Cannot size font");
 
         CGGlyph glyph = Glyph(font.get(), key.GetCodepoint());
 
@@ -253,7 +255,7 @@ struct CoreTextFontSource::Impl
             x1 > std::numeric_limits<int>::max() || y0 < -double(std::numeric_limits<int>::max()) || y1 > std::numeric_limits<int>::max() ||
             x1 - x0 > 16384 || y1 - y0 > 16384)
         {
-            throw FontUsageError("Glyph bitmap exceeds supported dimensions");
+            throw FontRasterizationError("Glyph bitmap exceeds supported dimensions");
         }
         RasterGlyph result;
         result.offset_x = static_cast<int>(x0);
@@ -266,7 +268,7 @@ struct CoreTextFontSource::Impl
         std::unique_ptr<CGContext, decltype(&CGContextRelease)> context(
             CGBitmapContextCreate(result.pixels.data(), result.width, result.height, 8, result.width, nullptr, kCGImageAlphaOnly), CGContextRelease);
 
-        if (!context) throw Error("Cannot allocate glyph bitmap context");
+        if (!context) throw FontRasterizationError("Cannot allocate glyph bitmap context");
 
         CGContextSetShouldAntialias(context.get(), true);
         CGContextSetShouldSmoothFonts(context.get(), false);
@@ -283,7 +285,7 @@ struct CoreTextFontSource::Impl
         {
             if (CFEqual(faces_[i].font.get(), font)) return static_cast<uint8_t>(i);
         }
-        if (faces_.size() >= 256) throw Error("Too many fallback fonts in one font source");
+        if (faces_.size() >= 256) throw FontCapacityError("Too many fallback fonts in one font source");
 
         FontHandle retained(static_cast<CTFontRef>(CFRetain(font)));
         const double height = CTFontGetAscent(font) + CTFontGetDescent(font);

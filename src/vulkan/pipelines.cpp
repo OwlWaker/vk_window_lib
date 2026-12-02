@@ -5,7 +5,9 @@
 #include <string_view>
 #include <utility>
 
-#include "draw_list.hpp"
+#include <vk_window_lib/errors.hpp>
+
+#include "geometry.hpp"
 #include "vk_window_lib_spirv.h"
 #include "vulkan/pipelines.hpp"
 
@@ -261,7 +263,7 @@ void PipelineResources::BindDevice(VkDevice parent)
 
 void PipelineResources::Initialize(VkDevice device, VkFormat format, VkDescriptorSetLayout font_set_layout)
 {
-    if (IsReady()) throw UsageError("Pipeline resources are already initialized");
+    if (IsReady()) throw StateError("Pipeline resources are already initialized");
 
     PipelineResources next;
     next.BindDevice(device);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -11,12 +12,31 @@
 
 #include <vk_window_lib/drawing.hpp>
 
-#include "draw_list.hpp"
+#include "geometry.hpp"
 
 namespace vk_window_lib
 {
-struct GlyphUpload;
 struct VulkanSharedResources;
+
+/** @brief Vertical extent of visible ink relative to the baseline, positive downward. Both bounds are zero for a blank line. */
+struct TextInkBounds
+{
+    /** @brief Offset of the topmost ink bound relative to the baseline. */
+    float top = 0.0f;
+    /** @brief Offset of the bottommost ink bound relative to the baseline. */
+    float bottom = 0.0f;
+};
+
+/** @brief Baseline position and line spacing metrics provided by the font. */
+struct LineMetrics
+{
+    /** @brief Ascent height measured upward from the baseline. */
+    float ascent = 0.0f;
+    /** @brief Descent distance measured downward from the baseline. */
+    float descent = 0.0f;
+    /** @brief Additional spacing between adjacent lines beyond ascent and descent. */
+    float line_gap = 0.0f;
+};
 
 /** @brief Number of horizontal subpixel positions rasterized and cached per glyph. */
 inline constexpr int kFontSubpixelPhases = 4;
@@ -37,8 +57,8 @@ class GlyphKey
     unsigned int GetCodepoint() const noexcept;
     /** @brief Returns the font glyph ID of a shaped key. */
     unsigned int GetGlyphId() const noexcept;
-    /** @brief Builds the atlas index; the lowest byte distinguishes horizontal subpixel phases. */
-    uint64_t ToPhaseIndex(int phase) const noexcept;
+    /** @brief Returns the cache key shared by all subpixel phases. */
+    uint64_t Value() const noexcept;
 
     /** @brief Builds a cache key for a standalone Unicode codepoint. */
     static GlyphKey FromCodepoint(unsigned int codepoint) noexcept;
@@ -119,6 +139,14 @@ class CoreTextFontSource
  */
 const char* DecodeUtf8(const char* s, const char* end, unsigned int* cp);
 
+/** @brief Owns the coverage bytes and retains the atlas page until this upload is submitted. */
+struct GlyphUpload
+{
+    std::shared_ptr<VulkanTexture> texture;
+    PixelRegion region;
+    std::vector<unsigned char> pixels;
+};
+
 /** @brief Groups consecutive text vertices that reference one atlas page while preserving glyph draw order. */
 struct TextRun
 {
@@ -131,7 +159,7 @@ class FontRenderer
 {
   public:
     /** @brief Organizes shaping and the explicit glyph cache by integer pixel size. */
-    FontRenderer(VulkanSharedResources& backend, std::string_view path, const FontConfig& config);
+    FontRenderer(VulkanSharedResources& backend, const Canvas::Font& config);
     FontRenderer(const FontRenderer&) = delete;
     FontRenderer& operator=(const FontRenderer&) = delete;
 
@@ -190,7 +218,7 @@ class FontRenderer
     struct SizeCache
     {
         std::vector<AtlasPage> pages;
-        std::unordered_map<uint64_t, Glyph> glyphs;
+        std::unordered_map<uint64_t, std::array<Glyph, kFontSubpixelPhases>> glyphs;
         uint64_t last_use = 0;
     };
 
@@ -229,10 +257,9 @@ class FontRenderer
 
     VulkanSharedResources& backend_;
     CoreTextFontSource source_;
-    FontConfig config_;
+    Canvas::Font config_;
     std::unordered_map<int, SizeCache> sizes_;
     std::unordered_map<std::size_t, CachedLayout> layouts_;
     uint64_t use_stamp_ = 0;
 };
-
 }

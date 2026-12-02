@@ -23,8 +23,9 @@ struct SwapchainResources
     void SetPresentMode(VkPresentModeKHR mode) noexcept;
     /** @brief Installs a Metal layer on GLFW's NSWindow and creates the Vulkan surface. */
     void AttachWindow(VkInstance instance, void* window);
-    /** @brief Submits the present request for the current image and flags a rebuild or extent check based on the result. */
-    void Present(VkQueue queue);
+    /** @brief Submits the present request for the current image and updates canvas validity.
+     * @param full_frame Whether the submitted recording covers the whole canvas. */
+    void Present(VkQueue queue, bool full_frame);
     /** @brief Registers a swapchain rebuild request to handle before the next frame acquisition. */
     void RequestRebuild() noexcept;
     /** @brief Confirms recording started and clears the temporary rebuild flag; a suboptimal acquire defers the surface extent check. */

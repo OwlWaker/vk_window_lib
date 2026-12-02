@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 0.2.1 LANGUAGES CXX)
+project(vk_window_lib VERSION 0.3.0 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "vk_window_lib supports macOS only.")
@@ -41,21 +41,16 @@ set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/upload.cpp)
 
 add_library(vk_window_lib STATIC
-    src/draw_list.cpp
-    src/event_queue.cpp
+    src/canvas.cpp
     src/geometry.cpp
-    src/graphics_device.cpp
     src/input.cpp
-    src/renderer.cpp
     src/text.cpp
     src/text_macos.cpp
     src/texture.cpp
     src/image_macos.mm
-    src/triangle.cpp
     src/platform_macos.mm
     src/application.cpp
     src/window.cpp
-    src/window_events.cpp
     ${VK_WINDOW_LIB_VULKAN_SOURCES})
 add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
@@ -64,9 +59,8 @@ add_dependencies(vk_window_lib vk_window_lib_spirv_header)
 set_source_files_properties(src/platform_macos.mm src/image_macos.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
 target_compile_features(vk_window_lib PUBLIC cxx_std_20)
 target_compile_options(vk_window_lib PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
-set_property(SOURCE ${VK_WINDOW_LIB_VULKAN_SOURCES} APPEND PROPERTY INCLUDE_DIRECTORIES "${VULKAN_INCLUDE_DIR}")
 set_property(SOURCE src/vulkan/pipelines.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${PROJECT_BINARY_DIR}")
-target_include_directories(vk_window_lib PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(vk_window_lib PRIVATE "${PROJECT_SOURCE_DIR}/src" "${VULKAN_INCLUDE_DIR}")
 target_include_directories(vk_window_lib PUBLIC
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")

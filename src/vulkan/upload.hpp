@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
+#include <unordered_map>
 
 #include "vulkan/common.hpp"
 
@@ -12,13 +12,6 @@ namespace vk_window_lib
 struct DeviceResources;
 struct VulkanTexture;
 
-/** @brief Atlas touched by one upload and its layout before recording, used for restoration on abort. */
-struct UploadTextureTransition
-{
-    std::shared_ptr<VulkanTexture> resources;
-    /** @brief Image layout before this batch started recording. */
-    VkImageLayout original_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-};
 /** @brief Reusable upload command buffer, staging capacity, and in-flight resources. */
 struct UploadSlot
 {
@@ -28,8 +21,8 @@ struct UploadSlot
     CommandBufferOwner upload_command;
     /** @brief Whether the slot has an upload submission that has not been reclaimed yet. */
     bool upload_pending = false;
-    /** @brief Atlases retained until the slot fence signals. */
-    std::vector<std::shared_ptr<VulkanTexture>> upload_resources;
+    /** @brief Original layouts for rollback. The keys retain textures until the slot fence signals. */
+    std::unordered_map<std::shared_ptr<VulkanTexture>, VkImageLayout> original_layouts;
 };
 
 /** @brief Cumulative statistics for glyph staging, queue submission, and fence waits. */
@@ -81,7 +74,7 @@ class UploadContext
     /** @brief Submits staging copies to the queue and starts the next recording slot immediately when needed. */
     void Submit(DeviceResources& device, bool restart);
     /** @brief Waits for the current slot's in-flight upload before allowing reuse. */
-    void WaitPending(DeviceResources& device);
+    void WaitPending(DeviceResources& device, UploadSlot& slot);
 
     /** @brief Replaces a fence left by a failed submission with an initially signaled fence. */
     VkResult RebuildFence(VkDevice device);
@@ -95,9 +88,6 @@ class UploadContext
     bool upload_state_invalid_ = false;
     CommandCleanup cleanup_;
     VkDeviceSize upload_cursor_ = 0;
-    /** @brief Records the atlases touched by this submission and their original layouts for restoration on abort. */
-    std::vector<UploadTextureTransition> upload_touched_;
-    SmallPointerSet<VulkanTexture> touched_index_;
     uint64_t uploaded_bytes_ = 0;
     uint64_t submissions_ = 0;
     double wait_ms_ = 0;

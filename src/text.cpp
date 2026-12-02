@@ -4,8 +4,10 @@
 #include <unordered_set>
 #include <utility>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "text.hpp"
-#include "vulkan/glyph_atlas.hpp"
+#include "vulkan/resources.hpp"
 
 namespace vk_window_lib
 {
@@ -22,7 +24,7 @@ static const GlyphKey kNewlineGlyph = GlyphKey::FromCodepoint('\n');
 
     else snprintf(message, sizeof(message), "Shaped glyph is not pre-cached for font size %d; call CacheText with the complete text", pixel_size);
 
-    throw FontUsageError(message);
+    throw GlyphCacheMissError(message);
 }
 
 [[noreturn]] static void ThrowUnavailableGlyph(GlyphKey key, int pixel_size)
@@ -36,7 +38,7 @@ static const GlyphKey kNewlineGlyph = GlyphKey::FromCodepoint('\n');
 
     else snprintf(message, sizeof(message), "Shaped glyph is unavailable in the selected font for size %d", pixel_size);
 
-    throw FontUsageError(message);
+    throw GlyphUnavailableError(message);
 }
 
 static std::string_view NextTextLine(std::string_view text, std::size_t& cursor)
@@ -54,16 +56,11 @@ static std::string_view NextTextLine(std::string_view text, std::size_t& cursor)
 
 static void AppendUniqueGlyph(std::vector<GlyphKey>& keys, std::unordered_set<uint64_t>& seen, GlyphKey key)
 {
-    if (seen.insert(key.ToPhaseIndex(0)).second) keys.push_back(key);
+    if (seen.insert(key.Value()).second) keys.push_back(key);
 }
 
-struct AtlasCapacityError : Error
-{
-    using Error::Error;
-};
-
-FontRenderer::FontRenderer(VulkanSharedResources& backend, std::string_view path, const FontConfig& config)
-    : backend_(backend), source_(path), config_(config)
+FontRenderer::FontRenderer(VulkanSharedResources& backend, const Canvas::Font& config)
+    : backend_(backend), source_(config.path), config_(config)
 {
 }
 
@@ -80,21 +77,18 @@ const FontRenderer::Glyph* FontRenderer::FindGlyph(const SizeCache* cache, Glyph
 {
     if (!cache) return nullptr;
 
-    const auto entry = cache->glyphs.find(key.ToPhaseIndex(phase));
+    const auto entry = cache->glyphs.find(key.Value());
 
     if (entry == cache->glyphs.end()) return nullptr;
 
-    return &entry->second;
+    return &entry->second[phase];
 }
 
 std::optional<GlyphKey> FontRenderer::FindMissingGlyph(const SizeCache* cache, std::span<const GlyphKey> keys)
 {
     for (const auto key : keys)
     {
-        for (int phase = 0; phase < kFontSubpixelPhases; ++phase)
-        {
-            if (!FindGlyph(cache, key, phase)) return key;
-        }
+        if (!cache || !cache->glyphs.contains(key.Value())) return key;
     }
     return std::nullopt;
 }
@@ -199,7 +193,7 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
     {
         AppendGlyphs(candidate, pixel_size, keys);
     }
-    catch (const AtlasCapacityError&)
+    catch (const FontCapacityError&)
     {
         if (existing == sizes_.end()) throw;
 
@@ -219,15 +213,15 @@ void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<cons
     std::vector<GlyphUpload> uploads;
     for (const auto key : keys)
     {
+        auto [entry, inserted] = cache.glyphs.try_emplace(key.Value());
+        if (!inserted) continue;
+
         for (int phase = 0; phase < kFontSubpixelPhases; ++phase)
         {
-            if (FindGlyph(&cache, key, phase)) continue;
-
-            const auto glyph = PrepareGlyph(cache, pixel_size, key, phase, uploads);
-            cache.glyphs.emplace(key.ToPhaseIndex(phase), glyph);
+            entry->second[phase] = PrepareGlyph(cache, pixel_size, key, phase, uploads);
         }
     }
-    SubmitGlyphUploads(backend_, uploads);
+    backend_.SubmitUploads(uploads);
 }
 
 FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, PixelSize bitmap_size)
@@ -236,7 +230,7 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
     const int atlas_side = config_.atlas_size;
     if (width > atlas_side - 2 * kAtlasPadding || height > atlas_side - 2 * kAtlasPadding)
     {
-        throw AtlasCapacityError("A glyph bitmap exceeds the atlas page size");
+        throw FontCapacityError("A glyph bitmap exceeds the atlas page size");
     }
 
     const int inner_edge = atlas_side - kAtlasPadding;
@@ -255,9 +249,9 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
     }
     if (page_index == cache.pages.size())
     {
-        if (page_index >= static_cast<std::size_t>(config_.max_pages)) throw AtlasCapacityError("Requested glyphs exceed the atlas page budget");
+        if (page_index >= static_cast<std::size_t>(config_.max_pages)) throw FontCapacityError("Requested glyphs exceed the atlas page budget");
 
-        cache.pages.push_back({CreateGlyphAtlas(backend_, {atlas_side, atlas_side})});
+        cache.pages.push_back({backend_.CreateAtlas({atlas_side, atlas_side})});
     }
 
     auto& page = cache.pages[page_index];
@@ -328,15 +322,32 @@ void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
 
     if (text.empty() || entry == sizes_.end()) return;
 
+    // Remove shaped glyphs selected by the same text; a codepoint-only sweep cannot reach ligatures or fallback glyph IDs.
+    for (std::size_t line_cursor = 0; line_cursor < text.size();)
+    {
+        const auto line = NextTextLine(text, line_cursor);
+
+        if (line.empty()) continue;
+
+        try
+        {
+            const auto layout = GetLayout(line, pixel_size);
+            for (const auto key : layout->GetRequiredGlyphs(line))
+            {
+                entry->second.glyphs.erase(key.Value());
+            }
+        }
+        catch (const FontError&)
+        {
+            // Codepoint keys below still remove what can be identified without shaping.
+        }
+    }
+
     for (const char *cursor = text.data(), *end = cursor + text.size(); cursor != end;)
     {
         unsigned int codepoint;
         cursor = DecodeUtf8(cursor, end, &codepoint);
-        const auto key = GlyphKey::FromCodepoint(codepoint);
-        for (int phase = 0; phase < kFontSubpixelPhases; ++phase)
-        {
-            entry->second.glyphs.erase(key.ToPhaseIndex(phase));
-        }
+        entry->second.glyphs.erase(GlyphKey::FromCodepoint(codepoint).Value());
     }
 }
 
@@ -503,9 +514,9 @@ unsigned int GlyphKey::GetGlyphId() const noexcept
     return static_cast<unsigned int>(value_);
 }
 
-uint64_t GlyphKey::ToPhaseIndex(int phase) const noexcept
+uint64_t GlyphKey::Value() const noexcept
 {
-    return (value_ << 8) | static_cast<uint64_t>(phase);
+    return value_;
 }
 
 GlyphKey GlyphKey::FromCodepoint(unsigned int codepoint) noexcept
@@ -592,5 +603,4 @@ const char* DecodeUtf8(const char* s, const char* end, unsigned int* cp)
     *cp = value;
     return s;
 }
-
 }

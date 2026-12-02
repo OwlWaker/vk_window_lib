@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <vk_window_lib/application.hpp>
+#include <vk_window_lib/window.hpp>
 
 #include "view.hpp"
 
@@ -27,15 +28,15 @@ class Demo
   public:
     explicit Demo(Size size) : size_(size), view_(size_, page_, PanePreference(), dark_, calculator_, history_) {}
 
-    void HandleEvent(const WindowEvent& event)
+    void HandleEvent(const Input::Event& event)
     {
         switch (event.type)
         {
-        case WindowEventType::PointerMove: UpdatePointer(event.position); break;
+        case Input::Event::Type::PointerMove: UpdatePointer(event.position); break;
 
-        case WindowEventType::MousePress:
+        case Input::Event::Type::MousePress:
 
-            if (event.button == MouseButton::Left)
+            if (event.button == Input::MouseButton::Left)
             {
                 UpdatePointer(event.position);
                 SetControlState(pressed_, hovered_);
@@ -43,9 +44,9 @@ class Demo
             }
             break;
 
-        case WindowEventType::MouseRelease:
+        case Input::Event::Type::MouseRelease:
 
-            if (event.button == MouseButton::Left)
+            if (event.button == Input::MouseButton::Left)
             {
                 UpdatePointer(event.position);
                 const Action pressed = pressed_;
@@ -55,22 +56,22 @@ class Demo
             }
             break;
 
-        case WindowEventType::PointerLeave:
+        case Input::Event::Type::PointerLeave:
 
             pointer_.reset();
             SetControlState(hovered_, {});
             SetControlState(pressed_, {});
             break;
 
-        case WindowEventType::FocusLost:
+        case Input::Event::Type::FocusLost:
 
             SetControlState(pressed_, {});
             SetControlState(focused_, {});
             break;
 
-        case WindowEventType::KeyPress: HandleKey(event); break;
+        case Input::Event::Type::KeyPress: HandleKey(event); break;
 
-        case WindowEventType::TextInput:
+        case Input::Event::Type::TextInput:
 
             if (page_ == Page::Calculator && event.codepoint < 128)
             {
@@ -84,13 +85,13 @@ class Demo
             }
             break;
 
-        case WindowEventType::Resized: Resize(event.size); break;
-        case WindowEventType::FramebufferResized:
-        case WindowEventType::ContentScaleChanged:
-        case WindowEventType::Refresh:
-        case WindowEventType::Restored:
-        case WindowEventType::Maximized:
-        case WindowEventType::Unmaximized: InvalidateAll(); break;
+        case Input::Event::Type::Resized: Resize(event.size); break;
+        case Input::Event::Type::FramebufferResized:
+        case Input::Event::Type::ContentScaleChanged:
+        case Input::Event::Type::Refresh:
+        case Input::Event::Type::Restored:
+        case Input::Event::Type::Maximized:
+        case Input::Event::Type::Unmaximized: InvalidateAll(); break;
 
         default: break;
         }
@@ -101,21 +102,21 @@ class Demo
         return redraw_all_ || damage_.has_value();
     }
 
-    void Draw(Window& window)
+    void Draw(Canvas& canvas, float scale)
     {
         if (!NeedsRedraw()) return;
 
-        view_.PrepareText(window);
+        view_.PrepareText(canvas, scale);
         const Color background = view_.GetBackdrop();
 
         // Combine this round's event changes and present once. Fall back to a full frame when the previous canvas is invalid.
-        if (damage_ && !window.RedrawRegion(*damage_, background)) InvalidateAll();
+        if (damage_ && !canvas.RedrawRegion(*damage_, background)) InvalidateAll();
 
-        if (redraw_all_ && !window.Redraw(background)) return;
+        if (redraw_all_ && !canvas.Redraw(background)) return;
 
-        view_.Draw(window, hovered_, pressed_, focused_, damage_);
-        window.Present();
-        redraw_all_ = window.NeedsPresentationRetry();
+        view_.Draw(canvas, hovered_, pressed_, focused_, damage_);
+        canvas.Present();
+        redraw_all_ = canvas.NeedsPresentationRetry();
         damage_.reset();
     }
 
@@ -214,18 +215,18 @@ class Demo
         }
     }
 
-    void HandleKey(const WindowEvent& event)
+    void HandleKey(const Input::Event& event)
     {
-        if (event.modifiers.super || event.modifiers.control || event.modifiers.alt) return;
+        if (event.super || event.control || event.alt) return;
 
-        if (event.key == Key::Tab)
+        if (event.key == Input::Key::Tab)
         {
-            if (!event.repeat) MoveFocus(event.modifiers.shift);
+            if (!event.repeat) MoveFocus(event.shift);
 
             return;
         }
 
-        if ((event.key == Key::Enter || event.key == Key::Space) && focused_ != Action{})
+        if ((event.key == Input::Key::Enter || event.key == Input::Key::Space) && focused_ != Action{})
         {
             if (!event.repeat) Activate(focused_);
 
@@ -236,9 +237,9 @@ class Demo
 
         switch (event.key)
         {
-        case Key::Escape: Compute('C'); break;
-        case Key::Backspace: Compute('\b'); break;
-        case Key::Enter:
+        case Input::Key::Escape: Compute('C'); break;
+        case Input::Key::Backspace: Compute('\b'); break;
+        case Input::Key::Enter:
             if (!event.repeat) Compute('=');
             break;
         default: break;
@@ -335,8 +336,8 @@ int main()
                        .height = 678,
                        .title = "Sum Studio",
                        .size_limits = {.min_width = 610, .min_height = 580},
-                       .backdrop = {.material = BackdropMaterial::Glass},
-                       .font = {.font_config = {.max_size_caches = 12}}});
+                       .backdrop = {.material = Window::Backdrop::Material::Glass},
+                       .font = {.max_size_caches = 12}});
         const Size initial_size = window.GetSize();
         Demo demo(initial_size);
         window.SetTitlebarRegion(MakeTitlebarRegion(initial_size));
@@ -347,9 +348,9 @@ int main()
             if (size.width <= 0 || size.height <= 0) return;
 
             window.SetTitlebarRegion(MakeTitlebarRegion(size));
-            demo.HandleEvent({.type = WindowEventType::Resized, .size = size});
+            demo.HandleEvent({.type = Input::Event::Type::Resized, .size = size});
 
-            if (window.IsPresentable()) demo.Draw(window);
+            if (window.IsPresentable()) demo.Draw(window.GetCanvas(), window.GetDisplayScale());
         });
 
         bool running = true;
@@ -357,16 +358,16 @@ int main()
         constexpr double kRetryDelay = 1.0 / 60.0;
         while (running && application.PollEvents())
         {
-            WindowEvent event;
-            while (window.PollEvent(event))
+            Input::Event event;
+            while (window.GetInput().PollEvent(event))
             {
-                if (event.type == WindowEventType::CloseRequested)
+                if (event.type == Input::Event::Type::CloseRequested)
                 {
                     running = false;
                     break;
                 }
 
-                if (event.type == WindowEventType::Resized) window.SetTitlebarRegion(MakeTitlebarRegion(event.size));
+                if (event.type == Input::Event::Type::Resized) window.SetTitlebarRegion(MakeTitlebarRegion(event.size));
 
                 demo.HandleEvent(event);
             }
@@ -378,7 +379,7 @@ int main()
                 continue;
             }
 
-            demo.Draw(window);
+            demo.Draw(window.GetCanvas(), window.GetDisplayScale());
 
             if (demo.NeedsRedraw()) application.WaitEvents(kRetryDelay);
         }

@@ -3,25 +3,13 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "vulkan/common.hpp"
 
 namespace vk_window_lib
 {
-/** @brief Queue borrowed from the shared device with its queue family; a negative slot means the shared queue fallback. */
-struct QueueLease
-{
-    VkQueue queue = VK_NULL_HANDLE;
-    uint32_t family = 0;
-    int slot = -1;
-
-    explicit operator bool() const noexcept
-    {
-        return queue != VK_NULL_HANDLE;
-    }
-};
-
 /** @brief Owns the Vulkan instance, device, and atlas sampling resources. */
 struct DeviceResources
 {
@@ -36,6 +24,8 @@ struct DeviceResources
     void CreateDevice(VkPhysicalDevice physical, uint32_t queue_family);
     /** @brief Creates the atlas descriptor layout, samplers, and initial resource pool. */
     void CreateFontDescriptors();
+    /** @brief Rejects device work from threads other than the creating thread. */
+    void RequireMainThread(std::string_view operation) const;
     /** @brief Permanently marks the device as unusable. */
     void MarkUnusable() noexcept;
     /** @brief Marks the device as lost; device loss is unrecoverable. */
@@ -85,21 +75,9 @@ struct DeviceResources
 
     /** @brief Shares ownership of the current descriptor pool. */
     std::shared_ptr<DescriptorPoolOwner> RetainDescriptorPool() const noexcept;
-    /** @brief Borrows a dedicated queue for the given surface, falling back to the shared queue when no family is free. */
-    QueueLease AcquireQueue(VkSurfaceKHR surface);
-    /** @brief Returns a dedicated queue obtained from AcquireQueue; fallback leases do nothing. */
-    void ReleaseQueue(const QueueLease& lease) noexcept;
-
   private:
     /** @brief Binds the parent handle used by the deleters of members that depend on the logical device. */
     void BindDevice(VkDevice parent);
-
-    struct QueueSlot
-    {
-        uint32_t family = 0;
-        VkQueue queue = VK_NULL_HANDLE;
-        bool leased = false;
-    };
 
     struct DebugMessengerDeleter
     {
@@ -119,7 +97,6 @@ struct DeviceResources
     VkPhysicalDevice physical_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
     uint32_t queue_family_ = 0;
-    std::vector<QueueSlot> queue_slots_;
     DescriptorSetLayoutOwner font_set_layout_;
     SamplerOwner atlas_sampler_;
     SamplerOwner nearest_sampler_;
@@ -127,6 +104,7 @@ struct DeviceResources
     std::shared_ptr<DescriptorPoolOwner> descriptor_pool_;
     bool unusable_ = false;
     bool lost_ = false;
+    const std::thread::id owner_thread_ = std::this_thread::get_id();
 };
 
 /** @brief Physical device, graphics queue family, and mode chosen for the initial window surface. */

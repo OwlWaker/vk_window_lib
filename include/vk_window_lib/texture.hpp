@@ -12,15 +12,19 @@
 
 namespace vk_window_lib
 {
-struct VulkanTexture;
 class GraphicsDevice;
-class Renderer;
-class TextureLoadTask;
+
+namespace detail
+{
+struct TextureAccess;
+}
 
 /** @brief Shared-ownership GPU texture handle. Copies do not copy pixels; GPU resources are reclaimed when the last handle is destroyed or Reset. */
 class Texture
 {
   public:
+    class LoadTask;
+
     /** @brief Constructs an empty handle with IsValid false. */
     Texture() noexcept = default;
 
@@ -47,30 +51,30 @@ class Texture
 
   private:
     friend class GraphicsDevice;
-    friend class Renderer;
+    friend struct detail::TextureAccess;
 
-    /** @brief Constructs a texture handle from a GraphicsDevice. */
-    Texture(GraphicsDevice device, std::shared_ptr<VulkanTexture> resource) noexcept;
+    /** @brief Constructs a texture handle from a GraphicsDevice and an internal shared backend object. */
+    Texture(GraphicsDevice device, std::shared_ptr<void> resource) noexcept;
 
     GraphicsDevice device_;
-    std::shared_ptr<VulkanTexture> resource_;
+    std::shared_ptr<void> resource_;
 };
 
 /** @brief One-shot task that decodes an image in the background and uploads it as a texture on the calling thread. */
-class TextureLoadTask
+class Texture::LoadTask
 {
   public:
     /** @brief Constructs an empty task. */
-    TextureLoadTask() noexcept;
-    ~TextureLoadTask();
-    TextureLoadTask(const TextureLoadTask&) = delete;
-    TextureLoadTask& operator=(const TextureLoadTask&) = delete;
+    LoadTask() noexcept;
+    ~LoadTask();
+    LoadTask(const LoadTask&) = delete;
+    LoadTask& operator=(const LoadTask&) = delete;
     /** @brief Transfers task ownership. */
-    TextureLoadTask(TextureLoadTask&& other) noexcept;
-    TextureLoadTask& operator=(TextureLoadTask&& other) noexcept;
+    LoadTask(LoadTask&& other) noexcept;
+    LoadTask& operator=(LoadTask&& other) noexcept;
 
     /** @brief Starts decoding in the background. Pass the destination device when taking the result. */
-    static TextureLoadTask Start(std::string path, TextureOptions options = {});
+    static LoadTask Start(std::string path, bool generate_mipmaps = false);
 
     /** @brief Queries whether the task holds a background decode. */
     bool IsValid() const noexcept;
@@ -85,7 +89,7 @@ class TextureLoadTask
   private:
     struct Impl;
 
-    explicit TextureLoadTask(std::unique_ptr<Impl> impl) noexcept;
+    explicit LoadTask(std::unique_ptr<Impl> impl) noexcept;
 
     std::unique_ptr<Impl> impl_;
 };
