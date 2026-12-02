@@ -15,11 +15,24 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_metal.h>
 
-#include <vk_window_lib/graphics_device.hpp>
+#include <vk_window_lib/errors.hpp>
 
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
-#include "vulkan/resources.hpp"
+
+namespace vk_window_lib
+{
+class Error;
+
+namespace detail
+{
+/** @brief Attaches backend cleanup diagnostics to a library error without exposing the storage in the public ABI. */
+struct ErrorAccess
+{
+    static void SetCleanupMessage(Error& error, std::string message);
+};
+}
+}
 
 namespace vk_window_lib
 {
@@ -101,12 +114,19 @@ const char* VkResultName(VkResult result) noexcept
     }
 }
 
+[[noreturn]] static void ThrowVulkanFailure(const std::string& message, VkResult result)
+{
+    if (result == VK_ERROR_DEVICE_LOST) throw DeviceLostError(message, static_cast<std::int32_t>(result));
+
+    throw VulkanError(message, static_cast<std::int32_t>(result));
+}
+
 void Check(VkResult result, std::string_view operation)
 {
     if (result == VK_SUCCESS) return;
 
-    throw VulkanError(std::string(operation) + " (" + VkResultName(result) + ", VkResult " + std::to_string(static_cast<int32_t>(result)) + ")",
-                      static_cast<int32_t>(result));
+    ThrowVulkanFailure(std::string(operation) + " (" + VkResultName(result) + ", VkResult " + std::to_string(static_cast<int32_t>(result)) + ")",
+                       result);
 }
 
 bool CommandCleanup::HasFailed() const noexcept
@@ -141,7 +161,7 @@ void CommandCleanup::RequireUsable(std::string_view owner) const
 
     if (end_result == VK_ERROR_DEVICE_LOST || reset_result == VK_ERROR_DEVICE_LOST) result = VK_ERROR_DEVICE_LOST;
 
-    throw VulkanError(Describe(owner), static_cast<int32_t>(result));
+    ThrowVulkanFailure(Describe(owner), result);
 }
 
 [[noreturn]] void CommandCleanup::Rethrow(std::string_view owner) const
@@ -150,40 +170,23 @@ void CommandCleanup::RequireUsable(std::string_view owner) const
 
     if (!HasFailed()) std::rethrow_exception(original);
 
-    // Store the cleanup results first, then build diagnostics on paths that may throw, so a formatting failure cannot hide the primary error.
-    std::string detail;
     try
-    {
-        detail = Describe(owner);
-    }
-    catch (...)
     {
         std::rethrow_exception(original);
     }
-    try
+    catch (Error& error)
     {
         try
         {
+            detail::ErrorAccess::SetCleanupMessage(error, std::string(error.what()) + "; " + Describe(owner));
+        }
+        catch (...)
+        {
             std::rethrow_exception(original);
         }
-        catch (const VulkanError& error)
-        {
-            std::throw_with_nested(VulkanError(std::string(error.what()) + "; " + detail, error.GetResult()));
-        }
-        catch (const FontUsageError& error)
-        {
-            std::throw_with_nested(FontUsageError(std::string(error.what()) + "; " + detail));
-        }
-        catch (const UsageError& error)
-        {
-            std::throw_with_nested(UsageError(std::string(error.what()) + "; " + detail));
-        }
-        catch (const Error& error)
-        {
-            std::throw_with_nested(Error(std::string(error.what()) + "; " + detail));
-        }
+        throw;
     }
-    catch (const std::bad_alloc&)
+    catch (...)
     {
         std::rethrow_exception(original);
     }
@@ -214,32 +217,6 @@ static bool HasVulkanExtension(std::span<const VkExtensionProperties> extensions
     return false;
 }
 
-QueueLease DeviceResources::AcquireQueue(VkSurfaceKHR surface)
-{
-    for (std::size_t index = 0; index < queue_slots_.size(); ++index)
-    {
-        auto& slot = queue_slots_[index];
-        if (slot.leased || slot.queue == VK_NULL_HANDLE) continue;
-
-        VkBool32 present = VK_FALSE;
-        const VkResult support = vkGetPhysicalDeviceSurfaceSupportKHR(physical_, slot.family, surface, &present);
-        if (support != VK_SUCCESS || present != VK_TRUE) continue;
-
-        slot.leased = true;
-        return {slot.queue, slot.family, static_cast<int>(index)};
-    }
-
-    if (queue_slots_.empty()) return {};
-    return {queue_slots_.front().queue, queue_slots_.front().family, -1};
-}
-
-void DeviceResources::ReleaseQueue(const QueueLease& lease) noexcept
-{
-    if (lease.slot < 0 || static_cast<std::size_t>(lease.slot) >= queue_slots_.size()) return;
-
-    queue_slots_[static_cast<std::size_t>(lease.slot)].leased = false;
-}
-
 VkDevice DeviceResources::GetDevice() const noexcept
 {
     return device_.Get();
@@ -248,6 +225,14 @@ VkDevice DeviceResources::GetDevice() const noexcept
 VkPhysicalDevice DeviceResources::GetPhysicalDevice() const noexcept
 {
     return physical_;
+}
+
+void DeviceResources::RequireMainThread(std::string_view operation) const
+{
+    if (std::this_thread::get_id() != owner_thread_)
+    {
+        throw ThreadError(std::string(operation) + " must run on the thread that created the Vulkan device");
+    }
 }
 
 bool DeviceResources::IsUnusable() const noexcept
@@ -278,7 +263,7 @@ std::shared_ptr<DescriptorPoolOwner> DeviceResources::RetainDescriptorPool() con
 
 void DeviceResources::GrowDescriptorPool()
 {
-    if (!descriptor_pool_) throw UsageError("Descriptor pool growth requires initialization");
+    if (!descriptor_pool_) throw StateError("Descriptor pool growth requires initialization");
 
     descriptor_pool_ = std::make_shared<DescriptorPoolOwner>(MakeDescriptorPool(device_));
 }
@@ -315,7 +300,7 @@ void DeviceResources::ObserveException(const std::exception_ptr& error) noexcept
 
 void DeviceResources::CreateInstance()
 {
-    if (instance_) throw UsageError("Device resource initialization cannot be repeated");
+    if (instance_) throw StateError("Device resource initialization cannot be repeated");
 
     uint32_t ext_count = 0;
     Check(vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, nullptr), "Cannot enumerate instance extensions");
@@ -325,7 +310,7 @@ void DeviceResources::CreateInstance()
 
     if (!HasVulkanExtension(exts, VK_KHR_SURFACE_EXTENSION_NAME) || !HasVulkanExtension(exts, VK_EXT_METAL_SURFACE_EXTENSION_NAME))
     {
-        throw Error("The Vulkan implementation has no native surface support");
+        throw SurfaceError("The Vulkan implementation has no native surface support");
     }
 
     std::vector<const char*> enabled_extensions;
@@ -340,8 +325,14 @@ void DeviceResources::CreateInstance()
     constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
     if (validation)
     {
-        if (!HasInstanceLayer(kValidationLayer)) throw Error("VK_WINDOW_LIB_VALIDATION is set but the Khronos validation layer is not available");
-        if (!HasVulkanExtension(exts, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) throw Error("VK_WINDOW_LIB_VALIDATION requires VK_EXT_debug_utils");
+        if (!HasInstanceLayer(kValidationLayer))
+        {
+            throw DeviceUnavailableError("VK_WINDOW_LIB_VALIDATION is set but the Khronos validation layer is not available");
+        }
+        if (!HasVulkanExtension(exts, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
+        {
+            throw DeviceUnavailableError("VK_WINDOW_LIB_VALIDATION requires VK_EXT_debug_utils");
+        }
 
         enabled_extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
@@ -374,7 +365,7 @@ void DeviceResources::CreateInstance()
         auto destroy_messenger =
             reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));
 
-        if (!create_messenger || !destroy_messenger) throw Error("Cannot load the debug messenger entry points");
+        if (!create_messenger || !destroy_messenger) throw DeviceUnavailableError("Cannot load the debug messenger entry points");
 
         debug_messenger_.SetDeleter({instance_.Get(), destroy_messenger});
 
@@ -390,9 +381,9 @@ void DeviceResources::CreateInstance()
 
 void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_family)
 {
-    if (physical == VK_NULL_HANDLE) throw UsageError("Device creation requires a physical device");
+    if (physical == VK_NULL_HANDLE) throw StateError("Device creation requires a physical device");
 
-    if (device_) throw UsageError("Device resource initialization cannot be repeated");
+    if (device_) throw StateError("Device resource initialization cannot be repeated");
 
     uint32_t dev_ext_count = 0;
     Check(vkEnumerateDeviceExtensionProperties(physical, nullptr, &dev_ext_count, nullptr), "Cannot enumerate device extensions");
@@ -404,7 +395,10 @@ void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_fam
 
     std::vector<const char*> device_extensions;
     constexpr const char* kPresentationExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-    if (!HasVulkanExtension(dev_exts, kPresentationExtension)) throw Error("The Vulkan device does not support the requested presentation mode");
+    if (!HasVulkanExtension(dev_exts, kPresentationExtension))
+    {
+        throw SurfaceError("The Vulkan device does not support the requested presentation mode");
+    }
 
     device_extensions.push_back(kPresentationExtension);
 
@@ -429,12 +423,9 @@ void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_fam
     DeviceOwner candidate;
     Check(vkCreateDevice(physical, &device_ci, nullptr, candidate.Put()), "Cannot create the Vulkan device");
 
-    QueueSlot slot{.family = queue_family};
-    vkGetDeviceQueue(candidate, queue_family, 0, &slot.queue);
-    queue_slots_.push_back(slot);
     physical_ = physical;
     queue_family_ = queue_family;
-    queue_ = slot.queue;
+    vkGetDeviceQueue(candidate, queue_family, 0, &queue_);
     device_ = std::move(candidate);
     BindDevice(device_);
 }
@@ -460,10 +451,10 @@ static SamplerOwner MakeTextureSampler(VkDevice device, VkFilter filter)
 
 void DeviceResources::CreateFontDescriptors()
 {
-    if (!device_) throw UsageError("Font descriptors require a device");
+    if (!device_) throw StateError("Font descriptors require a device");
 
     if (font_set_layout_ || descriptor_pool_ || atlas_sampler_ || nearest_sampler_)
-        throw UsageError("Device resource initialization cannot be repeated");
+        throw StateError("Device resource initialization cannot be repeated");
 
     DescriptorSetLayoutOwner next_layout({device_});
     VkDescriptorSetLayoutBinding bindings[2]{};
@@ -495,18 +486,18 @@ VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, uint32_t queue_fam
 {
     if (physical == VK_NULL_HANDLE || surface == VK_NULL_HANDLE)
     {
-        throw Error("Cannot validate a surface without a device and a surface");
+        throw SurfaceError("Cannot validate a surface without a device and a surface");
     }
 
     VkBool32 present = VK_FALSE;
     Check(vkGetPhysicalDeviceSurfaceSupportKHR(physical, queue_family, surface, &present), "Cannot query the queue present support");
 
-    if (present != VK_TRUE) throw Error("The chosen queue family cannot present to the surface");
+    if (present != VK_TRUE) throw SurfaceError("The chosen queue family cannot present to the surface");
 
     uint32_t format_count = 0;
     Check(vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &format_count, nullptr), "Cannot query the surface formats");
 
-    if (format_count == 0) throw Error("The surface reports no supported format");
+    if (format_count == 0) throw SurfaceError("The surface reports no supported format");
 
     std::vector<VkSurfaceFormatKHR> formats(format_count);
     Check(vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &format_count, formats.data()), "Cannot get the surface formats");
@@ -522,25 +513,28 @@ VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, uint32_t queue_fam
             break;
         }
     }
-    if (!has_format) throw Error("The surface does not support B8G8R8A8_SRGB with sRGB nonlinear color space");
+    if (!has_format) throw SurfaceError("The surface does not support B8G8R8A8_SRGB with sRGB nonlinear color space");
 
     uint32_t mode_count = 0;
     Check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, &mode_count, nullptr), "Cannot query the surface present modes");
 
-    if (mode_count == 0) throw Error("The surface reports no present mode");
+    if (mode_count == 0) throw SurfaceError("The surface reports no present mode");
 
     std::vector<VkPresentModeKHR> modes(mode_count);
     Check(vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, &mode_count, modes.data()), "Cannot get the surface present modes");
     modes.resize(mode_count);
 
-    if (std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_FIFO_KHR) == modes.end()) throw Error("The surface does not support FIFO present mode");
+    if (std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_FIFO_KHR) == modes.end())
+    {
+        throw SurfaceError("The surface does not support FIFO present mode");
+    }
 
     VkFormatProperties presentation_properties{};
     vkGetPhysicalDeviceFormatProperties(physical, kPresentationFormat, &presentation_properties);
 
     if (!(presentation_properties.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
     {
-        throw Error("The presentation format cannot receive the encoded canvas");
+        throw SurfaceError("The presentation format cannot receive the encoded canvas");
     }
 
     if (!vsync && std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end()) return VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -550,14 +544,14 @@ VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, uint32_t queue_fam
 
 PresentationDevice SelectPresentationDevice(VkInstance instance, VkSurfaceKHR surface, bool vsync)
 {
-    if (instance == VK_NULL_HANDLE) throw UsageError("Device selection requires an instance");
+    if (instance == VK_NULL_HANDLE) throw StateError("Device selection requires an instance");
 
-    if (surface == VK_NULL_HANDLE) throw UsageError("Device selection requires a window surface");
+    if (surface == VK_NULL_HANDLE) throw StateError("Device selection requires a window surface");
 
     uint32_t device_count = 0;
     Check(vkEnumeratePhysicalDevices(instance, &device_count, nullptr), "Cannot enumerate physical devices");
 
-    if (device_count == 0) throw Error("No Vulkan physical device available");
+    if (device_count == 0) throw DeviceUnavailableError("No Vulkan physical device available");
 
     std::vector<VkPhysicalDevice> devices(device_count);
     Check(vkEnumeratePhysicalDevices(instance, &device_count, devices.data()), "Cannot enumerate physical devices");
@@ -588,33 +582,14 @@ PresentationDevice SelectPresentationDevice(VkInstance instance, VkSurfaceKHR su
         }
     }
 
-    throw Error("No Vulkan device with a graphics queue that can present to the surface");
+    throw SurfaceError("No Vulkan device with a graphics queue that can present to the surface");
+}
 }
 
-GraphicsDeviceStatus VulkanSharedResources::GetStatus() const noexcept
+namespace vk_window_lib::detail
 {
-    if (device_resources->GetDevice() == VK_NULL_HANDLE) return GraphicsDeviceStatus::Unavailable;
-
-    if (device_resources->IsLost()) return GraphicsDeviceStatus::Lost;
-
-    if (device_resources->IsUnusable() || !pipelines.IsReady() || !upload_pool || uploads.IsInvalid())
-    {
-        return GraphicsDeviceStatus::Unavailable;
-    }
-    return GraphicsDeviceStatus::Ready;
-}
-
-GraphicsDeviceStatus GraphicsDevice::GetStatus() const noexcept
+void ErrorAccess::SetCleanupMessage(Error& error, std::string message)
 {
-    if (!shared_) return GraphicsDeviceStatus::Unavailable;
-
-    return shared_->GetStatus();
-}
-
-std::uint64_t GraphicsDevice::GetGeneration() const noexcept
-{
-    if (!shared_) return 0;
-
-    return shared_->generation;
+    error.cleanup_message_ = std::move(message);
 }
 }

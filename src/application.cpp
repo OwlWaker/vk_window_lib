@@ -1,40 +1,103 @@
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <exception>
-#include <string>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <vk_window_lib/application.hpp>
+#include <vk_window_lib/errors.hpp>
 
 #include "platform.hpp"
-#include "window.hpp"
+#include "input.hpp"
 
 namespace vk_window_lib
 {
-WindowError::WindowError(const std::string& message, int code) : Error(message), code_(code) {}
-
-int WindowError::GetCode() const noexcept
+struct Application::Impl
 {
-    return code_;
-}
-
-void CheckWindowApi(const char* operation)
+    Runtime runtime;
+};
+Application::Application() : impl_(std::make_unique<Impl>()) {}
+Application::~Application()
 {
-    const char* description = nullptr;
-    const int code = glfwGetError(&description);
-    if (code != GLFW_NO_ERROR)
+    if (!impl_->runtime.IsMainThread())
     {
-        const char* message = description;
-
-        if (!message) message = "Unknown window error";
-
-        throw WindowError(std::string(operation) + ": " + message + " (GLFW " + std::to_string(code) + ")", code);
+        std::fputs("vk_window_lib: Destroy Application on the thread that created it.\n", stderr);
+        std::terminate();
     }
+
+    EventDispatchScope::RequireApplicationDestructionAllowed();
+}
+bool Application::PollEvents()
+{
+    impl_->runtime.PollEventsAndPublishInput();
+    return !IsQuitRequested();
+}
+bool Application::IsQuitRequested() const
+{
+    impl_->runtime.RequireMainThread();
+    return impl_->runtime.IsQuitRequested();
+}
+void Application::WaitEvents() const
+{
+    impl_->runtime.WaitEvents(std::nullopt);
+}
+void Application::WaitEvents(double seconds) const
+{
+    if (!std::isfinite(seconds) || seconds <= 0) throw ArgumentError("Event wait duration must be finite and positive");
+
+    impl_->runtime.WaitEvents(seconds);
+}
+void Application::Wake() noexcept
+{
+    glfwPostEmptyEvent();
+    (void)glfwGetError(nullptr);
+}
+double Application::Now()
+{
+    return CallWindowApi("glfwGetTime", &glfwGetTime);
+}
+std::optional<int> Application::GetPrimaryRefreshRate()
+{
+    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+
+    if (!monitor) return std::nullopt;
+
+    const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+
+    if (!mode) return std::nullopt;
+
+    return mode->refreshRate;
+}
+Rect Application::GetPrimaryWorkArea()
+{
+    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+
+    if (!monitor) throw WindowError("Cannot query the primary monitor");
+
+    int x = 0, y = 0, width = 0, height = 0;
+    CallWindowApi("glfwGetMonitorWorkarea", &glfwGetMonitorWorkarea, monitor, &x, &y, &width, &height);
+
+    if (width <= 0 || height <= 0) throw WindowError("Invalid primary monitor work area");
+
+    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height)};
 }
 
-static bool dispatching_events = false;
+namespace
+{
+bool dispatching_events = false;
+
+void RequireIdleEventLoop()
+{
+    if (dispatching_events) throw StateError("Cannot poll or wait for events during event dispatch");
+}
+}
 
 EventDispatchScope::EventDispatchScope() noexcept : was_dispatching_(std::exchange(dispatching_events, true)) {}
 
@@ -51,9 +114,12 @@ void EventDispatchScope::RequireWindowDestructionAllowed() noexcept
     std::terminate();
 }
 
-static void RequireIdleEventLoop()
+void EventDispatchScope::RequireApplicationDestructionAllowed() noexcept
 {
-    if (dispatching_events) throw UsageError("Cannot poll or wait for events during event dispatch");
+    if (!dispatching_events) return;
+
+    std::fputs("vk_window_lib: Destroy Application after native event dispatch.\n", stderr);
+    std::terminate();
 }
 
 struct Runtime::State
@@ -63,7 +129,7 @@ struct Runtime::State
         if (!glfwInit())
         {
             CheckWindowApi("glfwInit");
-            throw Error("Cannot initialize GLFW");
+            throw WindowError("Cannot initialize GLFW");
         }
         try
         {
@@ -84,15 +150,27 @@ struct Runtime::State
     }
 
     std::unique_ptr<void, decltype(&DestroyApplicationObserver)> observer{nullptr, DestroyApplicationObserver};
-    std::vector<WindowEvents*> windows;
+    struct RegisteredWindow
+    {
+        WindowEvents* events;
+        std::function<void()> synchronize_drawable_size;
+    };
+    std::vector<RegisteredWindow> windows;
+    std::weak_ptr<VulkanSharedResources> shared_vulkan_resources;
     const std::thread::id owner_thread = std::this_thread::get_id();
 };
 
 Runtime::Runtime()
 {
     // The global entry point looks up the runtime through a weak reference; the windows and Application determine its actual lifetime.
+    static std::mutex mutex;
     static std::weak_ptr<State> current;
+    const std::lock_guard lock(mutex);
     state_ = current.lock();
+    if (state_ && std::this_thread::get_id() != state_->owner_thread)
+    {
+        throw ThreadError("Window events must be used on the main thread");
+    }
     if (!state_)
     {
         state_ = std::make_shared<State>();
@@ -105,20 +183,42 @@ bool Runtime::IsQuitRequested() const
     return IsApplicationQuitRequested(state_->observer.get());
 }
 
-void Runtime::RegisterWindow(WindowEvents& window)
+std::shared_ptr<VulkanSharedResources> Runtime::AcquireSharedVulkanResources() const
+{
+    return state_->shared_vulkan_resources.lock();
+}
+
+void Runtime::PublishSharedVulkanResources(std::shared_ptr<VulkanSharedResources> resources)
+{
+    state_->shared_vulkan_resources = std::move(resources);
+}
+
+uint64_t Runtime::NextDeviceGeneration()
+{
+    // Device generations identify handles across runtime-state recreation, so keep the counter process-wide.
+    static std::atomic<uint64_t> next_generation{1};
+    return next_generation.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Runtime::RegisterWindow(WindowEvents& events, std::function<void()> synchronize_drawable_size)
 {
     RequireMainThread();
-    state_->windows.push_back(&window);
+    state_->windows.push_back({&events, std::move(synchronize_drawable_size)});
 }
 
 void Runtime::RequireMainThread() const
 {
-    if (std::this_thread::get_id() != state_->owner_thread) throw UsageError("Window events must be used on the main thread");
+    if (std::this_thread::get_id() != state_->owner_thread) throw ThreadError("Window events must be used on the main thread");
 }
 
-void Runtime::UnregisterWindow(WindowEvents& window) noexcept
+bool Runtime::IsMainThread() const noexcept
 {
-    const auto entry = std::ranges::find(state_->windows, &window);
+    return std::this_thread::get_id() == state_->owner_thread;
+}
+
+void Runtime::UnregisterWindow(WindowEvents& events) noexcept
+{
+    const auto entry = std::ranges::find(state_->windows, &events, &State::RegisteredWindow::events);
 
     if (entry != state_->windows.end()) state_->windows.erase(entry);
 }
@@ -149,18 +249,18 @@ void Runtime::PollEventsAndPublishInput() const
         first_error = std::current_exception();
     }
     // Publish all snapshots first so a size synchronization or callback failure in one window cannot block input for the others.
-    for (auto* window : state_->windows)
+    for (const auto& window : state_->windows)
     {
-        window->PublishInputSnapshot();
+        window.events->input.PublishSnapshot();
     }
-    for (auto* window : state_->windows)
+    for (const auto& window : state_->windows)
     {
         try
         {
-            window->SynchronizeDrawableSize();
+            window.synchronize_drawable_size();
 
             // When an exception is already pending this round, keep other windows' deferred errors for a later poll.
-            if (!first_error) first_error = window->TakeEventError();
+            if (!first_error) first_error = window.events->TakeEventError();
         }
         catch (...)
         {
@@ -169,65 +269,5 @@ void Runtime::PollEventsAndPublishInput() const
     }
 
     if (first_error) std::rethrow_exception(first_error);
-}
-
-struct Application::Impl
-{
-    Runtime runtime;
-};
-Application::Application() : impl_(std::make_unique<Impl>()) {}
-Application::~Application() = default;
-bool Application::PollEvents()
-{
-    impl_->runtime.PollEventsAndPublishInput();
-    return !IsQuitRequested();
-}
-bool Application::IsQuitRequested() const
-{
-    return impl_->runtime.IsQuitRequested();
-}
-void Application::WaitEvents() const
-{
-    impl_->runtime.WaitEvents(std::nullopt);
-}
-void Application::WaitEvents(double seconds) const
-{
-    if (!std::isfinite(seconds) || seconds <= 0) throw UsageError("Event wait duration must be finite and positive");
-
-    impl_->runtime.WaitEvents(seconds);
-}
-void Application::Wake() noexcept
-{
-    glfwPostEmptyEvent();
-    (void)glfwGetError(nullptr);
-}
-double Application::Now()
-{
-    return CallWindowApi("glfwGetTime", &glfwGetTime);
-}
-std::optional<int> Application::GetPrimaryRefreshRate()
-{
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
-
-    if (!monitor) return std::nullopt;
-
-    const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
-
-    if (!mode) return std::nullopt;
-
-    return mode->refreshRate;
-}
-Rect Application::GetPrimaryWorkArea()
-{
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
-
-    if (!monitor) throw Error("Cannot query the primary monitor");
-
-    int x = 0, y = 0, width = 0, height = 0;
-    CallWindowApi("glfwGetMonitorWorkarea", &glfwGetMonitorWorkarea, monitor, &x, &y, &width, &height);
-
-    if (width <= 0 || height <= 0) throw Error("Invalid primary monitor work area");
-
-    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height)};
 }
 }

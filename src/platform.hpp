@@ -1,12 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+
+#include <vk_window_lib/types.hpp>
 
 namespace vk_window_lib
 {
-struct WindowOptions;
-struct WindowBackdropOptions;
-
 /**
  * @brief Installs the AppKit application delegate observer.
  * @param wake Function called when a quit request arrives.
@@ -17,13 +17,6 @@ void* CreateApplicationObserver(void (*wake)());
 void DestroyApplicationObserver(void* observer);
 /** @brief Reads the application quit flag stored by the observer. */
 bool IsApplicationQuitRequested(void* observer);
-/**
- * @brief Modifies the creation-time style of an existing NSWindow while keeping GLFW's native view and delegate.
- * @param transparent_framebuffer Whether a transparent framebuffer is used, which determines whether the system title bar is hidden.
- */
-void ConfigureWindowStyle(void* native_window, const WindowOptions& options, bool transparent_framebuffer);
-/** @brief Creates and inserts a backdrop effect view below the content view. @return Owning reference released by BackdropRelease. */
-void* CreateWindowBackdrop(void* native_window, const WindowBackdropOptions& options);
 /** @brief Determines fullscreen from the NSWindow style mask. */
 bool IsNativeWindowFullscreen(void* native_window);
 /** @brief Determines whether AppKit is in an interactive resize loop. */
@@ -70,4 +63,65 @@ void PreserveMetalLayerContentsSize(void* layer);
 /** @brief Updates drawableSize from framebuffer pixels and contentsScale separately from the window scale. */
 void SetMetalLayerSize(void* layer, int width, int height, void* native_window);
 
+
+/** @brief Native window style fields applied after GLFW creates the NSWindow. */
+struct NativeWindowStyle
+{
+    bool title_visible = true;
+    bool window_controls_visible = true;
+    bool full_size_content = false;
+    bool decorated = true;
+    bool allow_fullscreen = true;
+    bool shadow = true;
+};
+
+/** @brief Backdrop material values understood by the macOS platform layer. */
+enum class NativeBackdropMaterial
+{
+    None,
+    Titlebar,
+    Selection,
+    Menu,
+    Popover,
+    Sidebar,
+    HeaderView,
+    Sheet,
+    WindowBackground,
+    HudWindow,
+    FullScreenUI,
+    ToolTip,
+    ContentBackground,
+    UnderWindowBackground,
+    UnderPageBackground,
+    Glass,
+};
+
+/** @brief Backdrop activation state understood by the macOS platform layer. */
+enum class NativeBackdropState
+{
+    FollowsWindowActiveState,
+    Active,
+    Inactive,
+};
+
+/** @brief Platform-facing window backdrop description. */
+struct NativeBackdrop
+{
+    NativeBackdropMaterial material = NativeBackdropMaterial::None;
+    bool within_window = false;
+    NativeBackdropState state = NativeBackdropState::FollowsWindowActiveState;
+    bool emphasized = false;
+    float corner_radius = 0.0f;
+    bool clear_glass = false;
+    std::optional<Color> tint = std::nullopt;
+    bool interactive = false;
+};
+
+/**
+ * @brief Modifies the creation-time style of an existing NSWindow while keeping GLFW's native view and delegate.
+ * @param transparent_framebuffer Whether a transparent framebuffer is used, which determines whether the system title bar is hidden.
+ */
+void ConfigureWindowStyle(void* native_window, const NativeWindowStyle& style, bool transparent_framebuffer);
+/** @brief Creates and inserts a backdrop effect view below the content view. @return Owning reference released by BackdropRelease. */
+void* CreateWindowBackdrop(void* native_window, const NativeBackdrop& backdrop);
 }

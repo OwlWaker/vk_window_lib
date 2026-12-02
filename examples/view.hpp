@@ -16,7 +16,7 @@
 namespace calculator
 {
 using vk_window_lib::Size;
-using vk_window_lib::TextAlign;
+using Align = vk_window_lib::Canvas::Align;
 
 inline constexpr float kTitlebarHeight = 48;
 inline constexpr float kExpandedPaneWidth = 840;
@@ -151,9 +151,8 @@ class View
         return {};
     }
 
-    void PrepareText(Window& window)
+    void PrepareText(Canvas& canvas, float scale)
     {
-        const float scale = window.GetDisplayScale();
 
         if (layout_scale_ != scale)
         {
@@ -163,12 +162,12 @@ class View
 
                 if (label.fit)
                 {
-                    const float width = window.GetTextWidth(label.text, label.font_size);
+                    const float width = canvas.MeasureText(label.text, label.font_size).width;
 
                     if (width > label.bounds.w) label.font_size = std::max(1.0f, std::floor(label.font_size * label.bounds.w / width));
                 }
 
-                const auto metrics = window.GetLineMetrics(label.font_size);
+                const auto metrics = canvas.MeasureText({}, label.font_size);
                 label.top = label.bounds.GetCenterY() - (metrics.ascent + metrics.descent) * 0.5f;
             }
             layout_scale_ = scale;
@@ -177,7 +176,7 @@ class View
         // The shared glyph cache can change independently of the layout scale.
         for (const auto& label : labels_)
         {
-            window.CacheText(label.text, label.font_size);
+            canvas.CacheText(label.text, label.font_size);
         }
     }
 
@@ -186,7 +185,7 @@ class View
         return palette_.backdrop;
     }
 
-    void Draw(Window& window, Action hovered, Action pressed, Action focused, const std::optional<Rect>& region) const
+    void Draw(Canvas& canvas, Action hovered, Action pressed, Action focused, const std::optional<Rect>& region) const
     {
         const auto intersects = [&](Rect bounds) {
             if (!region) return true;
@@ -197,28 +196,28 @@ class View
 
         for (const auto& [bounds, radius, fill, outline] : surfaces_)
         {
-            if (intersects(bounds)) window.DrawRoundedRect(bounds, radius, fill, outline, 1);
+            if (intersects(bounds)) canvas.DrawRoundedRect(bounds, radius, fill, outline, 1);
         }
 
         for (const auto& [button, action] : controls_)
         {
             if (!intersects(button.bounds)) continue;
 
-            button.Draw(window, palette_, hovered == action, hovered == action && pressed == action, focused == action);
+            button.Draw(canvas, palette_, hovered == action, hovered == action && pressed == action, focused == action);
         }
 
         for (const auto& [center, icon, color] : icons_)
         {
             const Rect bounds{center.x - 11, center.y - 11, 22, 22};
 
-            if (intersects(bounds)) DrawIcon(window, icon, center, color);
+            if (intersects(bounds)) DrawIcon(canvas, icon, center, color);
         }
 
         // Text ink may extend past the layout box; clipping is handled uniformly by the draw region.
         for (const auto& label : labels_)
         {
             const Rect bounds{label.bounds.x, label.top, label.bounds.w, label.bounds.h};
-            window.DrawText(bounds, label.text, label.color, label.font_size, label.align);
+            canvas.DrawText(bounds, label.text, label.color, label.font_size, label.align);
         }
     }
 
@@ -229,7 +228,7 @@ class View
         std::string text;
         Color color;
         float requested_size;
-        TextAlign align;
+        Align align;
         bool fit;
         float font_size = 0;
         float top = 0;
@@ -250,7 +249,7 @@ class View
         Color color;
     };
 
-    void AddLabel(Rect bounds, std::string_view text, Color color, float size, TextAlign align = TextAlign::Left, bool fit = false)
+    void AddLabel(Rect bounds, std::string_view text, Color color, float size, Align align = Align::Left, bool fit = false)
     {
         if (!text.empty()) labels_.push_back({bounds, std::string(text), color, size, align, fit});
     }
@@ -267,7 +266,7 @@ class View
 
         if (style == ButtonStyle::Accent) ink = palette_.accent_text;
 
-        AddLabel(bounds, label, ink, size, TextAlign::Center);
+        AddLabel(bounds, label, ink, size, Align::Center);
     }
 
     void AddNavigation(Rect bounds, Icon icon, std::string_view label, Action action, bool expanded, bool selected = false)
@@ -310,8 +309,8 @@ class View
 
         if (calculator.HasError()) readout_ink = palette_.error;
 
-        AddLabel(expression, calculator.Expression(), palette_.muted, 14, TextAlign::Right);
-        AddLabel(readout, calculator.Display(), readout_ink, 52, TextAlign::Right, true);
+        AddLabel(expression, calculator.Expression(), palette_.muted, 14, Align::Right);
+        AddLabel(readout, calculator.Display(), readout_ink, 52, Align::Right, true);
 
         const float key_top = display.GetBottom() + 12;
         const float key_height = (deck.GetBottom() - inset - key_top - 4 * gap) / 5;
@@ -355,8 +354,8 @@ class View
             const Point center{card.GetCenterX(), card.y + 87};
             AddSurface({center.x - 19, center.y - 19, 38, 38}, 19, palette_.display);
             icons_.push_back({center, Icon::History, palette_.accent});
-            AddLabel({card.x + 12, card.y + 112, card.w - 24, 24}, "Completed calculations", palette_.muted, 14, TextAlign::Center);
-            AddLabel({card.x + 12, card.y + 134, card.w - 24, 24}, "will appear here.", palette_.muted, 14, TextAlign::Center);
+            AddLabel({card.x + 12, card.y + 112, card.w - 24, 24}, "Completed calculations", palette_.muted, 14, Align::Center);
+            AddLabel({card.x + 12, card.y + 134, card.w - 24, 24}, "will appear here.", palette_.muted, 14, Align::Center);
         }
 
         for (std::size_t index = 0; index < std::min<std::size_t>(3, history.size()); ++index)
@@ -364,7 +363,7 @@ class View
             const Rect row{card.x + 10, card.y + 44 + static_cast<float>(index) * 46, card.w - 20, 43};
             controls_.push_back({{row}, {Command::Result, index}});
             const Rect line{row.x + 8, row.y + 2, row.w - 24, 17};
-            AddLabel(line, history[index].expression, palette_.muted, 12, TextAlign::Left, true);
+            AddLabel(line, history[index].expression, palette_.muted, 12, Align::Left, true);
             AddLabel({line.x, row.y + 18, line.w, 22}, Calculator::Format(history[index].value), palette_.text, 16);
         }
 
@@ -389,7 +388,7 @@ class View
         {
             const Rect chip{card.GetRight() - 94, top, 78, 23};
             AddSurface(chip, 4, palette_.key, palette_.outline);
-            AddLabel(chip, key, palette_.muted, 12, TextAlign::Center);
+            AddLabel(chip, key, palette_.muted, 12, Align::Center);
             AddLabel({card.x + 16, top, card.w - 110, 23}, label, palette_.muted, 14);
             top += 29;
         }
@@ -401,7 +400,7 @@ class View
         {
             AddSurface({content.x, content.y, content.w, 120}, 9, palette_.card, palette_.outline);
             icons_.push_back({{content.GetCenterX(), content.y + 39}, Icon::History, palette_.accent});
-            AddLabel({content.x, content.y + 59, content.w, 24}, "No completed calculations yet.", palette_.muted, 14, TextAlign::Center);
+            AddLabel({content.x, content.y + 59, content.w, 24}, "No completed calculations yet.", palette_.muted, 14, Align::Center);
             return;
         }
 
@@ -412,9 +411,9 @@ class View
         {
             const Rect row{content.x + 8, content.y + 8 + static_cast<float>(index) * 46, content.w - 16, 44};
             controls_.push_back({{row}, {Command::Result, index}});
-            AddLabel({row.x + 10, row.y, row.w * 0.55f - 15, row.h}, history[index].expression, palette_.muted, 14, TextAlign::Left, true);
+            AddLabel({row.x + 10, row.y, row.w * 0.55f - 15, row.h}, history[index].expression, palette_.muted, 14, Align::Left, true);
             AddLabel({row.x + row.w * 0.55f, row.y, row.w * 0.45f - 34, row.h}, Calculator::Format(history[index].value), palette_.text, 16,
-                     TextAlign::Right, true);
+                     Align::Right, true);
             icons_.push_back({{row.GetRight() - 15, row.GetCenterY()}, Icon::Chevron, palette_.muted});
         }
     }

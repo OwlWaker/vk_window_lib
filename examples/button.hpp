@@ -1,13 +1,13 @@
 #pragma once
 
-#include <vk_window_lib/application.hpp>
+#include <vk_window_lib/drawing.hpp>
 
 namespace calculator
 {
+using vk_window_lib::Canvas;
 using vk_window_lib::Color;
 using vk_window_lib::Point;
 using vk_window_lib::Rect;
-using vk_window_lib::Window;
 
 constexpr Color ColorFromHex(unsigned rgb, float alpha = 1)
 {
@@ -75,10 +75,10 @@ enum class Icon
     Appearance,
 };
 
-inline void DrawIcon(Window& window, Icon icon, Point center, Color color)
+inline void DrawIcon(Canvas& canvas, Icon icon, Point center, Color color)
 {
     const auto line = [&](float x0, float y0, float x1, float y1) {
-        window.DrawLine({center.x + x0, center.y + y0}, {center.x + x1, center.y + y1}, color, 1.4f);
+        canvas.DrawLine({center.x + x0, center.y + y0}, {center.x + x1, center.y + y1}, color, 1.4f);
     };
 
     switch (icon)
@@ -102,18 +102,18 @@ inline void DrawIcon(Window& window, Icon icon, Point center, Color color)
 
     case Icon::Calculator:
 
-        window.DrawRoundedOutline({center.x - 6, center.y - 8, 12, 16}, 2.5f, color, 1.4f);
+        canvas.DrawRoundedOutline({center.x - 6, center.y - 8, 12, 16}, 2.5f, color, 1.4f);
         line(-3, -3, 3, -3);
         for (const float x : {-2.5f, 2.5f})
         {
-            window.DrawCircle({center.x + x, center.y + 1}, 0.8f, color);
-            window.DrawCircle({center.x + x, center.y + 5}, 0.8f, color);
+            canvas.DrawCircle({center.x + x, center.y + 1}, 0.8f, color);
+            canvas.DrawCircle({center.x + x, center.y + 5}, 0.8f, color);
         }
         break;
 
     case Icon::History:
 
-        window.DrawCircleOutline(center, 7.6f, color, 1.4f);
+        canvas.DrawCircleOutline(center, 7.6f, color, 1.4f);
         line(0, -4, 0, 0);
         line(0, 0, 3, 2.5f);
         break;
@@ -147,7 +147,7 @@ inline void DrawIcon(Window& window, Icon icon, Point center, Color color)
 
     case Icon::Appearance:
 
-        window.DrawRoundedOutline({center.x - 8, center.y - 6, 16, 11}, 2, color, 1.4f);
+        canvas.DrawRoundedOutline({center.x - 8, center.y - 6, 16, 11}, 2, color, 1.4f);
         line(0, 5, 0, 8);
         line(-4, 8, 4, 8);
         break;
@@ -169,7 +169,7 @@ struct Button
     ButtonStyle style = ButtonStyle::Quiet;
     bool selected = false;
 
-    void Draw(Window& window, const Palette& palette, bool hovered, bool pressed, bool focused) const
+    void Draw(Canvas& canvas, const Palette& palette, bool hovered, bool pressed, bool focused) const
     {
         Color fill{};
         Color border{};
@@ -201,9 +201,9 @@ struct Button
             else if (selected) fill = palette.selected;
         }
 
-        if (fill.a > 0) window.DrawRoundedRect(bounds, 6, fill, border, 1);
+        if (fill.a > 0) canvas.DrawRoundedRect(bounds, 6, fill, border, 1);
 
-        if (style == ButtonStyle::Navigation && selected) window.DrawRoundedRect({bounds.x, bounds.GetCenterY() - 8, 3, 16}, 1.5f, palette.accent);
+        if (style == ButtonStyle::Navigation && selected) canvas.DrawRoundedRect({bounds.x, bounds.GetCenterY() - 8, 3, 16}, 1.5f, palette.accent);
 
         if (focused)
         {
@@ -212,7 +212,7 @@ struct Button
 
             if (style == ButtonStyle::Accent) ink = palette.accent_text;
 
-            window.DrawRoundedOutline(ring, 4, ink, 1.5f);
+            canvas.DrawRoundedOutline(ring, 4, ink, 1.5f);
         }
     }
 };

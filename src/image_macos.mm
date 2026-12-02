@@ -9,6 +9,8 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "image.hpp"
 
 namespace vk_window_lib
@@ -103,19 +105,19 @@ static void ApplyOrientation(std::vector<std::uint8_t>& pixels, std::size_t& wid
 
 DecodedImage LoadImageFile(std::string_view path)
 {
-    if (path.empty() || path.find('\0') != std::string_view::npos) throw Error("Image path must not be empty or contain NUL");
+    if (path.empty() || path.find('\0') != std::string_view::npos) throw ArgumentError("Image path must not be empty or contain NUL");
 
     @autoreleasepool
     {
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(path.data()),
                                                                static_cast<CFIndex>(path.size()), false);
 
-        if (!url) throw Error("Cannot create an image URL");
+        if (!url) throw ImageOpenError("Cannot create an image URL");
 
         CGImageSourceRef source = CGImageSourceCreateWithURL(url, nullptr);
         CFRelease(url);
 
-        if (!source) throw Error("Cannot open the image file: " + std::string(path));
+        if (!source) throw ImageOpenError("Cannot open the image file: " + std::string(path));
 
         std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
         int orientation = 1;
@@ -131,7 +133,7 @@ DecodedImage LoadImageFile(std::string_view path)
         }
         CFRelease(source);
 
-        if (!image) throw Error("Cannot decode the image file: " + std::string(path));
+        if (!image) throw ImageDecodeError("Cannot decode the image file: " + std::string(path));
 
         std::size_t width = CGImageGetWidth(image.get());
         std::size_t height = CGImageGetHeight(image.get());
@@ -139,7 +141,7 @@ DecodedImage LoadImageFile(std::string_view path)
         if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
             width > static_cast<std::size_t>(INT_MAX) / 4 / height)
         {
-            throw Error("Image dimensions are not supported");
+            throw ImageFormatError("Image dimensions are not supported");
         }
 
         std::vector<std::uint8_t> pixels(width * height * 4);
@@ -149,7 +151,7 @@ DecodedImage LoadImageFile(std::string_view path)
         CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, color_space, bitmap_info);
         CGColorSpaceRelease(color_space);
 
-        if (!context) throw Error("Cannot allocate the image bitmap");
+        if (!context) throw ImageDecodeError("Cannot allocate the image bitmap");
 
         CGContextSetBlendMode(context, kCGBlendModeCopy);
         CGContextDrawImage(context, CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image.get());

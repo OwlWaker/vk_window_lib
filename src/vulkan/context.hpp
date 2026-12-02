@@ -6,15 +6,14 @@
 #include <string_view>
 #include <vector>
 
+#include <vk_window_lib/drawing.hpp>
+
 #include "geometry.hpp"
 
 namespace vk_window_lib
 {
-class DrawList;
-class FontRenderer;
 class GraphicsDevice;
-struct FontConfig;
-struct RenderStats;
+class Runtime;
 struct VulkanContextState;
 struct VulkanSharedResources;
 
@@ -22,16 +21,17 @@ struct VulkanSharedResources;
 class VulkanContext
 {
   public:
-    /** @brief Attaches the window, acquires shared device resources, and initializes its frame slots. */
-    VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& device);
+    /** @brief Attaches the window, acquires shared device resources through the runtime, and initializes its frame slots. */
+    VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& device, Runtime& runtime);
     VulkanContext(const VulkanContext&) = delete;
     ~VulkanContext();
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     /** @brief Begins recording a full frame or the given pixel region; returns empty when it cannot begin. */
     std::optional<PixelRegion> BeginFrame(std::optional<FramebufferRect> region);
-    /** @brief Executes the semantic draw list, submits GPU work, and requests presentation. */
-    void SubmitFrame(const DrawList& list);
+    /** @brief Executes the semantic draw list, submits GPU work, and requests presentation.
+     * @param full_frame Whether the recording covers the whole canvas, which allows the next partial redraw. */
+    void SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
     /** @brief Abandons an unsubmitted recording, marking the swapchain and synchronization objects for recovery when needed. */
     void AbortFrame() noexcept;
 
@@ -46,25 +46,23 @@ class VulkanContext
     /** @brief Checks whether the device, frame slots, and upload state are still usable. */
     bool IsUsable() const noexcept;
     /** @brief Collects cumulative statistics for frame drawing, canvas transitions, and the upload subsystem. */
-    RenderStats GetRenderStats() const;
+    Canvas::Stats GetRenderStats() const;
     /** @brief Reads back a canvas region outside a frame as top-left-origin, unmodified sRGB RGBA8. */
     std::vector<std::uint8_t> ReadPixels(PixelRegion region) const;
 
     /** @brief Returns the explicit device handle used by this context. */
     GraphicsDevice GetGraphicsDevice() const;
 
-    /** @brief Gets or creates the text engine sharing atlases on this device. */
-    FontRenderer& AcquireFont(std::string_view path, const FontConfig& config);
-    /** @brief Finds an existing shared text engine without triggering font loading. */
-    FontRenderer* FindFont(std::string_view path, const FontConfig& config) const;
+    /** @brief Borrows the backend used by per-window text caches. */
+    VulkanSharedResources& GetSharedResources();
 
   private:
-    /** @brief Resolves the requested device; a null handle automatically takes the shared device. */
-    static std::shared_ptr<VulkanSharedResources> ResolveSharedResources(const GraphicsDevice& requested);
+    /** @brief Resolves the requested device; a null handle automatically takes the runtime's shared device. */
+    static std::shared_ptr<VulkanSharedResources> ResolveSharedResources(Runtime& runtime, const GraphicsDevice& requested);
     /** @brief Executes one frame of commands in order, selecting the Vulkan pipeline each draw operation needs. */
-    void ExecuteDrawList(const DrawList& list);
+    void ExecuteDrawList(std::span<const DrawCommand> commands);
     /** @brief Records the canvas transition, submits this frame, and hands the acquired image to the present queue. */
-    void SubmitActiveFrame(const DrawList& list);
+    void SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
 
     std::unique_ptr<VulkanContextState> state_;
 };

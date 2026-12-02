@@ -1,155 +1,53 @@
-# Versioning and Compatibility Policy
+# Compatibility and migration
 
-English | [中文](#中文)
+English · [中文](#中文)
 
-## Version Numbers
+### Upgrading to 3.0
 
-Public versions are defined in [`include/vk_window_lib/version.hpp`](../include/vk_window_lib/version.hpp):
+Rebuild the application and include the headers for the objects it uses. Drawing and text belong to the window’s canvas, event consumption to its input interface, and texture creation to its graphics device.
 
-| Name | Purpose |
+| 2.x | 3.0 |
 | --- | --- |
-| `VK_WINDOW_LIB_VERSION_MAJOR` | Major version |
-| `VK_WINDOW_LIB_VERSION_MINOR` | Minor version |
-| `VK_WINDOW_LIB_VERSION_PATCH` | Patch version |
-| `vk_window_lib::kVersion` | Numeric version |
-| `vk_window_lib::kVersionString` | Version string |
+| `window.Draw*`, `window.Redraw`, `window.Present`, text cache and metrics | `auto& canvas = window.GetCanvas();`, then use `canvas` |
+| `window.PollEvent`, keyboard or mouse queries | Use `window.GetInput()`. `GetState(key_or_button)` returns `down`, `pressed`, and `released` |
+| `WindowOptions`, `WindowSizeLimits`, `WindowBackdropOptions` | `Window::Options`, `Window::SizeLimits`, `Window::Backdrop`. Use `within_window = true` for within-window blending and `clear_glass = true` for clear glass |
+| `WindowEvent`, `WindowEventType`, `Key`, `MouseButton`, `event.modifiers.shift` | `Input::Event`, `Input::Event::Type`, `Input::Key`, `Input::MouseButton`, `event.shift`. Control, Alt, and Super are also direct fields |
+| `FontOptions`, `FontConfig`, `FontInitialization` | `Canvas::Font`. Configure `Window::Options::font` with `path`, `atlas_size`, `max_pages`, `max_size_caches` and `eager` |
+| `GetTextWidth`, `GetLineHeight`, `GetLineMetrics`, `GetTextInkBounds` | `Canvas::MeasureText(text, size)`. Sum `ascent + descent + line_gap` for line height. To read ink, cache the text first and pass `true` as the third argument |
+| `TextAlign`, `CornerRadii`, `RenderStats`, `GetRenderStats` | `Canvas::Align`, `Canvas::CornerRadii`, `Canvas::Stats`, `Canvas::GetStats()` |
+| `window.CreateTexture`, `window.LoadTexture`, `TextureOptions` | Create and load through `window.GetGraphicsDevice()`. Pass `true` as the last argument to generate mipmaps |
+| `TextureLoadTask` and `LoadTextureAsync` | `Texture::LoadTask::Start(path, generate_mipmaps)`, then `Wait(device)` or `TryTake(device)` |
+| `GraphicsDeviceStatus` | `GraphicsDevice::Status` |
 
-The numeric macros are the single source for the version; `kVersionString` is derived from them. Version numbers stay consistent with the CMake package version. See the [changelog](../CHANGELOG.md) for release notes.
+### What a version guarantees
 
-## Version Change Rules
+The installed CMake target and headers under `include/vk_window_lib` define the public surface. A patch fixes defects. A minor release can add compatible interfaces or document a behavior change with migration notes. Source-breaking changes require a new major release. A public interface marked `VK_WINDOW_LIB_DEPRECATED` stays available for at least one minor release. Rebuild consumers after upgrading the static library; minor releases do not promise a stable binary ABI.
 
-| Change type | Rule |
-| --- | --- |
-| Add a compatible interface | Minor version |
-| Change behavior without changing signatures | Minor version, with migration notes |
-| Break source compatibility | Major version |
-| Fix defects only | Patch version |
-| Deprecate a public interface | Keep for at least one minor version |
-
-Source compatibility is maintained within a major version. Binary ABI compatibility across minor versions is not promised, because static library ABI also depends on the compiler, the standard library, and build options; callers should recompile with a compatible toolchain.
-
-## Deprecated Interfaces
-
-Deprecation markers in public headers use the macros from `version.hpp`:
-
-```cpp
-VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
-void OldFunction();
-```
-
-A deprecated interface is kept for at least one minor version, and migration guidance is provided in `CHANGELOG.md` and the API documentation. Since 1.2.0, use `TextureLoadTask::Start` in place of `GraphicsDevice::LoadTextureAsync`.
-
-## Public Scope
-
-The public API includes:
-
-- Headers under `include/vk_window_lib/`.
-- The `vk_window_lib::vk_window_lib` target exported through CMake.
-
-Files under `src/` are internal implementation details.
-
-## Threading and Error Contracts
-
-| Topic | Contract |
-| --- | --- |
-| Main thread | Window creation, event loops, drawing, fonts, textures, and resource resizing run serially on the main thread by default; `Application::Wake` is the exception |
-| Event loop | Calling `PollEvents` or `WaitEvents` from a thread other than the creating thread throws `UsageError` |
-| Device loss | Exposed through `GraphicsDeviceStatus::Lost` or `IsUsable()`; old windows and textures are not migrated automatically |
-| Cross-device textures | Throws `UsageError` while recording `DrawTexture` |
-| Resource limits | When the event queue capacity, texture size, or font atlas budget is exceeded, the call is rejected or a clear error is raised |
-
-Recommended recovery flow for device loss:
-
-1. Stop using the old device, windows, and textures.
-2. Destroy the old windows.
-3. Create new windows with `WindowOptions` that carries no `device`.
-4. Check that `GetGeneration()` changed, and recreate textures and font caches.
-
-## Compatibility Checklist
-
-Before each release, check:
-
-- [ ] Read the capabilities and usage conventions in `CHANGELOG.md`.
-- [ ] Search public headers for `VK_WINDOW_LIB_DEPRECATED`.
-- [ ] Confirm that device-loss paths use only `GraphicsDeviceStatus` and `IsUsable()`, and do not rely on migrating the old device.
-- [ ] Recompile and check your application’s rendered output.
-- [ ] For multi-window programs, check that the event queue is cleared on every iteration and that its capacity is sufficient.
-
----
+The [version header](../include/vk_window_lib/version.hpp) exposes major, minor and patch macros, `kVersionString`, and `kVersion = major * 10000 + minor * 100 + patch`. The installed package uses same-major version matching. [Release history](../CHANGELOG.md)
 
 ## 中文
 
-[English](#versioning-and-compatibility-policy) | 中文
+[English](#compatibility-and-migration) · 中文
 
-### 版本号
+### 升级到 3.0
 
-公开版本定义在 [`include/vk_window_lib/version.hpp`](../include/vk_window_lib/version.hpp)：
+重新编译应用，并显式包含所用对象的头文件。绘图和文字由窗口的画布负责，事件读取归输入接口，纹理创建归图形设备。
 
-| 名称 | 用途 |
+| 2.x | 3.0 |
 | --- | --- |
-| `VK_WINDOW_LIB_VERSION_MAJOR` | 主版本 |
-| `VK_WINDOW_LIB_VERSION_MINOR` | 次版本 |
-| `VK_WINDOW_LIB_VERSION_PATCH` | 补丁版本 |
-| `vk_window_lib::kVersion` | 数值版本 |
-| `vk_window_lib::kVersionString` | 版本字符串 |
+| `window.Draw*`、`window.Redraw`、`window.Present`、文字缓存与度量 | 先取得 `auto& canvas = window.GetCanvas();`，再用 `canvas` |
+| `window.PollEvent`、键鼠查询 | 使用 `window.GetInput()`。`GetState(key_or_button)` 返回 `down`、`pressed`、`released` |
+| `WindowOptions`、`WindowSizeLimits`、`WindowBackdropOptions` | `Window::Options`、`Window::SizeLimits`、`Window::Backdrop`。窗口内合成使用 `within_window = true`，透明玻璃样式使用 `clear_glass = true` |
+| `WindowEvent`、`WindowEventType`、`Key`、`MouseButton`、`event.modifiers.shift` | `Input::Event`、`Input::Event::Type`、`Input::Key`、`Input::MouseButton`、`event.shift`。Control、Alt 和 Super 同样是直接字段 |
+| `FontOptions`、`FontConfig`、`FontInitialization` | 使用 `Canvas::Font`。在 `Window::Options::font` 中设置 `path`、`atlas_size`、`max_pages`、`max_size_caches` 和 `eager` |
+| `GetTextWidth`、`GetLineHeight`、`GetLineMetrics`、`GetTextInkBounds` | 使用 `Canvas::MeasureText(text, size)`。行高为 `ascent + descent + line_gap` 之和。测量墨迹前先缓存文字，并将第三个参数设为 `true` |
+| `TextAlign`、`CornerRadii`、`RenderStats`、`GetRenderStats` | `Canvas::Align`、`Canvas::CornerRadii`、`Canvas::Stats`、`Canvas::GetStats()` |
+| `window.CreateTexture`、`window.LoadTexture`、`TextureOptions` | 通过 `window.GetGraphicsDevice()` 创建或加载。最后一个参数传 `true` 生成 mipmap |
+| `TextureLoadTask` 和 `LoadTextureAsync` | `Texture::LoadTask::Start(path, generate_mipmaps)`，再调用 `Wait(device)` 或 `TryTake(device)` |
+| `GraphicsDeviceStatus` | `GraphicsDevice::Status` |
 
-数值宏是版本号的唯一来源，`kVersionString` 由它们派生。版本号与 CMake 包版本保持一致。各次发布的变更见[更新日志](../CHANGELOG.md)。
+### 版本承诺
 
-### 版本变更规则
+安装包的 CMake 目标和 `include/vk_window_lib` 下的头文件定义公开接口。补丁版本修复缺陷；次版本可以新增兼容接口，或在附迁移说明的情况下改变行为。破坏源码兼容性的变更需要提升主版本。标有 `VK_WINDOW_LIB_DEPRECATED` 的公开接口至少保留一个次版本。升级静态库后请重新编译调用方，次版本之间不承诺二进制 ABI 稳定。
 
-| 变更类型 | 规则 |
-| --- | --- |
-| 增加兼容接口 | 次版本 |
-| 修改行为但不改签名 | 次版本，写迁移说明 |
-| 破坏源码兼容 | 主版本 |
-| 仅修复缺陷 | 补丁版本 |
-| 废弃公开接口 | 保留至少一个次版本 |
-
-主版本内保持源码兼容。跨次版本不承诺二进制 ABI 兼容，因为静态库 ABI 还受编译器、标准库和构建选项影响；调用方应使用兼容工具链重新编译。
-
-### 弃用接口
-
-公开头文件中的弃用标记使用 `version.hpp` 中的宏：
-
-```cpp
-VK_WINDOW_LIB_DEPRECATED("use NewFunction instead")
-void OldFunction();
-```
-
-弃用接口至少保留一个次版本，并在 `CHANGELOG.md` 和 API 文档中给出迁移方式。自 1.2.0 起，请使用 `TextureLoadTask::Start` 代替 `GraphicsDevice::LoadTextureAsync`。
-
-### 公开范围
-
-公开 API 包括：
-
-- `include/vk_window_lib/` 下的头文件。
-- 通过 CMake 导出的 `vk_window_lib::vk_window_lib` 目标。
-
-`src/` 下的文件是内部实现细节。
-
-### 线程与错误契约
-
-| 主题 | 约定 |
-| --- | --- |
-| 主线程 | 窗口创建、事件循环、绘图、字体、纹理和资源调整默认在主线程串行执行；`Application::Wake` 例外 |
-| 事件循环 | 非创建线程调用 `PollEvents` 或 `WaitEvents` 抛 `UsageError` |
-| 设备丢失 | `GraphicsDeviceStatus::Lost` 或 `IsUsable()` 暴露；旧窗口和纹理不会自动迁移 |
-| 跨设备纹理 | 在 `DrawTexture` 录制时抛 `UsageError` |
-| 资源上限 | 事件队列容量、纹理尺寸、字体图集预算等超限时拒绝调用或产生明确错误 |
-
-恢复设备丢失的推荐流程：
-
-1. 停止使用旧设备、窗口和纹理。
-2. 销毁旧窗口。
-3. 用不带 `device` 的 `WindowOptions` 创建新窗口。
-4. 检查 `GetGeneration()` 改变，并重新创建纹理和字体缓存。
-
-### 兼容性检查清单
-
-每次发布前建议检查：
-
-- [ ] 阅读 `CHANGELOG.md` 的能力和约定。
-- [ ] 搜索公开头文件中的 `VK_WINDOW_LIB_DEPRECATED`。
-- [ ] 确认设备丢失路径只使用 `GraphicsDeviceStatus` 和 `IsUsable()`，不依赖旧设备迁移。
-- [ ] 重新编译并检查应用的绘制结果。
-- [ ] 多窗口程序检查事件队列是否每轮清空，容量是否足够。
+[版本头文件](../include/vk_window_lib/version.hpp) 提供主、次、补丁版本宏、`kVersionString`，以及 `kVersion = 主版本 * 10000 + 次版本 * 100 + 补丁版本`。安装包按主版本匹配。[版本记录](../CHANGELOG.md#中文)

@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <exception>
 #include <limits>
 #include <string>
 #include <utility>
@@ -9,6 +11,10 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
+#include <vk_window_lib/errors.hpp>
+
+#include "input.hpp"
+#include "platform.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
@@ -25,66 +31,6 @@ void Window::RequestClose()
     impl_->runtime.RequireMainThread();
     impl_->events.RequestClose();
 }
-bool Window::PollEvent(WindowEvent& event)
-{
-    impl_->runtime.RequireMainThread();
-    return impl_->events.PollEvent(event);
-}
-
-std::optional<WindowEvent> Window::PollEvent()
-{
-    WindowEvent event;
-
-    if (!PollEvent(event)) return std::nullopt;
-
-    return event;
-}
-
-std::u32string_view Window::GetTextInput() const
-{
-    return impl_->events.GetTextInput();
-}
-
-Point Window::GetMousePosition() const
-{
-    return impl_->events.GetCursorPosition();
-}
-Point Window::GetMousePixelPosition() const
-{
-    const auto point = LogicalPoint{impl_->events.GetCursorPosition()};
-    const auto logical = GetSize();
-    const auto pixels = GetPixelSize();
-    return ToFramebufferCursor(point, logical, pixels);
-}
-Point Window::GetScrollDelta() const
-{
-    return impl_->events.GetScrollDelta();
-}
-bool Window::IsKeyDown(Key key) const
-{
-    return impl_->events.GetKeyState(key).down;
-}
-bool Window::IsKeyPressed(Key key) const
-{
-    return impl_->events.GetKeyState(key).pressed;
-}
-bool Window::IsKeyReleased(Key key) const
-{
-    return impl_->events.GetKeyState(key).released;
-}
-bool Window::IsMouseButtonDown(MouseButton button) const
-{
-    return impl_->events.GetMouseButtonState(button).down;
-}
-bool Window::IsMouseButtonPressed(MouseButton button) const
-{
-    return impl_->events.GetMouseButtonState(button).pressed;
-}
-bool Window::IsMouseButtonReleased(MouseButton button) const
-{
-    return impl_->events.GetMouseButtonState(button).released;
-}
-
 static void SetWindowContentSize(GLFWwindow* window, int width, int height)
 {
     CallWindowApi("glfwSetWindowSize", &glfwSetWindowSize, window, width, height);
@@ -95,17 +41,19 @@ static void GetWindowContentSize(GLFWwindow* window, int& width, int& height)
     CallWindowApi("glfwGetWindowSize", &glfwGetWindowSize, window, &width, &height);
 }
 
-Size ToLogicalSize(int width, int height)
+static PixelSize GetWindowFramebufferSize(GLFWwindow* window)
 {
-    return {static_cast<float>(width), static_cast<float>(height)};
+    PixelSize size;
+    CallWindowApi("glfwGetFramebufferSize", &glfwGetFramebufferSize, window, &size.width, &size.height);
+    return size;
 }
 
-static void ValidateWindowLimits(const WindowSizeLimits& limits)
+static void ValidateWindowLimits(const Window::SizeLimits& limits)
 {
     if (limits.min_width <= 0 || limits.min_height <= 0 || limits.max_width < 0 || limits.max_height < 0 ||
         (limits.max_width && limits.max_width < limits.min_width) || (limits.max_height && limits.max_height < limits.min_height))
     {
-        throw UsageError("Window size limits must be positive and ordered; zero maximum means unlimited");
+        throw ArgumentError("Window size limits must be positive and ordered; zero maximum means unlimited");
     }
 }
 
@@ -118,7 +66,7 @@ static int ClampWindowDimension(int value, int minimum, int maximum)
     return std::clamp(value, minimum, upper);
 }
 
-static bool IsWindowSizeAllowed(int width, int height, const WindowSizeLimits& limits)
+static bool IsWindowSizeAllowed(int width, int height, const Window::SizeLimits& limits)
 {
     return width == ClampWindowDimension(width, limits.min_width, limits.max_width) &&
            height == ClampWindowDimension(height, limits.min_height, limits.max_height);
@@ -128,36 +76,76 @@ static void ValidateTitlebarRegion(const Rect& region)
 {
     if (!std::isfinite(region.x) || !std::isfinite(region.y) || !std::isfinite(region.w) || !std::isfinite(region.h))
     {
-        throw UsageError("Title bar region must be finite");
+        throw ArgumentError("Title bar region must be finite");
     }
 }
 
-static void ValidateBackdropOptions(const WindowBackdropOptions& options)
+static void ValidateBackdropOptions(const Window::Backdrop& options)
 {
-    if (options.material < BackdropMaterial::None || options.material >= BackdropMaterial::Count ||
-        options.blending < BackdropBlending::BehindWindow || options.blending >= BackdropBlending::Count ||
-        options.state < BackdropState::FollowsWindowActiveState || options.state >= BackdropState::Count ||
-        options.glass_style < GlassEffectStyle::Regular || options.glass_style >= GlassEffectStyle::Count)
+    if (options.material < Window::Backdrop::Material::None || options.material >= Window::Backdrop::Material::Count ||
+        options.state < Window::Backdrop::State::FollowsWindowActiveState || options.state >= Window::Backdrop::State::Count)
     {
-        throw UsageError("Backdrop options contain an invalid enum value");
+        throw ArgumentError("Backdrop options contain an invalid enum value");
     }
     if (!std::isfinite(options.corner_radius) || options.corner_radius < 0)
     {
-        throw UsageError("Backdrop corner radius must be finite and non-negative");
+        throw ArgumentError("Backdrop corner radius must be finite and non-negative");
     }
     if (options.tint &&
         (!std::isfinite(options.tint->r) || !std::isfinite(options.tint->g) || !std::isfinite(options.tint->b) || !std::isfinite(options.tint->a)))
     {
-        throw UsageError("Backdrop tint must be finite");
+        throw ArgumentError("Backdrop tint must be finite");
     }
 }
 
-static bool UsesTransparentFramebuffer(const WindowOptions& options)
+static bool UsesTransparentFramebuffer(const Window::Options& options)
 {
-    return options.transparent || options.backdrop.material != BackdropMaterial::None;
+    return options.transparent || options.backdrop.material != Window::Backdrop::Material::None;
 }
 
-void Window::Impl::SetNativeSizeLimits(const WindowSizeLimits& limits)
+static NativeBackdrop ToNativeBackdrop(const Window::Backdrop& options)
+{
+    NativeBackdrop result;
+
+    switch (options.material)
+    {
+    case Window::Backdrop::Material::Titlebar: result.material = NativeBackdropMaterial::Titlebar; break;
+    case Window::Backdrop::Material::Selection: result.material = NativeBackdropMaterial::Selection; break;
+    case Window::Backdrop::Material::Menu: result.material = NativeBackdropMaterial::Menu; break;
+    case Window::Backdrop::Material::Popover: result.material = NativeBackdropMaterial::Popover; break;
+    case Window::Backdrop::Material::Sidebar: result.material = NativeBackdropMaterial::Sidebar; break;
+    case Window::Backdrop::Material::HeaderView: result.material = NativeBackdropMaterial::HeaderView; break;
+    case Window::Backdrop::Material::Sheet: result.material = NativeBackdropMaterial::Sheet; break;
+    case Window::Backdrop::Material::WindowBackground: result.material = NativeBackdropMaterial::WindowBackground; break;
+    case Window::Backdrop::Material::HudWindow: result.material = NativeBackdropMaterial::HudWindow; break;
+    case Window::Backdrop::Material::FullScreenUI: result.material = NativeBackdropMaterial::FullScreenUI; break;
+    case Window::Backdrop::Material::ToolTip: result.material = NativeBackdropMaterial::ToolTip; break;
+    case Window::Backdrop::Material::ContentBackground: result.material = NativeBackdropMaterial::ContentBackground; break;
+    case Window::Backdrop::Material::UnderWindowBackground: result.material = NativeBackdropMaterial::UnderWindowBackground; break;
+    case Window::Backdrop::Material::UnderPageBackground: result.material = NativeBackdropMaterial::UnderPageBackground; break;
+    case Window::Backdrop::Material::Glass: result.material = NativeBackdropMaterial::Glass; break;
+    case Window::Backdrop::Material::None:
+    case Window::Backdrop::Material::Count: break;
+    }
+
+    switch (options.state)
+    {
+    case Window::Backdrop::State::Active: result.state = NativeBackdropState::Active; break;
+    case Window::Backdrop::State::Inactive: result.state = NativeBackdropState::Inactive; break;
+    case Window::Backdrop::State::FollowsWindowActiveState:
+    case Window::Backdrop::State::Count: break;
+    }
+
+    result.within_window = options.within_window;
+    result.emphasized = options.emphasized;
+    result.corner_radius = options.corner_radius;
+    result.clear_glass = options.clear_glass;
+    result.tint = options.tint;
+    result.interactive = options.interactive;
+    return result;
+}
+
+void Window::Impl::SetNativeSizeLimits(const Window::SizeLimits& limits)
 {
     int max_width = limits.max_width;
     int max_height = limits.max_height;
@@ -169,7 +157,7 @@ void Window::Impl::SetNativeSizeLimits(const WindowSizeLimits& limits)
     CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window.get(), limits.min_width, limits.min_height, max_width, max_height);
 }
 
-void Window::Impl::ApplySizeLimits(const WindowSizeLimits& limits)
+void Window::Impl::ApplySizeLimits(const Window::SizeLimits& limits)
 {
     SetNativeSizeLimits(limits);
     size_limits_ = limits;
@@ -206,7 +194,7 @@ void Window::Impl::Show(bool activate)
 
 void Window::Impl::RequireWindowed() const
 {
-    if (IsFullscreen()) throw UsageError("This operation requires a windowed window");
+    if (IsFullscreen()) throw StateError("This operation requires a windowed window");
 }
 
 bool Window::Impl::IsResizable() const
@@ -214,14 +202,14 @@ bool Window::Impl::IsResizable() const
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_RESIZABLE) == GLFW_TRUE;
 }
 
-void Window::Impl::ApplyBackdrop(const WindowBackdropOptions& options)
+void Window::Impl::ApplyBackdrop(const Window::Backdrop& options)
 {
     std::unique_ptr<void, BackdropRelease> next;
-    if (options.material != BackdropMaterial::None)
+    if (options.material != Window::Backdrop::Material::None)
     {
-        next.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
+        next.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), ToNativeBackdrop(options)));
 
-        if (!next) throw Error("Cannot create the window backdrop");
+        if (!next) throw WindowError("Cannot create the window backdrop");
     }
     backdrop_ = std::move(next);
     backdrop_options_ = options;
@@ -229,165 +217,219 @@ void Window::Impl::ApplyBackdrop(const WindowBackdropOptions& options)
 
 bool Window::Impl::IsFullscreen() const
 {
-    return IsNativeWindowFullscreen(GetNativeWindow());
+    return IsNativeWindowFullscreen(GetCheckedNativeWindow());
 }
 
 void Window::Show(bool activate)
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Show");
     impl_->Show(activate);
 }
 void Window::Hide()
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Hide");
     CallWindowApi("glfwHideWindow", &glfwHideWindow, impl_->window.get());
 }
 bool Window::IsVisible() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_VISIBLE);
 }
 bool Window::IsPresentable() const
 {
     return IsVisible() && !IsMinimized();
 }
-bool Window::IsHovered() const
-{
-    return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_HOVERED);
-}
 void Window::Focus()
 {
-    if (!IsVisible()) throw UsageError("Show the window before focusing it");
+    impl_->runtime.RequireMainThread();
+
+    if (!IsVisible()) throw StateError("Show the window before focusing it");
 
     CallWindowApi("glfwFocusWindow", &glfwFocusWindow, impl_->window.get());
 }
 void Window::RequestAttention()
 {
+    impl_->runtime.RequireMainThread();
     CallWindowApi("glfwRequestWindowAttention", &glfwRequestWindowAttention, impl_->window.get());
 }
 void Window::Minimize()
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Minimize");
     CallWindowApi("glfwIconifyWindow", &glfwIconifyWindow, impl_->window.get());
 }
 void Window::Maximize()
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Maximize");
     impl_->RequireWindowed();
 
-    if (!IsResizable()) throw UsageError("Maximization requires a resizable window");
+    if (!IsResizable()) throw StateError("Maximization requires a resizable window");
 
     CallWindowApi("glfwMaximizeWindow", &glfwMaximizeWindow, impl_->window.get());
-    impl_->events.SynchronizeDrawableSize();
+    impl_->SynchronizeDrawableSize();
 }
 void Window::Restore()
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Restore");
     CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, impl_->window.get());
-    impl_->events.SynchronizeDrawableSize();
+    impl_->SynchronizeDrawableSize();
 }
 bool Window::IsMinimized() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_ICONIFIED) == GLFW_TRUE;
 }
 bool Window::IsMaximized() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_MAXIMIZED) == GLFW_TRUE;
 }
 bool Window::IsFullscreen() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->IsFullscreen();
 }
 void Window::SetFloating(bool enabled)
 {
+    impl_->runtime.RequireMainThread();
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, impl_->window.get(), GLFW_FLOATING, ToGlfwBool(enabled));
 }
 bool Window::IsFloating() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_FLOATING) == GLFW_TRUE;
 }
 void Window::SetResizable(bool enabled)
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("SetResizable");
     impl_->RequireWindowed();
 
     if (!enabled && IsMaximized()) CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, impl_->window.get());
 
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, impl_->window.get(), GLFW_RESIZABLE, ToGlfwBool(enabled));
     impl_->ApplySizeLimits(impl_->size_limits_);
-    impl_->events.SynchronizeDrawableSize();
+    impl_->SynchronizeDrawableSize();
 }
 bool Window::IsResizable() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->IsResizable();
 }
 void Window::SetMousePassthrough(bool enabled)
 {
+    impl_->runtime.RequireMainThread();
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, impl_->window.get(), GLFW_MOUSE_PASSTHROUGH, ToGlfwBool(enabled));
 }
 bool Window::IsMousePassthrough() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_MOUSE_PASSTHROUGH);
 }
 void Window::Move(int x, int y)
 {
+    impl_->runtime.RequireMainThread();
     impl_->RequireWindowed();
     CallWindowApi("glfwSetWindowPos", &glfwSetWindowPos, impl_->window.get(), x, y);
 }
 Point Window::GetPosition() const
 {
+    impl_->runtime.RequireMainThread();
     int x = 0, y = 0;
     CallWindowApi("glfwGetWindowPos", &glfwGetWindowPos, impl_->window.get(), &x, &y);
     return {static_cast<float>(x), static_cast<float>(y)};
 }
 void Window::Resize(int width, int height)
 {
-    if (width <= 0 || height <= 0) throw UsageError("Window dimensions must be positive");
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("Resize");
+
+    if (width <= 0 || height <= 0) throw ArgumentError("Window dimensions must be positive");
 
     impl_->RequireWindowed();
     if (!IsWindowSizeAllowed(width, height, impl_->size_limits_))
     {
-        throw UsageError("Window dimensions exceed the size limits");
+        throw ArgumentError("Window dimensions exceed the size limits");
     }
     SetWindowContentSize(impl_->window.get(), width, height);
-    impl_->events.SynchronizeDrawableSize();
+    impl_->SynchronizeDrawableSize();
 }
-void Window::SetSizeLimits(const WindowSizeLimits& limits)
+void Window::SetSizeLimits(const Window::SizeLimits& limits)
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("SetSizeLimits");
     ValidateWindowLimits(limits);
     impl_->ApplySizeLimits(limits);
-    impl_->events.SynchronizeDrawableSize();
+    impl_->SynchronizeDrawableSize();
 }
-WindowSizeLimits Window::GetSizeLimits() const
+Window::SizeLimits Window::GetSizeLimits() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->size_limits_;
 }
 void Window::SetTitle(std::string_view title)
 {
-    if (title.find('\0') != std::string_view::npos) throw UsageError("Window title must not contain NUL");
+    impl_->runtime.RequireMainThread();
+
+    if (title.find('\0') != std::string_view::npos) throw ArgumentError("Window title must not contain NUL");
 
     CallWindowApi("glfwSetWindowTitle", &glfwSetWindowTitle, impl_->window.get(), std::string(title).c_str());
 }
 void Window::SetTitlebarRegion(Rect region)
 {
+    impl_->runtime.RequireMainThread();
     ValidateTitlebarRegion(region);
     impl_->events.SetTitlebarRegion(region);
 }
 
 void Window::SetLiveResizeCallback(std::function<void()> callback)
 {
-    impl_->events.SetLiveResizeCallback(std::move(callback));
+    impl_->runtime.RequireMainThread();
+
+    if (!callback)
+    {
+        impl_->events.SetLiveResizeCallback({});
+        return;
+    }
+
+    // A callback may start a frame and then throw. Cancel that frame before the native event layer defers the error.
+    impl_->events.SetLiveResizeCallback([this, callback = std::move(callback)] {
+        try
+        {
+            callback();
+        }
+        catch (...)
+        {
+            impl_->renderer.Cancel();
+            throw;
+        }
+    });
 }
-void Window::SetBackdrop(const WindowBackdropOptions& options)
+void Window::SetBackdrop(const Window::Backdrop& options)
 {
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("SetBackdrop");
     ValidateBackdropOptions(options);
 
-    if (options.material != BackdropMaterial::None && !impl_->transparent_framebuffer_)
+    if (options.material != Window::Backdrop::Material::None && !impl_->transparent_framebuffer_)
     {
-        throw UsageError("Background effects require a window created with transparent or backdrop enabled");
+        throw StateError("Background effects require a window created with transparent or backdrop enabled");
     }
     impl_->ApplyBackdrop(options);
 }
 
 bool Window::IsFocused() const
 {
+    impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, impl_->window.get(), GLFW_FOCUSED) == GLFW_TRUE;
 }
 Size Window::GetSize() const
 {
+    impl_->runtime.RequireMainThread();
     int width = 0, height = 0;
     GetWindowContentSize(impl_->window.get(), width, height);
     return ToLogicalSize(width, height);
@@ -398,24 +440,33 @@ void DestroyWindow::operator()(GLFWwindow* window) const noexcept
     glfwDestroyWindow(window);
 }
 
-static void ValidateWindowOptions(const WindowOptions& options)
+static void ValidateWindowOptions(const Window::Options& options)
 {
     if (options.width <= 0 || options.height <= 0 || options.event_queue_capacity == 0 || options.title.find('\0') != std::string::npos)
     {
-        throw UsageError("Window requires positive dimensions, a positive event queue capacity, and a title without NUL");
+        throw ArgumentError("Window requires positive dimensions, a positive event queue capacity, and a title without NUL");
     }
     if (!options.decorated && options.full_size_content)
     {
-        throw UsageError("Titlebar extensions require a decorated window");
+        throw ArgumentError("Titlebar extensions require a decorated window");
     }
     ValidateTitlebarRegion(options.titlebar_region);
     ValidateBackdropOptions(options.backdrop);
+    if (options.font.path.find('\0') != std::string::npos)
+    {
+        throw FontConfigurationError("Font path must not contain NUL");
+    }
+    if (options.font.atlas_size < 16 || options.font.max_pages < 1 || options.font.max_size_caches < 1)
+    {
+        throw FontConfigurationError("Invalid font cache configuration");
+    }
+
     ValidateWindowLimits(options.size_limits);
     if (!IsWindowSizeAllowed(options.width, options.height, options.size_limits))
     {
-        throw UsageError("Initial window dimensions exceed the size limits");
+        throw ArgumentError("Initial window dimensions exceed the size limits");
     }
-    if (options.maximized && !options.resizable) throw UsageError("Initial maximization requires a resizable window");
+    if (options.maximized && !options.resizable) throw ArgumentError("Initial maximization requires a resizable window");
 
     if (options.position)
     {
@@ -424,13 +475,13 @@ static void ValidateWindowOptions(const WindowOptions& options)
             if (!std::isfinite(value) || static_cast<double>(value) < std::numeric_limits<int>::min() ||
                 static_cast<double>(value) > std::numeric_limits<int>::max())
             {
-                throw UsageError("Window position must be finite and representable as integers");
+                throw ArgumentError("Window position must be finite and representable as integers");
             }
         }
     }
 }
 
-static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const WindowOptions& options)
+static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Window::Options& options)
 {
     const bool transparent = UsesTransparentFramebuffer(options);
     CallWindowApi("glfwDefaultWindowHints", &glfwDefaultWindowHints);
@@ -446,24 +497,26 @@ static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Windo
     std::unique_ptr<GLFWwindow, DestroyWindow> window(glfwCreateWindow(options.width, options.height, options.title.c_str(), nullptr, nullptr));
     CheckWindowApi("glfwCreateWindow");
 
-    if (!window) throw Error("Cannot create window");
+    if (!window) throw WindowError("Cannot create window");
 
     return window;
 }
 
-Window::Impl::Impl(Window& owner, const WindowOptions& options)
+Window::Impl::Impl(Window& owner, const Window::Options& options)
     : window(CreateNativeWindow(options)),
-      renderer(GetCheckedNativeWindow(), UsesTransparentFramebuffer(options), options.vsync, options.font, options.device),
-      events(owner, window.get(), renderer, options.event_queue_capacity), size_limits_(options.size_limits), owner_(owner),
+      renderer(GetCheckedNativeWindow(), UsesTransparentFramebuffer(options), options.vsync, options.font, options.device, runtime),
+      events(window.get(), options.event_queue_capacity), size_limits_(options.size_limits), owner_(owner),
       transparent_framebuffer_(UsesTransparentFramebuffer(options))
 {
 }
 
-void Window::Impl::ConfigureNativeWindow(const WindowOptions& options)
+void Window::Impl::ConfigureNativeWindow(const Window::Options& options)
 {
     // Applying initial attributes may trigger callbacks synchronously; Window already owns the implementation object at this point.
     events.BindNativeCallbacks();
-    ConfigureWindowStyle(GetCheckedNativeWindow(), options, transparent_framebuffer_);
+    const NativeWindowStyle style{options.title_visible, options.window_controls_visible, options.full_size_content,
+                                  options.decorated,     options.allow_fullscreen,        options.shadow};
+    ConfigureWindowStyle(GetCheckedNativeWindow(), style, transparent_framebuffer_);
     events.SetTitlebarRegion(options.titlebar_region);
     SetWindowContentSize(window.get(), options.width, options.height);
     ApplySizeLimits(options.size_limits);
@@ -473,42 +526,51 @@ void Window::Impl::ConfigureNativeWindow(const WindowOptions& options)
         CallWindowApi("glfwSetWindowPos", &glfwSetWindowPos, window.get(), static_cast<int>(options.position->x),
                       static_cast<int>(options.position->y));
     }
-    events.SynchronizeDrawableSize();
+    SynchronizeDrawableSize();
     ApplyBackdrop(options.backdrop);
     if (options.maximized)
     {
         CallWindowApi("glfwMaximizeWindow", &glfwMaximizeWindow, window.get());
-        events.SynchronizeDrawableSize();
+        SynchronizeDrawableSize();
     }
     if (options.visible) Show(options.focus_on_show);
 }
 
-void* Window::Impl::GetNativeWindow() const
-{
-    return glfwGetCocoaWindow(window.get());
-}
-
 void* Window::Impl::GetCheckedNativeWindow() const
 {
-    return CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window.get());
+    return GetCheckedCocoaWindow(window.get());
 }
 
 Window::~Window()
 {
+    if (!impl_->runtime.IsMainThread())
+    {
+        std::fputs("vk_window_lib: Destroy Window on the thread that created it.\n", stderr);
+        std::terminate();
+    }
+
     EventDispatchScope::RequireWindowDestructionAllowed();
     impl_->runtime.UnregisterWindow(impl_->events);
 }
-Window::Window(const WindowOptions& options)
+Window::Window() : Window(Options{}) {}
+
+Window::Window(const Window::Options& options)
 {
     ValidateWindowOptions(options);
     impl_ = std::make_unique<Impl>(*this, options);
     impl_->ConfigureNativeWindow(options);
-    impl_->runtime.RegisterWindow(impl_->events);
+    impl_->runtime.RegisterWindow(impl_->events, [impl = impl_.get()] { impl->SynchronizeDrawableSize(); });
 }
 
 void* Window::GetNativeHandle() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->GetCheckedNativeWindow();
+}
+
+void Window::Impl::SynchronizeDrawableSize()
+{
+    renderer.SetDrawableSize(GetWindowFramebufferSize(window.get()));
 }
 
 Renderer& Window::Impl::SynchronizeScale(std::string_view operation)
@@ -519,7 +581,7 @@ Renderer& Window::Impl::SynchronizeScale(std::string_view operation)
     return renderer;
 }
 
-bool Window::Impl::Redraw(Color background, std::optional<LogicalRect> region)
+bool Window::Impl::Redraw(Color background, std::optional<Rect> region)
 {
     std::string_view operation = "Redraw";
 
@@ -528,157 +590,74 @@ bool Window::Impl::Redraw(Color background, std::optional<LogicalRect> region)
     auto& target = SynchronizeScale(operation);
     const bool can_present = owner_.IsPresentable();
 
-    if (can_present) events.SynchronizeDrawableSize();
+    if (can_present) SynchronizeDrawableSize();
 
     return target.Redraw(background, can_present, region);
 }
 
 GraphicsDevice Window::GetGraphicsDevice() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->renderer.GetGraphicsDevice();
-}
-
-Texture Window::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options)
-{
-    return impl_->renderer.CreateTexture(size, rgba8, options);
-}
-
-Texture Window::LoadTexture(std::string_view path, TextureOptions options)
-{
-    impl_->renderer.RequireIdle("LoadTexture");
-    return GetGraphicsDevice().LoadTexture(path, options);
-}
-
-TextureLoadTask Window::LoadTextureAsync(std::string path, TextureOptions options)
-{
-    return TextureLoadTask::Start(std::move(path), options);
-}
-
-bool Window::Redraw(Color background)
-{
-    return impl_->Redraw(background);
-}
-
-bool Window::RedrawRegion(Rect region, Color background)
-{
-    return impl_->Redraw(background, LogicalRect{region});
-}
-
-void Window::Present()
-{
-    impl_->renderer.Present();
-}
-void Window::CancelDrawing() noexcept
-{
-    impl_->renderer.Cancel();
-}
-void Window::CacheText(std::string_view text, float font_size)
-{
-    impl_->SynchronizeScale("CacheText").CacheText(text, font_size);
-}
-void Window::PushTransform(const Transform2D& transform)
-{
-    impl_->renderer.PushTransform(transform);
-}
-void Window::PopTransform()
-{
-    impl_->renderer.PopTransform();
-}
-void Window::ResetTransform()
-{
-    impl_->renderer.ResetTransform();
-}
-Transform2D Window::GetTransform() const
-{
-    return impl_->renderer.GetTransform();
-}
-void Window::SetScissor(Rect rect)
-{
-    impl_->renderer.SetScissor(LogicalRect{rect});
-}
-void Window::PushScissor(Rect rect)
-{
-    impl_->renderer.PushScissor(LogicalRect{rect});
-}
-void Window::PopScissor()
-{
-    impl_->renderer.PopScissor();
-}
-void Window::ClearScissor()
-{
-    impl_->renderer.ClearScissor();
-}
-void Window::RemoveTextCache(std::string_view text, float font_size)
-{
-    impl_->SynchronizeScale("RemoveTextCache").RemoveTextCache(text, font_size);
-}
-bool Window::IsFontCached(std::string_view text, float font_size)
-{
-    return impl_->SynchronizeScale("IsFontCached").IsFontCached(text, font_size);
-}
-float Window::GetTextWidth(std::string_view text, float font_size)
-{
-    return impl_->SynchronizeScale("GetTextWidth").GetTextWidth(text, font_size);
-}
-float Window::GetLineHeight(float font_size)
-{
-    return impl_->SynchronizeScale("GetLineHeight").GetLineHeight(font_size);
-}
-LineMetrics Window::GetLineMetrics(float font_size)
-{
-    return impl_->SynchronizeScale("GetLineMetrics").GetLineMetrics(font_size);
-}
-TextInkBounds Window::GetTextInkBounds(std::string_view text, float font_size)
-{
-    return impl_->SynchronizeScale("GetTextInkBounds").GetTextInkBounds(text, font_size);
 }
 float Window::GetDisplayScale() const
 {
+    impl_->runtime.RequireMainThread();
     return GetNativeDisplayScale(GetNativeHandle());
 }
 Rect Window::GetTitlebarRegion() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->events.GetTitlebarRegion();
 }
-WindowBackdropOptions Window::GetBackdrop() const
+Window::Backdrop Window::GetBackdrop() const
 {
+    impl_->runtime.RequireMainThread();
     return impl_->backdrop_options_;
-}
-
-RenderStats Window::GetRenderStats() const
-{
-    return impl_->renderer.GetRenderStats();
-}
-
-std::vector<std::uint8_t> Window::ReadPixels(PixelRegion region) const
-{
-    return impl_->renderer.ReadPixels(region);
-}
-
-std::size_t Window::GetDroppedEventCount() const noexcept
-{
-    return impl_->events.GetDroppedEventCount();
-}
-
-bool Window::IsDrawingUsable() const noexcept
-{
-    return impl_->renderer.IsUsable();
-}
-
-bool Window::NeedsPresentationRetry() const
-{
-    return impl_->renderer.NeedsPresentationRetry();
 }
 
 PixelSize Window::GetPixelSize() const
 {
+    impl_->runtime.RequireMainThread();
     return GetWindowFramebufferSize(impl_->window.get());
 }
 
-PixelSize GetWindowFramebufferSize(GLFWwindow* window)
+Canvas& Window::GetCanvas() noexcept
 {
-    PixelSize size;
-    CallWindowApi("glfwGetFramebufferSize", &glfwGetFramebufferSize, window, &size.width, &size.height);
-    return size;
+    return canvas_;
+}
+
+const Canvas& Window::GetCanvas() const noexcept
+{
+    return canvas_;
+}
+
+Input& Window::GetInput() noexcept
+{
+    return input_;
+}
+
+const Input& Window::GetInput() const noexcept
+{
+    return input_;
+}
+
+void CheckWindowApi(const char* operation)
+{
+    const char* description = nullptr;
+    const int code = glfwGetError(&description);
+    if (code != GLFW_NO_ERROR)
+    {
+        const char* message = description;
+
+        if (!message) message = "Unknown window error";
+
+        throw WindowError(std::string(operation) + ": " + message + " (GLFW " + std::to_string(code) + ")", code);
+    }
+}
+
+void* GetCheckedCocoaWindow(GLFWwindow* window)
+{
+    return CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window);
 }
 }

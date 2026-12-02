@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 #include "vulkan/common.hpp"
@@ -150,8 +151,7 @@ struct FrameScheduler
         /** @brief Retired vertex buffers referenced by this frame; must be kept until the fence signals. */
         std::vector<BufferAllocation> retired_vertex_buffers;
         /** @brief Atlases read by the current frame, released once the frame slot is recycled safely. */
-        std::vector<std::shared_ptr<VulkanTexture>> retained_textures;
-        SmallPointerSet<VulkanTexture> texture_refs;
+        std::unordered_set<std::shared_ptr<VulkanTexture>> retained_textures;
         /** @brief Recreates the slot's synchronization objects when an abort or failed submit follows image acquisition. */
         bool needs_sync_rebuild = false;
     };

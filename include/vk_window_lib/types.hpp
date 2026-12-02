@@ -1,5 +1,4 @@
 #pragma once
-#include <stdexcept>
 
 namespace vk_window_lib
 {
@@ -43,13 +42,6 @@ struct PixelRegion
     int width = 0;
     /** @brief Number of pixel rows covered by the region. */
     int height = 0;
-};
-
-/** @brief Texture creation options. */
-struct TextureOptions
-{
-    /** @brief Generates a full mip chain for the texture and uses trilinear filtering for magnification or minification sampling. */
-    bool generate_mipmaps = false;
 };
 
 /** @brief Integer size expressed in physical pixels. */
@@ -146,149 +138,6 @@ struct Transform2D
     static Transform2D Scale(float x, float y);
     /** @brief Composes transforms under the column-vector convention. For a point, other is applied first, then the current matrix. */
     Transform2D operator*(const Transform2D& other) const;
-};
-
-/** @brief Four corner radii ordered clockwise starting from the top-left corner. */
-struct CornerRadii
-{
-    /** @brief Radius of the rectangle's top-left corner. */
-    float top_left = 0.0f;
-    /** @brief Radius of the rectangle's top-right corner. */
-    float top_right = 0.0f;
-    /** @brief Radius of the rectangle's bottom-right corner. */
-    float bottom_right = 0.0f;
-    /** @brief Radius of the rectangle's bottom-left corner. */
-    float bottom_left = 0.0f;
-};
-
-/** @brief Library error that can be caught uniformly, covering usage, system, and resource errors. */
-class Error : public std::runtime_error
-{
-  public:
-    using std::runtime_error::runtime_error;
-};
-
-/** @brief Call order, arguments, or state violate the interface contract. */
-class UsageError : public Error
-{
-  public:
-    using Error::Error;
-};
-
-/** @brief Font size, glyph availability, or cache preconditions do not satisfy the text interface requirements. */
-class FontUsageError : public UsageError
-{
-  public:
-    using UsageError::UsageError;
-};
-
-/** @brief Logical key identifiers used by the library. Count is used only to compute the number of entries. */
-enum class Key
-{
-    Escape,
-    Space,
-    Enter,
-    Left,
-    Right,
-    Up,
-    Down,
-    A,
-    D,
-    S,
-    W,
-    B,
-    C,
-    E,
-    F,
-    G,
-    H,
-    I,
-    J,
-    K,
-    L,
-    M,
-    N,
-    O,
-    P,
-    Q,
-    R,
-    T,
-    U,
-    V,
-    X,
-    Y,
-    Z,
-    Zero,
-    One,
-    Two,
-    Three,
-    Four,
-    Five,
-    Six,
-    Seven,
-    Eight,
-    Nine,
-    Tab,
-    Backspace,
-    Insert,
-    Delete,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-    LeftShift,
-    RightShift,
-    LeftControl,
-    RightControl,
-    LeftAlt,
-    RightAlt,
-    LeftSuper,
-    RightSuper,
-    F1,
-    F2,
-    F3,
-    F4,
-    F5,
-    F6,
-    F7,
-    F8,
-    F9,
-    F10,
-    F11,
-    F12,
-    Apostrophe,
-    Comma,
-    Minus,
-    Period,
-    Slash,
-    Semicolon,
-    Equal,
-    LeftBracket,
-    Backslash,
-    RightBracket,
-    Grave,
-    Count
-};
-/** @brief Mouse button identifiers that can be queried. Count is used only to compute the number of entries. */
-enum class MouseButton
-{
-    Left,
-    Right,
-    Middle,
-    Count
-};
-
-/** @brief Modifier key state captured when a key event fires. */
-struct KeyModifiers
-{
-    /** @brief Whether Shift was held when the event fired. */
-    bool shift = false;
-    /** @brief Whether Control was held when the event fired. */
-    bool control = false;
-    /** @brief Whether Alt or Option was held when the event fired. */
-    bool alt = false;
-    /** @brief Whether Super or Command was held when the event fired. */
-    bool super = false;
 };
 
 }

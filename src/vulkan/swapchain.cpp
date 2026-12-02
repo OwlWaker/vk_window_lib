@@ -7,6 +7,8 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_metal.h>
 
+#include <vk_window_lib/errors.hpp>
+
 #include "vulkan/device.hpp"
 #include "vulkan/swapchain.hpp"
 
@@ -72,7 +74,7 @@ void SwapchainResources::SetPresentMode(VkPresentModeKHR mode) noexcept
 
 void SwapchainResources::AttachWindow(VkInstance instance, void* window)
 {
-    if (!window || instance == VK_NULL_HANDLE) throw UsageError("Cannot attach to a window without an instance");
+    if (!window || instance == VK_NULL_HANDLE) throw StateError("Cannot attach to a window without an instance");
 
     layer_ = CreateWindowMetalLayer(window);
     surface_.SetDeleter({instance});
@@ -104,7 +106,7 @@ VkResult SwapchainResources::Acquire(VkDevice device, VkSemaphore available)
     return result;
 }
 
-void SwapchainResources::Present(VkQueue queue)
+void SwapchainResources::Present(VkQueue queue, bool full_frame)
 {
     const VkSemaphore finished = GetRenderFinished();
     const VkSwapchainKHR chain = swapchain_.handle.Get();
@@ -116,7 +118,9 @@ void SwapchainResources::Present(VkQueue queue)
     info.pSwapchains = &chain;
     info.pImageIndices = &image_index_;
     const VkResult result = vkQueuePresentKHR(queue, &info);
-    canvas_valid_ = result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+    const bool presented = result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+    // A partial frame only preserves the canvas when it was still valid when the frame finished.
+    canvas_valid_ = presented && (full_frame || canvas_valid_);
 
     // A suboptimal swapchain is still usable, so only its extent is checked; only an actually invalid one is rebuilt.
     if (result == VK_SUBOPTIMAL_KHR) surface_extent_check_pending_ = true;
@@ -176,7 +180,7 @@ bool SwapchainResources::PrepareForAcquire(DeviceResources& resources, VkQueue q
 
     if (!rebuild_required && !surface_extent_check_pending_) return true;
 
-    if (surface_ == VK_NULL_HANDLE) throw Error("Cannot create a swapchain without a surface");
+    if (surface_ == VK_NULL_HANDLE) throw SurfaceError("Cannot create a swapchain without a surface");
 
     VkSurfaceCapabilitiesKHR caps{};
     Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(resources.GetPhysicalDevice(), surface_, &caps), "Cannot query the surface capabilities");
@@ -201,7 +205,7 @@ static std::vector<VkImage> GetSwapchainImages(VkDevice device, VkSwapchainKHR s
     uint32_t count = 0;
     Check(vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr), "Cannot query the swapchain images");
 
-    if (count == 0) throw Error("The swapchain has no images");
+    if (count == 0) throw SurfaceError("The swapchain has no images");
 
     std::vector<VkImage> images(count);
     Check(vkGetSwapchainImagesKHR(device, swapchain, &count, images.data()), "Cannot get the swapchain images");
@@ -219,12 +223,12 @@ void SwapchainResources::RebuildSwapchain(DeviceResources& resources, VkQueue qu
 
     const auto composite = ChooseCompositeAlpha(caps, transparent_);
 
-    if (!composite) throw Error("The surface supports no composite alpha mode");
+    if (!composite) throw SurfaceError("The surface supports no composite alpha mode");
 
     // MoltenVK may implement format conversion with a draw, so declare both color attachment and transfer destination usage.
     constexpr VkImageUsageFlags kImageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
-    if ((caps.supportedUsageFlags & kImageUsage) != kImageUsage) throw Error("The surface does not support the required image usage");
+    if ((caps.supportedUsageFlags & kImageUsage) != kImageUsage) throw SurfaceError("The surface does not support the required image usage");
 
     VkSwapchainCreateInfoKHR create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;

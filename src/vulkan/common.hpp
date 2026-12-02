@@ -7,85 +7,15 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 
 #include <vulkan/vulkan_core.h>
 
+#include <vk_window_lib/errors.hpp>
 #include <vk_window_lib/types.hpp>
 
 namespace vk_window_lib
 {
-/** @brief Backend exception carrying the raw Vulkan result. */
-class VulkanError : public Error
-{
-  public:
-    /** @brief Backend exception carrying the raw Vulkan result. */
-    VulkanError(const std::string& message, int32_t result) : Error(message), result_(result) {}
-
-    /** @brief Returns the raw VkResult value that caused the exception. */
-    int32_t GetResult() const noexcept
-    {
-        return result_;
-    }
-
-  private:
-    int32_t result_;
-};
-/** @brief Deduplicates in-flight resources by pointer identity. Small sets live inline; larger ones promote to a hash table. */
-template <class T, std::size_t Inline = 8> class SmallPointerSet
-{
-  public:
-    bool contains(T* value) const
-    {
-        if (promoted_) return large_.contains(value);
-
-        return std::find(small_.begin(), small_.begin() + count_, value) != small_.begin() + count_;
-    }
-    /** @brief Inserts a pointer into the non-owning set. @return The pointer and whether it was new; it can undo one insertion. */
-    std::pair<T*, bool> insert(T* value)
-    {
-        if (promoted_) return {value, large_.insert(value).second};
-
-        if (contains(value)) return {value, false};
-
-        if (count_ < Inline)
-        {
-            small_[count_++] = value;
-            return {value, true};
-        }
-        std::unordered_set<T*> candidate(small_.begin(), small_.begin() + count_);
-        candidate.insert(value);
-        large_.swap(candidate);
-        promoted_ = true;
-        return {value, true};
-    }
-    void erase(T* value)
-    {
-        if (promoted_)
-        {
-            large_.erase(value);
-            return;
-        }
-        const auto it = std::find(small_.begin(), small_.begin() + count_, value);
-
-        if (it != small_.begin() + count_) *it = small_[--count_];
-    }
-    void clear() noexcept
-    {
-        const bool stay_large = promoted_ && large_.size() > Inline;
-        large_.clear();
-        promoted_ = stay_large;
-        count_ = 0;
-    }
-
-  private:
-    bool promoted_ = false;
-    std::size_t count_ = 0;
-    std::array<T*, Inline> small_{};
-    std::unordered_set<T*> large_;
-};
-
 template <typename Handle, typename Parent, auto Destroy> struct VulkanHandleDeleter
 {
     Parent parent{};

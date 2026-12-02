@@ -13,10 +13,13 @@
 #include <variant>
 #include <vector>
 
+#include <vk_window_lib/errors.hpp>
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/graphics_device.hpp>
 
-#include "draw_list.hpp"
+#include "texture.hpp"
+#include "geometry.hpp"
+#include "input.hpp"
 #include "vulkan/context.hpp"
 #include "vulkan/device.hpp"
 #include "vulkan/frame.hpp"
@@ -40,57 +43,37 @@ struct VulkanContextState
 
     /** @brief Checks whether the device and both command recording states can still be reused. */
     bool IsUsable() const noexcept;
-    /** @brief Records the queue acquired during window initialization. */
-    void InitializeQueue(QueueLease lease) noexcept;
-    /** @brief Borrows the queue used for submission and presentation. */
-    VkQueue GetQueue() const noexcept
-    {
-        return queue_.queue;
-    }
-    /** @brief Borrows the family index of the submission queue. */
-    uint32_t GetQueueFamily() const noexcept
-    {
-        return queue_.family;
-    }
     /** @brief Owns the shared backend resources; destroyed last. */
     const std::shared_ptr<VulkanSharedResources> shared;
     /** @brief Surface, presentable images, and linear canvas. Frame slots are destroyed before them. */
     SwapchainResources swapchain_resources;
     /** @brief Window frame slots using the shared upload context. */
     FrameScheduler frames;
-
-  private:
-    QueueLease queue_{};
 };
 
-namespace
-{
-/** @brief Vulkan resources shared on the main thread; recreated by the next window after the last one releases them. */
-std::weak_ptr<VulkanSharedResources> shared_vulkan_resources;
-uint64_t next_device_generation = 1;
-}
-
-std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(const GraphicsDevice& requested)
+std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Runtime& runtime, const GraphicsDevice& requested)
 {
     if (requested.IsValid())
     {
-        if (!requested.IsUsable()) throw Error("The requested graphics device is not usable");
+        if (requested.GetStatus() == GraphicsDevice::Status::Lost) Check(VK_ERROR_DEVICE_LOST, "The requested graphics device was lost");
 
-        return requested.shared_;
+        if (!requested.IsUsable()) throw DeviceUnavailableError("The requested graphics device is not usable");
+
+        return detail::DeviceAccess::Get(requested);
     }
 
-    auto resources = shared_vulkan_resources.lock();
+    auto resources = runtime.AcquireSharedVulkanResources();
 
-    if (resources && resources->GetStatus() == GraphicsDeviceStatus::Ready) return resources;
+    if (resources && resources->GetStatus() == GraphicsDevice::Status::Ready) return resources;
 
     auto created = std::make_shared<VulkanSharedResources>();
-    created->generation = next_device_generation++;
+    created->generation = runtime.NextDeviceGeneration();
     return created;
 }
 
 // The first window creates the instance, device, pipelines, and descriptors; later windows reuse the same backend resources.
-VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& requested)
-    : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(requested), transparent))
+VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
+    : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(runtime, requested), transparent))
 {
     auto& state = *state_;
     auto& shared = *state.shared;
@@ -119,9 +102,8 @@ VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, 
         // A reused device must also support presentation to the new window's surface.
         swapchain.SetPresentMode(ChoosePresentMode(device.GetPhysicalDevice(), device.GetSharedQueueFamily(), surface, vsync));
     }
-    state.InitializeQueue(device.AcquireQueue(surface));
-    state.frames.Initialize(device, state.GetQueueFamily());
-    shared_vulkan_resources = state.shared;
+    state.frames.Initialize(device, device.GetSharedQueueFamily());
+    runtime.PublishSharedVulkanResources(state.shared);
 }
 
 VulkanContextState::VulkanContextState(std::shared_ptr<VulkanSharedResources> resources, bool transparent)
@@ -131,50 +113,35 @@ VulkanContextState::VulkanContextState(std::shared_ptr<VulkanSharedResources> re
 
 VulkanContextState::~VulkanContextState()
 {
-    if (queue_)
-    {
-        auto& device = *shared->device_resources;
-        device.ObserveResult(vkQueueWaitIdle(queue_.queue));
-        device.ReleaseQueue(queue_);
-    }
-}
-
-void VulkanContextState::InitializeQueue(QueueLease lease) noexcept
-{
-    queue_ = lease;
+    auto& device = *shared->device_resources;
+    if (const auto queue = device.GetSharedQueue()) device.ObserveResult(vkQueueWaitIdle(queue));
 }
 
 bool VulkanContextState::IsUsable() const noexcept
 {
-    return queue_ && shared->GetStatus() == GraphicsDeviceStatus::Ready && !frames.IsInvalid();
+    return shared->GetStatus() == GraphicsDevice::Status::Ready && !frames.IsInvalid();
 }
 
 void VulkanContextState::RequireUsable() const
 {
+    if (shared->device_resources->IsLost()) Check(VK_ERROR_DEVICE_LOST, "Vulkan device was lost; recreate the context");
+
     frames.GetCleanup().RequireUsable("Frame");
     shared->uploads.RequireUsable();
 
-    if (!queue_) throw Error("The window has no usable Vulkan queue");
-
-    if (shared->GetStatus() != GraphicsDeviceStatus::Ready) throw Error("Vulkan device is unusable; recreate the context");
+    if (shared->GetStatus() != GraphicsDevice::Status::Ready) throw DeviceUnavailableError("Vulkan device is unusable; recreate the context");
 }
 
 VulkanContext::~VulkanContext() = default;
 
 GraphicsDevice VulkanContext::GetGraphicsDevice() const
 {
-    return GraphicsDevice(state_->shared);
+    return detail::DeviceAccess::Make(state_->shared);
 }
 
-FontRenderer& VulkanContext::AcquireFont(std::string_view path, const FontConfig& config)
+VulkanSharedResources& VulkanContext::GetSharedResources()
 {
-    state_->RequireUsable();
-    return state_->shared->AcquireFont(path, config);
-}
-
-FontRenderer* VulkanContext::FindFont(std::string_view path, const FontConfig& config) const
-{
-    return state_->shared->FindFont(path, config);
+    return *state_->shared;
 }
 
 void VulkanContext::SetDrawableSize(PixelSize size)
@@ -203,11 +170,11 @@ bool VulkanContext::NeedsPresentationRetry() const
     return state_->swapchain_resources.NeedsRetry();
 }
 
-RenderStats VulkanContext::GetRenderStats() const
+Canvas::Stats VulkanContext::GetRenderStats() const
 {
     const auto frame_stats = state_->frames.GetStats();
     const auto upload_stats = state_->shared->uploads.GetStats();
-    RenderStats stats;
+    Canvas::Stats stats;
     stats.recorded_draws = frame_stats.recorded_draws;
     stats.texture_upload_bytes = upload_stats.uploaded_bytes;
     stats.upload_submissions = upload_stats.submissions;
@@ -233,7 +200,7 @@ try
     VulkanContextState& s = *state_;
     s.RequireUsable();
 
-    if (s.frames.IsActive()) throw UsageError("BeginFrame called while a frame is active");
+    if (s.frames.IsActive()) throw StateError("BeginFrame called while a frame is active");
 
     const VkRenderPass render_pass = s.shared->pipelines.GetRenderPass();
     auto& swapchain = s.swapchain_resources;
@@ -241,7 +208,7 @@ try
 
     if (requested && !swapchain.CanRedrawRegion()) return std::nullopt;
 
-    if (!swapchain.PrepareForAcquire(device, s.GetQueue(), render_pass)) return std::nullopt;
+    if (!swapchain.PrepareForAcquire(device, device.GetSharedQueue(), render_pass)) return std::nullopt;
 
     const PixelSize size = GetPixelSize();
     PixelRegion region{0, 0, size.width, size.height};
@@ -294,13 +261,13 @@ catch (const VulkanError& error)
     throw;
 }
 
-void VulkanContext::SubmitFrame(const DrawList& list)
+void VulkanContext::SubmitFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
-    if (!state_->frames.IsActive()) throw UsageError("Drawing requires an active frame");
+    if (!state_->frames.IsActive()) throw StateError("Drawing requires an active frame");
 
     try
     {
-        SubmitActiveFrame(list);
+        SubmitActiveFrame(commands, full_frame);
     }
     catch (...)
     {
@@ -335,7 +302,7 @@ static void RecordPresentationBlit(VkCommandBuffer cmd, const SwapchainResources
                     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 }
 
-void VulkanContext::SubmitActiveFrame(const DrawList& list)
+void VulkanContext::SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
     VulkanContextState& state = *state_;
     state.RequireUsable();
@@ -344,7 +311,7 @@ void VulkanContext::SubmitActiveFrame(const DrawList& list)
     auto& swapchain = state.swapchain_resources;
     const uint32_t frame_slot = frames.GetCurrentSlot();
     const VkCommandBuffer cmd = frames.GetCommandBuffer(frame_slot);
-    ExecuteDrawList(list);
+    ExecuteDrawList(commands);
     frames.FlushGeometry();
     frames.EndPass();
     RecordPresentationBlit(cmd, swapchain, frames);
@@ -371,7 +338,7 @@ void VulkanContext::SubmitActiveFrame(const DrawList& list)
     submit.pSignalSemaphores = &render_finished;
 
     const auto& device = *state.shared->device_resources;
-    const VkQueue queue = state.GetQueue();
+    const VkQueue queue = device.GetSharedQueue();
     try
     {
         frames.Submit(device.GetDevice(), queue, submit);
@@ -382,7 +349,7 @@ void VulkanContext::SubmitActiveFrame(const DrawList& list)
         throw;
     }
 
-    swapchain.Present(queue);
+    swapchain.Present(queue, full_frame);
 }
 
 void VulkanContext::AbortFrame() noexcept
@@ -390,7 +357,13 @@ void VulkanContext::AbortFrame() noexcept
     VulkanContextState& s = *state_;
     const bool aborted = s.frames.AbortRecording(*s.shared->device_resources);
 
-    if (aborted && s.IsUsable()) s.swapchain_resources.RequestRebuild();
+    if (aborted)
+    {
+        // A cancelled recording may have changed only part of the canvas, so a later partial redraw cannot use it as a base.
+        s.swapchain_resources.InvalidateCanvas();
+
+        if (s.IsUsable()) s.swapchain_resources.RequestRebuild();
+    }
 }
 
 static Vec4 ToVulkanColor(LinearColor color)
@@ -398,7 +371,7 @@ static Vec4 ToVulkanColor(LinearColor color)
     return {color.r, color.g, color.b, color.a};
 }
 
-static Vec4 ToVulkanRadii(CornerRadii radii)
+static Vec4 ToVulkanRadii(Canvas::CornerRadii radii)
 {
     // Converts the public clockwise order into the quadrant order expected by the shader.
     return {radii.bottom_right, radii.top_right, radii.bottom_left, radii.top_left};
@@ -407,10 +380,6 @@ static Vec4 ToVulkanRadii(CornerRadii radii)
 static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, const void* vertices,
                          std::size_t vertex_bytes, int vertex_count, const void* push, uint32_t push_size)
 {
-    s.RequireUsable();
-
-    if (!s.frames.IsActive()) throw UsageError("Drawing requires an active frame");
-
     if (vertex_count <= 0 || !vertices) return;
 
     const auto allocation = s.frames.AllocateVertices(*s.shared->device_resources, vertices, vertex_bytes);
@@ -483,11 +452,11 @@ static void Draw(VulkanContextState& s, const TextCommand& command)
 {
     if (!command.texture || command.vertices.empty()) return;
 
-    if (command.texture->device_owner != s.shared->device_resources) throw UsageError("Texture belongs to a different Vulkan device");
+    if (command.texture->device_owner != s.shared->device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
     if (command.vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
-        throw UsageError("Too many vertices in a single draw");
+        throw ArgumentError("Too many vertices in a single draw");
     }
 
     TextUniform uniform{};
@@ -503,9 +472,9 @@ static void Draw(VulkanContextState& s, const TextureCommand& command)
 {
     if (!command.texture) return;
 
-    if (command.texture->device_owner != s.shared->device_resources) throw UsageError("Texture belongs to a different Vulkan device");
+    if (command.texture->device_owner != s.shared->device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
-    if (command.texture->set.Get() == VK_NULL_HANDLE) throw UsageError("Texture has no sampler descriptor");
+    if (command.texture->set.Get() == VK_NULL_HANDLE) throw TextureUsageError("Texture has no sampler descriptor");
 
     TextUniform uniform{};
     uniform.resolution = s.frames.GetResolution();
@@ -525,7 +494,7 @@ static void Draw(VulkanContextState& s, const MeshCommand& command)
 
     if (command.vertices.size() % 3 != 0 || command.vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
-        throw UsageError("Invalid triangle mesh size");
+        throw ArgumentError("Invalid triangle mesh size");
     }
     CoverageUniform uniform{};
     uniform.resolution = s.frames.GetResolution();
@@ -550,11 +519,10 @@ static void Draw(VulkanContextState& s, const ClearCommand& command)
     vkCmdClearAttachments(s.frames.GetCommandBuffer(s.frames.GetCurrentSlot()), 1, &attachment, 1, &clear_rect);
 }
 
-void VulkanContext::ExecuteDrawList(const DrawList& list)
+void VulkanContext::ExecuteDrawList(std::span<const DrawCommand> commands)
 {
     VulkanContextState& s = *state_;
-    s.RequireUsable();
-    for (const auto& command : list.GetCommands())
+    for (const auto& command : commands)
     {
         std::visit(
             [&](const auto& payload) {
@@ -584,17 +552,17 @@ try
     VulkanContextState& s = *state_;
     s.RequireUsable();
 
-    if (s.frames.IsActive()) throw UsageError("ReadPixels requires an idle window");
+    if (s.frames.IsActive()) throw StateError("ReadPixels requires an idle window");
 
     auto& swapchain = s.swapchain_resources;
 
-    if (!swapchain.CanRedrawRegion()) throw UsageError("ReadPixels requires a presented frame");
+    if (!swapchain.CanRedrawRegion()) throw StateError("ReadPixels requires a presented frame");
 
-    if (!PixelRegionFits(region, GetPixelSize())) throw UsageError("ReadPixels region exceeds the canvas");
+    if (!PixelRegionFits(region, GetPixelSize())) throw ArgumentError("ReadPixels region exceeds the canvas");
 
     auto& device_resources = *s.shared->device_resources;
     const VkDevice device = device_resources.GetDevice();
-    const VkQueue queue = s.GetQueue();
+    const VkQueue queue = device_resources.GetSharedQueue();
     Check(vkQueueWaitIdle(queue), "Cannot wait for the window queue before reading pixels");
 
     const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * 8;
@@ -605,7 +573,7 @@ try
     VkCommandPoolCreateInfo pool_ci{};
     pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pool_ci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    pool_ci.queueFamilyIndex = s.GetQueueFamily();
+    pool_ci.queueFamilyIndex = device_resources.GetSharedQueueFamily();
     Check(vkCreateCommandPool(device, &pool_ci, nullptr, pool.Put()), "Cannot create the readback command pool");
 
     CommandBufferOwner command({device, pool.Get()});

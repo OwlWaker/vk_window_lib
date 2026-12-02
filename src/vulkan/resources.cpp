@@ -5,16 +5,14 @@
 #include <exception>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
-#include <vk_window_lib/texture.hpp>
+#include <vk_window_lib/errors.hpp>
+#include <vk_window_lib/graphics_device.hpp>
 
 #include "geometry.hpp"
 #include "text.hpp"
-#include "vulkan/glyph_atlas.hpp"
 #include "vulkan/image.hpp"
 #include "vulkan/resources.hpp"
 
@@ -87,7 +85,7 @@ BufferAllocation CreateBuffer(VkPhysicalDevice physical, VkDevice device, VkDevi
     {
         char msg[160];
         snprintf(msg, sizeof(msg), "No memory type for the buffer (type bits 0x%x, flags 0x%x)", req.memoryTypeBits, (unsigned)props);
-        throw Error(msg);
+        throw GraphicsMemoryError(msg);
     }
 
     VkMemoryAllocateInfo ai{};
@@ -136,14 +134,14 @@ static ImageAttachment CreateImage(const DeviceResources& device, VkExtent2D ext
 
     if (extent.width > properties.limits.maxImageDimension2D || extent.height > properties.limits.maxImageDimension2D)
     {
-        throw UsageError("Texture size exceeds the device limit");
+        throw TextureUsageError("Texture size exceeds the device limit");
     }
 
     VkFormatProperties format_properties{};
     vkGetPhysicalDeviceFormatProperties(device.GetPhysicalDevice(), format, &format_properties);
     if ((format_properties.optimalTilingFeatures & features) != features)
     {
-        throw Error("Texture format lacks the required atlas or attachment capabilities");
+        throw DeviceUnavailableError("Texture format lacks the required atlas or attachment capabilities");
     }
 
     const VkDevice logical = device.GetDevice();
@@ -170,7 +168,7 @@ static ImageAttachment CreateImage(const DeviceResources& device, VkExtent2D ext
     vkGetImageMemoryRequirements(logical, result.image, &req);
     const uint32_t memory_type = FindMemoryType(device.GetPhysicalDevice(), req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
-    if (memory_type == kNoMemoryType) throw Error("No device local memory type for the texture");
+    if (memory_type == kNoMemoryType) throw GraphicsMemoryError("No device local memory type for the texture");
 
     VkMemoryAllocateInfo ai{};
     ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -209,12 +207,12 @@ ImageAttachment CreateColorAttachment(const DeviceResources& device, VkExtent2D 
     return result;
 }
 
-static std::shared_ptr<VulkanTexture> CreateTextureImage(VulkanSharedResources& s, PixelSize size, VkFormat format, int bytes_per_pixel,
-                                                         std::uint32_t mip_levels = 1)
+static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<DeviceResources>& device, PixelSize size, VkFormat format,
+                                                         int bytes_per_pixel, std::uint32_t mip_levels = 1)
 {
-    if (size.width <= 0 || size.height <= 0) throw UsageError("Texture size must be positive");
+    if (size.width <= 0 || size.height <= 0) throw TextureUsageError("Texture size must be positive");
 
-    auto texture = std::make_shared<VulkanTexture>(size, format, bytes_per_pixel, s.device_resources, s.device_resources->RetainDescriptorPool());
+    auto texture = std::make_shared<VulkanTexture>(size, format, bytes_per_pixel, device, device->RetainDescriptorPool());
     texture->mip_levels = mip_levels;
     const VkExtent2D extent{static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)};
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -226,7 +224,7 @@ static std::shared_ptr<VulkanTexture> CreateTextureImage(VulkanSharedResources& 
         usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
     }
-    texture->attachment = CreateImage(*s.device_resources, extent, format, usage, features, mip_levels);
+    texture->attachment = CreateImage(*device, extent, format, usage, features, mip_levels);
     return texture;
 }
 
@@ -276,117 +274,49 @@ static DescriptorSetOwner AllocateSampledImageDescriptor(DeviceResources& resour
     return set;
 }
 
+VulkanSharedResources::VulkanSharedResources() = default;
+
 VulkanSharedResources::~VulkanSharedResources()
 {
     if (device_resources->GetDevice() != VK_NULL_HANDLE) vkDeviceWaitIdle(device_resources->GetDevice());
 }
 
-std::shared_ptr<VulkanTexture> CreateGlyphAtlas(VulkanSharedResources& backend, PixelSize size)
-try
+void VulkanSharedResources::InitializeUploads()
 {
-    backend.uploads.RequireUsable();
-    auto texture = CreateTextureImage(backend, size, VK_FORMAT_R8_UNORM, 1);
-    texture->set = AllocateSampledImageDescriptor(*backend.device_resources, texture->attachment.view, texture->pool_owner);
-    return texture;
-}
-catch (const VulkanError& error)
-{
-    backend.device_resources->ObserveResult(static_cast<VkResult>(error.GetResult()));
-    throw;
-}
-
-std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, TextureOptions options)
-try
-{
-    uploads.RequireUsable();
-    if (size.width <= 0 || size.height <= 0) throw UsageError("Texture size must be positive");
-
-    const std::size_t expected_size = static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * 4;
-    if (rgba8.size() != expected_size) throw UsageError("Texture pixel data has the wrong size");
-
-    std::uint32_t mip_levels = 1;
-
-    if (options.generate_mipmaps)
-    {
-        const auto max_dimension = static_cast<std::uint32_t>(std::max(size.width, size.height));
-        mip_levels = std::bit_width(max_dimension);
-    }
-
-    auto texture = CreateTextureImage(*this, size, VK_FORMAT_R8G8B8A8_SRGB, 4, mip_levels);
-    texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
-
-    try
-    {
-        uploads.Begin(*device_resources);
-        uploads.QueueTextureRegion(*device_resources, texture, PixelRegion{0, 0, size.width, size.height}, rgba8);
-
-        if (mip_levels > 1) uploads.QueueMipmaps(*device_resources, texture);
-
-        uploads.End(*device_resources);
-    }
-    catch (...)
-    {
-        device_resources->ObserveException(std::current_exception());
-        uploads.Abort(*device_resources);
-        uploads.GetCleanup().Rethrow("Upload");
-    }
-    return texture;
-}
-catch (const VulkanError& error)
-{
-    device_resources->ObserveResult(static_cast<VkResult>(error.GetResult()));
-    throw;
-}
-
-void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& texture, PixelRegion region, std::span<const unsigned char> rgba8)
-{
-    uploads.RequireUsable();
-
-    if (!texture) throw UsageError("Texture update requires a valid texture");
-
-    if (texture->device_owner != device_resources) throw UsageError("Texture belongs to a different Vulkan device");
-
-    if (!PixelRegionFits(region, texture->size)) throw UsageError("Texture update rectangle exceeds the texture");
-
-    const std::size_t expected_size = static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4;
-
-    if (rgba8.size() != expected_size) throw UsageError("Texture update data has the wrong size");
+    if (upload_pool) throw StateError("Upload resources are already initialized");
 
     const VkDevice device = device_resources->GetDevice();
-    const VkResult wait_result = vkDeviceWaitIdle(device);
-    device_resources->ObserveResult(wait_result);
-    Check(wait_result, "Cannot wait for the device before updating a texture");
 
-    try
-    {
-        uploads.Begin(*device_resources);
-        uploads.QueueTextureRegion(*device_resources, texture, region, rgba8);
+    if (device == VK_NULL_HANDLE) throw StateError("Upload initialization requires a device");
 
-        if (texture->mip_levels > 1) uploads.QueueMipmaps(*device_resources, texture);
-
-        uploads.End(*device_resources);
-    }
-    catch (...)
-    {
-        device_resources->ObserveException(std::current_exception());
-        uploads.Abort(*device_resources);
-        uploads.GetCleanup().Rethrow("Upload");
-    }
+    upload_pool.SetDeleter({device});
+    VkCommandPoolCreateInfo pool_ci{};
+    pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pool_ci.queueFamilyIndex = device_resources->GetSharedQueueFamily();
+    Check(vkCreateCommandPool(device, &pool_ci, nullptr, upload_pool.Put()), "Cannot create the upload command pool");
+    uploads.Initialize(device, upload_pool);
 }
 
-void SubmitGlyphUploads(VulkanSharedResources& backend, std::span<const GlyphUpload> glyphs)
+GraphicsDevice::Status VulkanSharedResources::GetStatus() const noexcept
 {
-    auto& uploads = backend.uploads;
-    auto& device = *backend.device_resources;
-    uploads.RequireUsable();
+    if (device_resources->GetDevice() == VK_NULL_HANDLE) return GraphicsDevice::Status::Unavailable;
 
+    if (device_resources->IsLost()) return GraphicsDevice::Status::Lost;
+
+    if (device_resources->IsUnusable() || !pipelines.IsReady() || !upload_pool || uploads.IsInvalid())
+    {
+        return GraphicsDevice::Status::Unavailable;
+    }
+    return GraphicsDevice::Status::Ready;
+}
+
+template <class Record> static void SubmitUploadBatch(DeviceResources& device, UploadContext& uploads, Record record)
+{
     try
     {
         uploads.Begin(device);
-        for (const auto& glyph : glyphs)
-        {
-            uploads.QueueTextureRegion(device, glyph.texture, glyph.region, glyph.pixels);
-        }
+        record();
         uploads.End(device);
     }
     catch (...)
@@ -397,48 +327,92 @@ void SubmitGlyphUploads(VulkanSharedResources& backend, std::span<const GlyphUpl
     }
 }
 
-static auto MakeFontKey(std::string_view path, const FontConfig& config)
+static void UploadPixels(DeviceResources& device, UploadContext& uploads, const std::shared_ptr<VulkanTexture>& texture, PixelRegion region,
+                         std::span<const unsigned char> pixels)
 {
-    return std::make_tuple(std::string(path), config.atlas_size, config.max_pages, config.max_size_caches);
+    SubmitUploadBatch(device, uploads, [&] {
+        uploads.QueueTextureRegion(device, texture, region, pixels);
+        if (texture->mip_levels > 1) uploads.QueueMipmaps(device, texture);
+    });
 }
 
-FontRenderer& VulkanSharedResources::AcquireFont(std::string_view path, const FontConfig& config)
+std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateAtlas(PixelSize size)
+try
 {
-    auto key = MakeFontKey(path, config);
-    auto entry = fonts.find(key);
-
-    if (entry == fonts.end()) entry = fonts.emplace(std::move(key), std::make_shared<FontRenderer>(*this, path, config)).first;
-
-    return *entry->second;
+    device_resources->RequireMainThread("CreateAtlas");
+    uploads.RequireUsable();
+    auto texture = CreateTextureImage(device_resources, size, VK_FORMAT_R8_UNORM, 1);
+    texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
+    return texture;
+}
+catch (const VulkanError& error)
+{
+    device_resources->ObserveResult(static_cast<VkResult>(error.GetResult()));
+    throw;
 }
 
-FontRenderer* VulkanSharedResources::FindFont(std::string_view path, const FontConfig& config) const
+std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps)
+try
 {
-    const auto entry = fonts.find(MakeFontKey(path, config));
+    device_resources->RequireMainThread("CreateTexture");
+    uploads.RequireUsable();
+    if (size.width <= 0 || size.height <= 0) throw TextureUsageError("Texture size must be positive");
 
-    if (entry == fonts.end()) return nullptr;
+    const std::size_t expected_size = static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * 4;
+    if (rgba8.size() != expected_size) throw TextureUsageError("Texture pixel data has the wrong size");
 
-    return entry->second.get();
+    std::uint32_t mip_levels = 1;
+
+    if (generate_mipmaps)
+    {
+        const auto max_dimension = static_cast<std::uint32_t>(std::max(size.width, size.height));
+        mip_levels = std::bit_width(max_dimension);
+    }
+
+    auto texture = CreateTextureImage(device_resources, size, VK_FORMAT_R8G8B8A8_SRGB, 4, mip_levels);
+    texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
+
+    UploadPixels(*device_resources, uploads, texture, {0, 0, size.width, size.height}, rgba8);
+    return texture;
+}
+catch (const VulkanError& error)
+{
+    device_resources->ObserveResult(static_cast<VkResult>(error.GetResult()));
+    throw;
 }
 
-Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, TextureOptions options) const
+void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& texture, PixelRegion region, std::span<const unsigned char> rgba8)
 {
-    if (!shared_) throw UsageError("GraphicsDevice is not valid");
+    device_resources->RequireMainThread("UpdateTexture");
+    uploads.RequireUsable();
 
-    return Texture(*this, shared_->CreateTexture(size, rgba8, options));
+    if (!texture) throw TextureUsageError("Texture update requires a valid texture");
+
+    if (texture->device_owner != device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
+
+    if (!PixelRegionFits(region, texture->size)) throw TextureUsageError("Texture update rectangle exceeds the texture");
+
+    const std::size_t expected_size = static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4;
+
+    if (rgba8.size() != expected_size) throw TextureUsageError("Texture update data has the wrong size");
+
+    const VkDevice device = device_resources->GetDevice();
+    const VkResult wait_result = vkDeviceWaitIdle(device);
+    device_resources->ObserveResult(wait_result);
+    Check(wait_result, "Cannot wait for the device before updating a texture");
+
+    UploadPixels(*device_resources, uploads, texture, region, rgba8);
 }
 
-PixelSize Texture::GetSize() const
+void VulkanSharedResources::SubmitUploads(std::span<const GlyphUpload> glyphs)
 {
-    if (!resource_) return {};
-
-    return resource_->size;
-}
-
-void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8)
-{
-    if (!resource_ || !device_.shared_) throw UsageError("Texture::Update requires a valid texture");
-
-    device_.shared_->UpdateTexture(resource_, region, rgba8);
+    auto& device = *device_resources;
+    device.RequireMainThread("SubmitUploads");
+    SubmitUploadBatch(device, uploads, [&] {
+        for (const auto& glyph : glyphs)
+        {
+            uploads.QueueTextureRegion(device, glyph.texture, glyph.region, glyph.pixels);
+        }
+    });
 }
 }
