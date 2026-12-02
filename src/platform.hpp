@@ -63,7 +63,6 @@ void PreserveMetalLayerContentsSize(void* layer);
 /** @brief Updates drawableSize from framebuffer pixels and contentsScale separately from the window scale. */
 void SetMetalLayerSize(void* layer, int width, int height, void* native_window);
 
-
 /** @brief Native window style fields applied after GLFW creates the NSWindow. */
 struct NativeWindowStyle
 {

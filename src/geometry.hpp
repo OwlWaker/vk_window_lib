@@ -55,7 +55,6 @@ PixelRegion ToClippedPixelRegion(FramebufferRect rect, PixelSize target);
 /** @brief Checks whether a non-empty pixel region lies entirely inside the target. */
 bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept;
 
-
 struct VulkanTexture;
 
 /** @brief A text vertex. The position is relative to the line origin before recording and converted to target pixels during recording.

@@ -17,9 +17,7 @@
 
 namespace vk_window_lib
 {
-Texture::Texture(GraphicsDevice device, std::shared_ptr<void> resource) noexcept : device_(std::move(device)), resource_(std::move(resource))
-{
-}
+Texture::Texture(GraphicsDevice device, std::shared_ptr<void> resource) noexcept : device_(std::move(device)), resource_(std::move(resource)) {}
 
 bool Texture::IsValid() const noexcept
 {
