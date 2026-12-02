@@ -194,7 +194,8 @@ static bool CanReplaceBack(Input::Event::Type type, const Input::Event& back)
 void WindowEvents::EnqueueEvent(const Input::Event& event)
 {
     if (!events_.empty() && events_.back().type == event.type &&
-        (event.type == Input::Event::Type::Refresh || event.type == Input::Event::Type::CloseRequested)) return;
+        (event.type == Input::Event::Type::Refresh || event.type == Input::Event::Type::CloseRequested))
+        return;
 
     if (!events_.empty() && CanReplaceBack(event.type, events_.back()))
     {
@@ -372,8 +373,7 @@ void WindowEvents::BindNativeCallbacks()
                   DispatchNativeCallback<&WindowEvents::OnContentScale, float, float>);
 }
 
-WindowEvents::WindowEvents(GLFWwindow* window, std::size_t event_queue_capacity)
-    : window_(window), capacity_(event_queue_capacity)
+WindowEvents::WindowEvents(GLFWwindow* window, std::size_t event_queue_capacity) : window_(window), capacity_(event_queue_capacity)
 {
     if (capacity_ == 0) throw ArgumentError("EventQueue capacity must be positive");
 }

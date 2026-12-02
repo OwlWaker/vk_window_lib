@@ -59,10 +59,7 @@ static void AppendUniqueGlyph(std::vector<GlyphKey>& keys, std::unordered_set<ui
     if (seen.insert(key.Value()).second) keys.push_back(key);
 }
 
-FontRenderer::FontRenderer(VulkanSharedResources& backend, const Canvas::Font& config)
-    : backend_(backend), source_(config.path), config_(config)
-{
-}
+FontRenderer::FontRenderer(VulkanSharedResources& backend, const Canvas::Font& config) : backend_(backend), source_(config.path), config_(config) {}
 
 const FontRenderer::SizeCache* FontRenderer::FindSize(int pixel_size) const
 {

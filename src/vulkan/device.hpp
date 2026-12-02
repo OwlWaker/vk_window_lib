@@ -75,6 +75,7 @@ struct DeviceResources
 
     /** @brief Shares ownership of the current descriptor pool. */
     std::shared_ptr<DescriptorPoolOwner> RetainDescriptorPool() const noexcept;
+
   private:
     /** @brief Binds the parent handle used by the deleters of members that depend on the logical device. */
     void BindDevice(VkDevice parent);

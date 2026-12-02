@@ -117,7 +117,6 @@ bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept
            region.width <= target.width - region.x && region.height <= target.height - region.y;
 }
 
-
 bool Transform2D::IsIdentity() const noexcept
 {
     return m00 == 1 && m01 == 0 && m10 == 0 && m11 == 1 && tx == 0 && ty == 0;
@@ -151,7 +150,8 @@ Point Transform2D::ToTransformed(Point point) const
 {
     RequireTransform(*this);
     RequirePoint(point);
-    return {ToTransformFloat(double(m00) * point.x + double(m01) * point.y + tx), ToTransformFloat(double(m10) * point.x + double(m11) * point.y + ty)};
+    return {ToTransformFloat(double(m00) * point.x + double(m01) * point.y + tx),
+            ToTransformFloat(double(m10) * point.x + double(m11) * point.y + ty)};
 }
 
 Transform2D Transform2D::Translation(float x, float y)
@@ -179,9 +179,12 @@ Transform2D Transform2D::operator*(const Transform2D& other) const
 {
     RequireTransform(*this);
     RequireTransform(other);
-    return {ToTransformFloat(double(m00) * other.m00 + double(m01) * other.m10),    ToTransformFloat(double(m00) * other.m01 + double(m01) * other.m11),
-            ToTransformFloat(double(m10) * other.m00 + double(m11) * other.m10),    ToTransformFloat(double(m10) * other.m01 + double(m11) * other.m11),
-            ToTransformFloat(double(m00) * other.tx + double(m01) * other.ty + tx), ToTransformFloat(double(m10) * other.tx + double(m11) * other.ty + ty)};
+    return {ToTransformFloat(double(m00) * other.m00 + double(m01) * other.m10),
+            ToTransformFloat(double(m00) * other.m01 + double(m01) * other.m11),
+            ToTransformFloat(double(m10) * other.m00 + double(m11) * other.m10),
+            ToTransformFloat(double(m10) * other.m01 + double(m11) * other.m11),
+            ToTransformFloat(double(m00) * other.tx + double(m01) * other.ty + tx),
+            ToTransformFloat(double(m10) * other.tx + double(m11) * other.ty + ty)};
 }
 
 Point::Point(float x, float y) : x(x), y(y) {}

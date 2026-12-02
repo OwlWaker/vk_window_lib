@@ -130,8 +130,7 @@ void Canvas::DrawCircleOutline(Point center, float radius, Color color, float th
 void Canvas::DrawTriangle(Point a, Point b, Point c, Color color)
 {
     Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTriangle, renderer.ToFramebuffer(a), renderer.ToFramebuffer(b),
-                           renderer.ToFramebuffer(c), color);
+    renderer.RecordDrawing(&Renderer::RecordTriangle, renderer.ToFramebuffer(a), renderer.ToFramebuffer(b), renderer.ToFramebuffer(c), color);
 }
 void Canvas::DrawShadow(Rect rect, float radius, Color color, float spread)
 {
@@ -175,14 +174,12 @@ void Canvas::DrawText(Rect rect, std::string_view text, Color color, float font_
 void Canvas::DrawTexture(Rect destination, const Texture& texture, float rotation, bool nearest, Color tint)
 {
     Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, std::nullopt, rotation, nearest,
-                           tint);
+    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, std::nullopt, rotation, nearest, tint);
 }
 void Canvas::DrawTexture(Rect destination, const Texture& texture, Rect source, float rotation, bool nearest, Color tint)
 {
     Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, source, rotation,
-                           nearest, tint);
+    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, source, rotation, nearest, tint);
 }
 Canvas::TextMetrics Canvas::MeasureText(std::string_view text, float font_size, bool include_ink)
 {
@@ -558,7 +555,8 @@ void Renderer::RecordRect(Rect input, Canvas::CornerRadii radii, Color fill, Col
 
     ClampRadii(rect, radii);
     border_width = std::clamp(border_width, 0.0f, GetMaxCornerRadius(rect));
-    const auto corners = GetCoverageVertices(frame_.transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(frame_.transform));
+    const auto corners =
+        GetCoverageVertices(frame_.transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(frame_.transform));
     commands_.push_back({frame_.scissor, RectCommand{corners, rect, radii, ToLinearColor(fill), ToLinearColor(border), border_width}});
 }
 
@@ -609,8 +607,8 @@ void Renderer::RecordLine(Point from, Point to, Color color, float thickness)
     if (thickness <= 0.0f || color.a <= 0.0f) return;
 
     const double padding = thickness * 0.5 + GetCoveragePadding(frame_.transform);
-    const auto corners =
-        GetCoverageVertices(frame_.transform, std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x), std::max(from.y, to.y), padding);
+    const auto corners = GetCoverageVertices(frame_.transform, std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x),
+                                             std::max(from.y, to.y), padding);
     commands_.push_back({frame_.scissor, LineCommand{corners, from, to, ToLinearColor(color), thickness}});
 }
 
@@ -721,8 +719,8 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
     }
 
     std::array<TextureVertex, 6> vertices{TextureVertex{rotated[0].x, rotated[0].y, u0, v0}, TextureVertex{rotated[1].x, rotated[1].y, u1, v0},
-                                                TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[0].x, rotated[0].y, u0, v0},
-                                                TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[3].x, rotated[3].y, u0, v1}};
+                                          TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[0].x, rotated[0].y, u0, v0},
+                                          TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[3].x, rotated[3].y, u0, v1}};
     TransformVertices(vertices, frame_.transform);
     commands_.push_back({frame_.scissor, TextureCommand{detail::TextureAccess::GetResource(texture), vertices, ToLinearColor(tint), nearest}});
 }

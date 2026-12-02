@@ -146,7 +146,6 @@ class InputState
     Snapshot current_;
 };
 
-
 /** @brief Converts GLFW's integer content-area size to a public floating-point logical size. */
 Size ToLogicalSize(int width, int height);
 
