@@ -11,10 +11,6 @@ if(VK_WINDOW_LIB_USE_VULKAN_LOADER)
     return()
 endif()
 
-# Read the MoltenVK cache path already configured in an existing build directory.
-if(MOLTENVK_LIBRARY AND NOT VK_WINDOW_LIB_MOLTENVK_LIBRARY)
-    set(VK_WINDOW_LIB_MOLTENVK_LIBRARY "${MOLTENVK_LIBRARY}")
-endif()
 find_library(VK_WINDOW_LIB_MOLTENVK_LIBRARY NAMES MoltenVK HINTS /opt/homebrew/lib /usr/local/lib REQUIRED)
 add_library(MoltenVK::MoltenVK UNKNOWN IMPORTED)
 set_target_properties(MoltenVK::MoltenVK PROPERTIES IMPORTED_LOCATION "${VK_WINDOW_LIB_MOLTENVK_LIBRARY}")

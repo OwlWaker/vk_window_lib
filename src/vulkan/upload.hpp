@@ -12,20 +12,20 @@ namespace vk_window_lib
 struct DeviceResources;
 struct VulkanTexture;
 
-/** @brief Reusable upload command buffer, staging capacity, and in-flight resources. */
+// Reusable upload command buffer, staging capacity, and in-flight resources.
 struct UploadSlot
 {
-    /** @brief The signaled state means the previous GPU upload batch for this slot has finished. */
+    // The signaled state means the previous GPU upload batch for this slot has finished.
     FenceOwner upload_fence;
     BufferAllocation staging_buffer;
     CommandBufferOwner upload_command;
-    /** @brief Whether the slot has an upload submission that has not been reclaimed yet. */
+    // Whether the slot has an upload submission that has not been reclaimed yet.
     bool upload_pending = false;
-    /** @brief Original layouts for rollback. The keys retain textures until the slot fence signals. */
+    // Original layouts for rollback. The keys retain textures until the slot fence signals.
     std::unordered_map<std::shared_ptr<VulkanTexture>, VkImageLayout> original_layouts;
 };
 
-/** @brief Cumulative statistics for glyph staging, queue submission, and fence waits. */
+// Cumulative statistics for glyph staging, queue submission, and fence waits.
 struct UploadStats
 {
     uint64_t uploaded_bytes = 0;
@@ -33,50 +33,50 @@ struct UploadStats
     double wait_ms = 0;
 };
 
-/** @brief Manages glyph atlas uploads using rotating staging slots. */
+// Manages glyph atlas uploads using rotating staging slots.
 class UploadContext
 {
   public:
-    /** @brief Manages glyph atlas uploads using rotating staging slots. */
+    // Manages glyph atlas uploads using rotating staging slots.
     UploadContext() = default;
     UploadContext(const UploadContext&) = delete;
     UploadContext& operator=(const UploadContext&) = delete;
 
-    /** @brief Allocates rotating command buffers from the borrowed pool and creates a fence for each upload slot. */
+    // Allocates rotating command buffers from the borrowed pool and creates a fence for each upload slot.
     void Initialize(VkDevice device, VkCommandPool pool);
-    /** @brief Switches to a reusable slot and starts recording upload commands. */
+    // Switches to a reusable slot and starts recording upload commands.
     void Begin(DeviceResources& device);
-    /** @brief Copies the region pixels into the staging buffer and records the matching atlas region upload. */
+    // Copies the region pixels into the staging buffer and records the matching atlas region upload.
     void QueueTextureRegion(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture, PixelRegion region,
                             std::span<const unsigned char> pixels);
-    /** @brief Records mip chain generation for textures whose full base level was uploaded in the current batch. */
+    // Records mip chain generation for textures whose full base level was uploaded in the current batch.
     void QueueMipmaps(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture);
-    /** @brief Ends the batch, submits it, and waits for the recorded upload work to complete. */
+    // Ends the batch, submits it, and waits for the recorded upload work to complete.
     void End(DeviceResources& device);
-    /** @brief Waits for all uploads in the current and rotating slots to complete. */
+    // Waits for all uploads in the current and rotating slots to complete.
     void WaitAllPending(DeviceResources& device);
-    /** @brief Cancels unsubmitted commands and restores the original image layouts when safe. */
+    // Cancels unsubmitted commands and restores the original image layouts when safe.
     void Abort(DeviceResources& device) noexcept;
-    /** @brief Refuses further use when an earlier command cleanup error was left behind. */
+    // Refuses further use when an earlier command cleanup error was left behind.
     void RequireUsable() const;
 
-    /** @brief Checks whether commands or synchronization resources can no longer be reused safely. */
+    // Checks whether commands or synchronization resources can no longer be reused safely.
     bool IsInvalid() const noexcept;
 
     UploadStats GetStats() const noexcept;
 
-    /** @brief Reads the stored command cleanup results. */
+    // Reads the stored command cleanup results.
     const CommandCleanup& GetCleanup() const noexcept;
 
   private:
-    /** @brief Advances the current upload slot, waiting only for the in-flight slot about to be reused. */
+    // Advances the current upload slot, waiting only for the in-flight slot about to be reused.
     void Advance(DeviceResources& device);
-    /** @brief Submits staging copies to the queue and starts the next recording slot immediately when needed. */
+    // Submits staging copies to the queue and starts the next recording slot immediately when needed.
     void Submit(DeviceResources& device, bool restart);
-    /** @brief Waits for the current slot's in-flight upload before allowing reuse. */
+    // Waits for the current slot's in-flight upload before allowing reuse.
     void WaitPending(DeviceResources& device, UploadSlot& slot);
 
-    /** @brief Replaces a fence left by a failed submission with an initially signaled fence. */
+    // Replaces a fence left by a failed submission with an initially signaled fence.
     VkResult RebuildFence(VkDevice device);
 
     UploadSlot current_;
@@ -84,7 +84,7 @@ class UploadContext
     unsigned next_slot_ = 0;
     bool upload_batch_active_ = false;
     bool upload_recording_ = false;
-    /** @brief Image state cannot be confirmed after a wait or synchronization failure, so reuse is forbidden. */
+    // Image state cannot be confirmed after a wait or synchronization failure, so reuse is forbidden.
     bool upload_state_invalid_ = false;
     CommandCleanup cleanup_;
     VkDeviceSize upload_cursor_ = 0;

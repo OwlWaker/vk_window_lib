@@ -6,8 +6,6 @@
 #include <string>
 #include <string_view>
 
-namespace calculator
-{
 inline std::string_view OperatorLabel(char command)
 {
     switch (command)
@@ -164,4 +162,3 @@ class Calculator
     double total_ = 0;
     char pending_ = '\0';
 };
-}

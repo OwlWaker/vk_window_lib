@@ -11,11 +11,12 @@ namespace detail
 struct ErrorAccess;
 }
 
-/** @brief Common base for library errors. */
+// Common base for library errors.
 class Error : public std::runtime_error
 {
   public:
-    using std::runtime_error::runtime_error;
+    explicit Error(const std::string& message) : std::runtime_error(message) {}
+    explicit Error(const char* message) : std::runtime_error(message) {}
 
     const char* what() const noexcept override
     {
@@ -29,175 +30,199 @@ class Error : public std::runtime_error
     std::string cleanup_message_;
 };
 
-/** @brief An invalid argument, state, or call order. */
+// An invalid argument, state, or call order.
 class UsageError : public Error
 {
   public:
-    using Error::Error;
+    explicit UsageError(const std::string& message) : Error(message) {}
+    explicit UsageError(const char* message) : Error(message) {}
 };
 
-/** @brief A parameter is invalid or outside its accepted range. */
+// A parameter is invalid or outside its accepted range.
 class ArgumentError : public UsageError
 {
   public:
-    using UsageError::UsageError;
+    explicit ArgumentError(const std::string& message) : UsageError(message) {}
+    explicit ArgumentError(const char* message) : UsageError(message) {}
 };
 
-/** @brief The operation is unavailable in the current object or frame state. */
+// The operation is unavailable in the current object or frame state.
 class StateError : public UsageError
 {
   public:
-    using UsageError::UsageError;
+    explicit StateError(const std::string& message) : UsageError(message) {}
+    explicit StateError(const char* message) : UsageError(message) {}
 };
 
-/** @brief The operation requires the thread that owns the window runtime. */
+// The operation requires the thread that owns the window runtime.
 class ThreadError : public UsageError
 {
   public:
-    using UsageError::UsageError;
+    explicit ThreadError(const std::string& message) : UsageError(message) {}
+    explicit ThreadError(const char* message) : UsageError(message) {}
 };
 
-/** @brief A font argument or glyph precondition failed. */
+// A font argument or glyph precondition failed.
 class FontUsageError : public UsageError
 {
   public:
-    using UsageError::UsageError;
+    explicit FontUsageError(const std::string& message) : UsageError(message) {}
+    explicit FontUsageError(const char* message) : UsageError(message) {}
 };
 
-/** @brief Font size, alignment, layout options, or atlas configuration are invalid. */
+// Font size, alignment, layout options, or atlas configuration are invalid.
 class FontConfigurationError : public FontUsageError
 {
   public:
-    using FontUsageError::FontUsageError;
+    explicit FontConfigurationError(const std::string& message) : FontUsageError(message) {}
+    explicit FontConfigurationError(const char* message) : FontUsageError(message) {}
 };
 
-/** @brief Required glyphs must be explicitly cached before drawing or measuring ink. */
+// Required glyphs must be explicitly cached before drawing or measuring ink.
 class GlyphCacheMissError : public FontUsageError
 {
   public:
-    using FontUsageError::FontUsageError;
+    explicit GlyphCacheMissError(const std::string& message) : FontUsageError(message) {}
+    explicit GlyphCacheMissError(const char* message) : FontUsageError(message) {}
 };
 
-/** @brief The font cannot provide a required glyph. */
+// The font cannot provide a required glyph.
 class GlyphUnavailableError : public FontUsageError
 {
   public:
-    using FontUsageError::FontUsageError;
+    explicit GlyphUnavailableError(const std::string& message) : FontUsageError(message) {}
+    explicit GlyphUnavailableError(const char* message) : FontUsageError(message) {}
 };
 
-/** @brief A texture handle, pixel range, or pixel buffer is invalid. */
+// A texture handle, pixel range, or pixel buffer is invalid.
 class TextureUsageError : public UsageError
 {
   public:
-    using UsageError::UsageError;
+    explicit TextureUsageError(const std::string& message) : UsageError(message) {}
+    explicit TextureUsageError(const char* message) : UsageError(message) {}
 };
 
-/** @brief The texture belongs to a different graphics device. */
+// The texture belongs to a different graphics device.
 class DeviceMismatchError : public TextureUsageError
 {
   public:
-    using TextureUsageError::TextureUsageError;
+    explicit DeviceMismatchError(const std::string& message) : TextureUsageError(message) {}
+    explicit DeviceMismatchError(const char* message) : TextureUsageError(message) {}
 };
 
-/** @brief The graphics backend cannot complete an operation. */
+// The graphics backend cannot complete an operation.
 class GraphicsError : public Error
 {
   public:
-    using Error::Error;
+    explicit GraphicsError(const std::string& message) : Error(message) {}
+    explicit GraphicsError(const char* message) : Error(message) {}
 };
 
-/** @brief The device or its configuration cannot support the requested graphics operation. */
+// The device or its configuration cannot support the requested graphics operation.
 class DeviceUnavailableError : public GraphicsError
 {
   public:
-    using GraphicsError::GraphicsError;
+    explicit DeviceUnavailableError(const std::string& message) : GraphicsError(message) {}
+    explicit DeviceUnavailableError(const char* message) : GraphicsError(message) {}
 };
 
-/** @brief The native surface or its presentation capabilities are unavailable. */
+// The native surface or its presentation capabilities are unavailable.
 class SurfaceError : public GraphicsError
 {
   public:
-    using GraphicsError::GraphicsError;
+    explicit SurfaceError(const std::string& message) : GraphicsError(message) {}
+    explicit SurfaceError(const char* message) : GraphicsError(message) {}
 };
 
-/** @brief The shared upload context cannot continue after a failed operation. */
+// The shared upload context cannot continue after a failed operation.
 class UploadError : public GraphicsError
 {
   public:
-    using GraphicsError::GraphicsError;
+    explicit UploadError(const std::string& message) : GraphicsError(message) {}
+    explicit UploadError(const char* message) : GraphicsError(message) {}
 };
 
-/** @brief The graphics backend cannot allocate compatible memory. */
+// The graphics backend cannot allocate compatible memory.
 class GraphicsMemoryError : public GraphicsError
 {
   public:
-    using GraphicsError::GraphicsError;
+    explicit GraphicsMemoryError(const std::string& message) : GraphicsError(message) {}
+    explicit GraphicsMemoryError(const char* message) : GraphicsError(message) {}
 };
 
-/** @brief The platform font engine or glyph atlas cannot complete an operation. */
+// The platform font engine or glyph atlas cannot complete an operation.
 class FontError : public Error
 {
   public:
-    using Error::Error;
+    explicit FontError(const std::string& message) : Error(message) {}
+    explicit FontError(const char* message) : Error(message) {}
 };
 
-/** @brief The font source or one of its font instances could not be loaded. */
+// The font source or one of its font instances could not be loaded.
 class FontLoadError : public FontError
 {
   public:
-    using FontError::FontError;
+    explicit FontLoadError(const std::string& message) : FontError(message) {}
+    explicit FontLoadError(const char* message) : FontError(message) {}
 };
 
-/** @brief The platform could not shape a text run. */
+// The platform could not shape a text run.
 class FontLayoutError : public FontError
 {
   public:
-    using FontError::FontError;
+    explicit FontLayoutError(const std::string& message) : FontError(message) {}
+    explicit FontLayoutError(const char* message) : FontError(message) {}
 };
 
-/** @brief The glyph bitmap could not be rasterized. */
+// The glyph bitmap could not be rasterized.
 class FontRasterizationError : public FontError
 {
   public:
-    using FontError::FontError;
+    explicit FontRasterizationError(const std::string& message) : FontError(message) {}
+    explicit FontRasterizationError(const char* message) : FontError(message) {}
 };
 
-/** @brief The requested glyphs exceed the configured atlas budget. */
+// A glyph exceeds the atlas page size or the font source cannot register another face.
 class FontCapacityError : public FontError
 {
   public:
-    using FontError::FontError;
+    explicit FontCapacityError(const std::string& message) : FontError(message) {}
+    explicit FontCapacityError(const char* message) : FontError(message) {}
 };
 
-/** @brief The source image could not be read or decoded. */
+// The source image could not be read or decoded.
 class ImageError : public Error
 {
   public:
-    using Error::Error;
+    explicit ImageError(const std::string& message) : Error(message) {}
+    explicit ImageError(const char* message) : Error(message) {}
 };
 
-/** @brief The image source could not be opened. */
+// The image source could not be opened.
 class ImageOpenError : public ImageError
 {
   public:
-    using ImageError::ImageError;
+    explicit ImageOpenError(const std::string& message) : ImageError(message) {}
+    explicit ImageOpenError(const char* message) : ImageError(message) {}
 };
 
-/** @brief The image data could not be decoded or converted. */
+// The image data could not be decoded or converted.
 class ImageDecodeError : public ImageError
 {
   public:
-    using ImageError::ImageError;
+    explicit ImageDecodeError(const std::string& message) : ImageError(message) {}
+    explicit ImageDecodeError(const char* message) : ImageError(message) {}
 };
 
-/** @brief The decoded image cannot be represented with supported dimensions. */
+// The decoded image cannot be represented with supported dimensions.
 class ImageFormatError : public ImageError
 {
   public:
-    using ImageError::ImageError;
+    explicit ImageFormatError(const std::string& message) : ImageError(message) {}
+    explicit ImageFormatError(const char* message) : ImageError(message) {}
 };
 
-/** @brief Native window operation failed. A zero code means GLFW supplied no result. */
+// Native window operation failed. A zero code means GLFW supplied no result.
 class WindowError : public Error
 {
   public:
@@ -212,7 +237,7 @@ class WindowError : public Error
     int code_;
 };
 
-/** @brief Graphics operation failed with a raw VkResult value. */
+// Graphics operation failed with a raw VkResult value.
 class VulkanError : public GraphicsError
 {
   public:
@@ -227,10 +252,10 @@ class VulkanError : public GraphicsError
     std::int32_t result_;
 };
 
-/** @brief Vulkan reported device loss. Create new windows and resources on a new device. */
+// Vulkan reported device loss. Create new windows and resources on a new device.
 class DeviceLostError : public VulkanError
 {
   public:
-    using VulkanError::VulkanError;
+    DeviceLostError(const std::string& message, std::int32_t result) : VulkanError(message, result) {}
 };
 }

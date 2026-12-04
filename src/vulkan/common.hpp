@@ -34,7 +34,7 @@ template <typename Handle, auto Destroy> struct VulkanSelfHandleDeleter
     }
 };
 
-/** @brief Owns a Vulkan handle exclusively. The device or pool borrowed by the deleter must be created earlier and released later. */
+// Owns a Vulkan handle exclusively. The device or pool borrowed by the deleter must be created earlier and released later.
 template <typename Handle, typename Deleter> class VulkanHandleOwner
 {
   public:
@@ -76,8 +76,8 @@ template <typename Handle, typename Deleter> class VulkanHandleOwner
         return handle_ != VK_NULL_HANDLE;
     }
 
-    /** @brief Destroys the current handle, then returns an output address for a Vulkan creation function.
-     * @note To keep existing resources when creation fails, receive the new handle in a temporary owner first. */
+    // Destroys the current handle, then returns an output address for a Vulkan creation function.
+    // To keep existing resources when creation fails, receive the new handle in a temporary owner first.
     Handle* Put() noexcept
     {
         Reset();
@@ -103,7 +103,7 @@ template <typename Handle, typename Deleter> class VulkanHandleOwner
     Deleter deleter_{};
 };
 
-/** @brief Returns the atlas descriptor to the pool that actually allocated it. */
+// Returns the atlas descriptor to the pool that actually allocated it.
 struct VulkanDescriptorSetDeleter
 {
     VkDevice device = VK_NULL_HANDLE;
@@ -112,7 +112,7 @@ struct VulkanDescriptorSetDeleter
     void operator()(VkDescriptorSet set) const noexcept;
 };
 
-/** @brief Returns the command buffer to its command pool. */
+// Returns the command buffer to its command pool.
 struct VulkanCommandBufferDeleter
 {
     VkDevice device = VK_NULL_HANDLE;
@@ -121,27 +121,27 @@ struct VulkanCommandBufferDeleter
     void operator()(VkCommandBuffer command_buffer) const noexcept;
 };
 
-using InstanceOwner = VulkanHandleOwner<VkInstance, VulkanSelfHandleDeleter<VkInstance, vkDestroyInstance>>;
-using DeviceOwner = VulkanHandleOwner<VkDevice, VulkanSelfHandleDeleter<VkDevice, vkDestroyDevice>>;
-using SurfaceOwner = VulkanHandleOwner<VkSurfaceKHR, VulkanHandleDeleter<VkSurfaceKHR, VkInstance, vkDestroySurfaceKHR>>;
-using RenderPassOwner = VulkanHandleOwner<VkRenderPass, VulkanHandleDeleter<VkRenderPass, VkDevice, vkDestroyRenderPass>>;
-using PipelineLayoutOwner = VulkanHandleOwner<VkPipelineLayout, VulkanHandleDeleter<VkPipelineLayout, VkDevice, vkDestroyPipelineLayout>>;
-using PipelineOwner = VulkanHandleOwner<VkPipeline, VulkanHandleDeleter<VkPipeline, VkDevice, vkDestroyPipeline>>;
-using DescriptorSetLayoutOwner =
-    VulkanHandleOwner<VkDescriptorSetLayout, VulkanHandleDeleter<VkDescriptorSetLayout, VkDevice, vkDestroyDescriptorSetLayout>>;
-using DescriptorPoolOwner = VulkanHandleOwner<VkDescriptorPool, VulkanHandleDeleter<VkDescriptorPool, VkDevice, vkDestroyDescriptorPool>>;
-using SamplerOwner = VulkanHandleOwner<VkSampler, VulkanHandleDeleter<VkSampler, VkDevice, vkDestroySampler>>;
-using CommandPoolOwner = VulkanHandleOwner<VkCommandPool, VulkanHandleDeleter<VkCommandPool, VkDevice, vkDestroyCommandPool>>;
-using FenceOwner = VulkanHandleOwner<VkFence, VulkanHandleDeleter<VkFence, VkDevice, vkDestroyFence>>;
-using SemaphoreOwner = VulkanHandleOwner<VkSemaphore, VulkanHandleDeleter<VkSemaphore, VkDevice, vkDestroySemaphore>>;
-using BufferOwner = VulkanHandleOwner<VkBuffer, VulkanHandleDeleter<VkBuffer, VkDevice, vkDestroyBuffer>>;
-using MemoryOwner = VulkanHandleOwner<VkDeviceMemory, VulkanHandleDeleter<VkDeviceMemory, VkDevice, vkFreeMemory>>;
-using SwapchainOwner = VulkanHandleOwner<VkSwapchainKHR, VulkanHandleDeleter<VkSwapchainKHR, VkDevice, vkDestroySwapchainKHR>>;
-using ImageViewOwner = VulkanHandleOwner<VkImageView, VulkanHandleDeleter<VkImageView, VkDevice, vkDestroyImageView>>;
-using FramebufferOwner = VulkanHandleOwner<VkFramebuffer, VulkanHandleDeleter<VkFramebuffer, VkDevice, vkDestroyFramebuffer>>;
-using ImageOwner = VulkanHandleOwner<VkImage, VulkanHandleDeleter<VkImage, VkDevice, vkDestroyImage>>;
-using DescriptorSetOwner = VulkanHandleOwner<VkDescriptorSet, VulkanDescriptorSetDeleter>;
-using CommandBufferOwner = VulkanHandleOwner<VkCommandBuffer, VulkanCommandBufferDeleter>;
+typedef VulkanHandleOwner<VkInstance, VulkanSelfHandleDeleter<VkInstance, vkDestroyInstance>> InstanceOwner;
+typedef VulkanHandleOwner<VkDevice, VulkanSelfHandleDeleter<VkDevice, vkDestroyDevice>> DeviceOwner;
+typedef VulkanHandleOwner<VkSurfaceKHR, VulkanHandleDeleter<VkSurfaceKHR, VkInstance, vkDestroySurfaceKHR>> SurfaceOwner;
+typedef VulkanHandleOwner<VkRenderPass, VulkanHandleDeleter<VkRenderPass, VkDevice, vkDestroyRenderPass>> RenderPassOwner;
+typedef VulkanHandleOwner<VkPipelineLayout, VulkanHandleDeleter<VkPipelineLayout, VkDevice, vkDestroyPipelineLayout>> PipelineLayoutOwner;
+typedef VulkanHandleOwner<VkPipeline, VulkanHandleDeleter<VkPipeline, VkDevice, vkDestroyPipeline>> PipelineOwner;
+typedef VulkanHandleOwner<VkDescriptorSetLayout, VulkanHandleDeleter<VkDescriptorSetLayout, VkDevice, vkDestroyDescriptorSetLayout>>
+    DescriptorSetLayoutOwner;
+typedef VulkanHandleOwner<VkDescriptorPool, VulkanHandleDeleter<VkDescriptorPool, VkDevice, vkDestroyDescriptorPool>> DescriptorPoolOwner;
+typedef VulkanHandleOwner<VkSampler, VulkanHandleDeleter<VkSampler, VkDevice, vkDestroySampler>> SamplerOwner;
+typedef VulkanHandleOwner<VkCommandPool, VulkanHandleDeleter<VkCommandPool, VkDevice, vkDestroyCommandPool>> CommandPoolOwner;
+typedef VulkanHandleOwner<VkFence, VulkanHandleDeleter<VkFence, VkDevice, vkDestroyFence>> FenceOwner;
+typedef VulkanHandleOwner<VkSemaphore, VulkanHandleDeleter<VkSemaphore, VkDevice, vkDestroySemaphore>> SemaphoreOwner;
+typedef VulkanHandleOwner<VkBuffer, VulkanHandleDeleter<VkBuffer, VkDevice, vkDestroyBuffer>> BufferOwner;
+typedef VulkanHandleOwner<VkDeviceMemory, VulkanHandleDeleter<VkDeviceMemory, VkDevice, vkFreeMemory>> MemoryOwner;
+typedef VulkanHandleOwner<VkSwapchainKHR, VulkanHandleDeleter<VkSwapchainKHR, VkDevice, vkDestroySwapchainKHR>> SwapchainOwner;
+typedef VulkanHandleOwner<VkImageView, VulkanHandleDeleter<VkImageView, VkDevice, vkDestroyImageView>> ImageViewOwner;
+typedef VulkanHandleOwner<VkFramebuffer, VulkanHandleDeleter<VkFramebuffer, VkDevice, vkDestroyFramebuffer>> FramebufferOwner;
+typedef VulkanHandleOwner<VkImage, VulkanHandleDeleter<VkImage, VkDevice, vkDestroyImage>> ImageOwner;
+typedef VulkanHandleOwner<VkDescriptorSet, VulkanDescriptorSetDeleter> DescriptorSetOwner;
+typedef VulkanHandleOwner<VkCommandBuffer, VulkanCommandBufferDeleter> CommandBufferOwner;
 
 struct alignas(8) Vec2
 {
@@ -157,7 +157,7 @@ struct alignas(16) Vec4
     float w = 0.0f;
 };
 
-/** @brief Matches the primitive mode values used by the fragment shader. */
+// Matches the primitive mode values used by the fragment shader.
 enum class ShapeMode : int32_t
 {
     Rect = 0,
@@ -165,13 +165,13 @@ enum class ShapeMode : int32_t
     Line = 2,
 };
 
-/** @brief Push constant block laid out to match the shape fragment shader. */
+// Push constant block laid out to match the shape fragment shader.
 struct ShapeUniform
 {
     Vec2 resolution;
     Vec2 rect_pos;
     Vec2 rect_size;
-    /** @brief Explicitly zeroed alignment padding so geometry batches can be compared byte by byte. */
+    // Explicitly zeroed alignment padding so geometry batches can be compared byte by byte.
     Vec2 padding{};
     Vec4 radius;
     Vec4 color;
@@ -184,20 +184,20 @@ struct ShapeUniform
     ShapeMode mode = ShapeMode::Rect;
 };
 
-/** @brief Push constant block laid out to match the coverage vertex and fragment shaders. */
+// Push constant block laid out to match the coverage vertex and fragment shaders.
 struct CoverageUniform
 {
     Vec2 resolution;
-    /** @brief Keeps the color at byte 48 of the push constant block. */
+    // Keeps the color at byte 48 of the push constant block.
     std::array<Vec2, 5> padding{};
     Vec4 color;
 };
 
-/** @brief Push constant block laid out to match the text vertex and fragment shaders. */
+// Push constant block laid out to match the text vertex and fragment shaders.
 struct TextUniform
 {
     Vec2 resolution;
-    /** @brief When non-zero, the texture fragment shader uses the nearest-neighbor sampler. */
+    // When non-zero, the texture fragment shader uses the nearest-neighbor sampler.
     float use_nearest = 0.0f;
     float padding = 0.0f;
     Vec4 text_color;
@@ -210,67 +210,68 @@ static_assert(sizeof(ShapeUniform) == 112, "ShapeUniform must match shape.frag p
 static_assert(offsetof(ShapeUniform, mode) == 108, "ShapeUniform::mode offset");
 static_assert(sizeof(TextUniform) == 32, "TextUniform must match the text.* push_constant block");
 
-/** @brief Converts a framebuffer pixel region to Vulkan's offset and extent. */
+// Converts a framebuffer pixel region to Vulkan's offset and extent.
 inline VkRect2D ToVulkanRect(PixelRegion region)
 {
     return {{region.x, region.y}, {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height)}};
 }
 
-/** @brief Maps common Vulkan results to the constant names used in diagnostics. */
+// Maps common Vulkan results to the constant names used in diagnostics.
 const char* VkResultName(VkResult result) noexcept;
 
-/** @brief Validates that a Vulkan call succeeded. @exception VulkanError The return value is not VK_SUCCESS. */
+// Validates that a Vulkan call succeeded.
+// Throws VulkanError if the return value is not VK_SUCCESS.
 void Check(VkResult result, std::string_view operation);
 
-/** @brief Retains the Vulkan results of the end and reset operations performed when a command is aborted. */
+// Retains the Vulkan results of the end and reset operations performed when a command is aborted.
 struct CommandCleanup
 {
-    /** @brief Refuses further use when an earlier command cleanup error was left behind. */
+    // Refuses further use when an earlier command cleanup error was left behind.
     void RequireUsable(std::string_view owner) const;
-    /** @brief Rethrows the primary exception inside a handler, appending the stored cleanup diagnostics. */
+    // Rethrows the primary exception inside a handler, appending the stored cleanup diagnostics.
     [[noreturn]] void Rethrow(std::string_view owner) const;
 
-    /** @brief Checks whether ending or resetting the command failed during cleanup. */
+    // Checks whether ending or resetting the command failed during cleanup.
     bool HasFailed() const noexcept;
 
-    /** @brief Builds diagnostic text containing each cleanup result. */
+    // Builds diagnostic text containing each cleanup result.
     std::string Describe(std::string_view owner) const;
     VkResult end_result = VK_SUCCESS;
     VkResult reset_result = VK_SUCCESS;
 };
 
-/** @brief Sentinel returned when no memory type matches. */
+// Sentinel returned when no memory type matches.
 constexpr uint32_t kNoMemoryType = UINT32_MAX;
 
-/** @brief Owns a buffer, the device memory bound to it, and an optional CPU mapping. */
+// Owns a buffer, the device memory bound to it, and an optional CPU mapping.
 struct BufferAllocation
 {
-    /** @brief Owns a buffer, the device memory bound to it, and an optional CPU mapping. */
+    // Owns a buffer, the device memory bound to it, and an optional CPU mapping.
     BufferAllocation() = default;
-    /** @brief Owns a buffer, the device memory bound to it, and an optional CPU mapping. */
+    // Owns a buffer, the device memory bound to it, and an optional CPU mapping.
     BufferAllocation(VkDevice device, VkDeviceSize capacity);
     BufferAllocation(const BufferAllocation&) = delete;
     BufferAllocation& operator=(const BufferAllocation&) = delete;
-    /** @brief Owns a buffer, the device memory bound to it, and an optional CPU mapping. */
+    // Owns a buffer, the device memory bound to it, and an optional CPU mapping.
     BufferAllocation(BufferAllocation&& other) noexcept;
     BufferAllocation& operator=(BufferAllocation&& other) noexcept;
     ~BufferAllocation();
 
-    /** @brief Releases the existing CPU mapping. */
+    // Releases the existing CPU mapping.
     void ReleaseMapping() noexcept;
-    /** @brief Device memory bound to the buffer; destroyed after buffer. */
+    // Device memory bound to the buffer; destroyed after buffer.
     MemoryOwner memory;
-    /** @brief Buffer bound to memory; destroyed before the device memory. */
+    // Buffer bound to memory; destroyed before the device memory.
     BufferOwner buffer;
-    /** @brief Mapped address of host-visible memory; the destructor unmaps it first. */
+    // Mapped address of host-visible memory; the destructor unmaps it first.
     void* mapped = nullptr;
     VkDevice device = VK_NULL_HANDLE;
     VkDeviceSize capacity = 0;
 };
 
-/** @brief Finds a memory type that matches both the type bit mask and the required properties. */
+// Finds a memory type that matches both the type bit mask and the required properties.
 uint32_t FindMemoryType(VkPhysicalDevice physical, uint32_t type_bits, VkMemoryPropertyFlags props);
 
-/** @brief Creates a buffer with device memory that meets the requirements, mapping it when host visible. */
+// Creates a buffer with device memory that meets the requirements, mapping it when host visible.
 BufferAllocation CreateBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props);
 }

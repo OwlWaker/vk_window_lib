@@ -9,7 +9,7 @@ struct VulkanSharedResources;
 
 namespace detail
 {
-/** @brief Bridges the public GraphicsDevice handle to its private backend resources. */
+// Bridges the public GraphicsDevice handle to its private backend resources.
 struct DeviceAccess
 {
     static GraphicsDevice Make(std::shared_ptr<VulkanSharedResources> resources);
@@ -23,7 +23,7 @@ struct VulkanTexture;
 
 namespace detail
 {
-/** @brief Bridges the public Texture handle to its private backend resource. */
+// Bridges the public Texture handle to its private backend resource.
 struct TextureAccess
 {
     static std::shared_ptr<VulkanTexture> GetResource(const Texture& texture);

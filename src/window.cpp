@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <exception>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -50,20 +51,19 @@ static PixelSize GetWindowFramebufferSize(GLFWwindow* window)
 
 static void ValidateWindowLimits(const Window::SizeLimits& limits)
 {
-    if (limits.min_width <= 0 || limits.min_height <= 0 || limits.max_width < 0 || limits.max_height < 0 ||
-        (limits.max_width && limits.max_width < limits.min_width) || (limits.max_height && limits.max_height < limits.min_height))
+    const int min_width = limits.min_width.value_or(1);
+    const int min_height = limits.min_height.value_or(1);
+    const int max_width = limits.max_width.value_or(std::numeric_limits<int>::max());
+    const int max_height = limits.max_height.value_or(std::numeric_limits<int>::max());
+    if (min_width <= 0 || min_height <= 0 || max_width < min_width || max_height < min_height)
     {
-        throw ArgumentError("Window size limits must be positive and ordered; zero maximum means unlimited");
+        throw ArgumentError("Window size limits must be positive and ordered when set");
     }
 }
 
-static int ClampWindowDimension(int value, int minimum, int maximum)
+static int ClampWindowDimension(int value, std::optional<int> minimum, std::optional<int> maximum)
 {
-    int upper = maximum;
-
-    if (!upper) upper = std::numeric_limits<int>::max();
-
-    return std::clamp(value, minimum, upper);
+    return std::clamp(value, minimum.value_or(1), maximum.value_or(std::numeric_limits<int>::max()));
 }
 
 static bool IsWindowSizeAllowed(int width, int height, const Window::SizeLimits& limits)
@@ -147,14 +147,12 @@ static NativeBackdrop ToNativeBackdrop(const Window::Backdrop& options)
 
 void Window::Impl::SetNativeSizeLimits(const Window::SizeLimits& limits)
 {
-    int max_width = limits.max_width;
-    int max_height = limits.max_height;
+    const int min_width = limits.min_width.value_or(1);
+    const int min_height = limits.min_height.value_or(1);
+    const int max_width = limits.max_width.value_or(GLFW_DONT_CARE);
+    const int max_height = limits.max_height.value_or(GLFW_DONT_CARE);
 
-    if (!max_width) max_width = GLFW_DONT_CARE;
-
-    if (!max_height) max_height = GLFW_DONT_CARE;
-
-    CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window.get(), limits.min_width, limits.min_height, max_width, max_height);
+    CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window.get(), min_width, min_height, max_width, max_height);
 }
 
 void Window::Impl::ApplySizeLimits(const Window::SizeLimits& limits)
@@ -456,7 +454,7 @@ static void ValidateWindowOptions(const Window::Options& options)
     {
         throw FontConfigurationError("Font path must not contain NUL");
     }
-    if (options.font.atlas_size < 16 || options.font.max_pages < 1 || options.font.max_size_caches < 1)
+    if (options.font.atlas_size < 16)
     {
         throw FontConfigurationError("Invalid font cache configuration");
     }

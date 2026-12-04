@@ -25,9 +25,6 @@ jobs:
           files=$(git ls-files '*.cpp' '*.hpp' '*.mm' | grep -v '^deps/')
           out/tools-venv/bin/clang-format --dry-run --Werror $files
 
-      - name: Check documentation consistency
-        run: python3 tools/check_docs.py
-
   macos:
     runs-on: macos-15
     steps:

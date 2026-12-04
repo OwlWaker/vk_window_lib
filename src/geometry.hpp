@@ -13,7 +13,7 @@
 
 namespace vk_window_lib
 {
-/** @brief A framebuffer rectangle whose coordinates and edges are finite. */
+// A framebuffer rectangle whose coordinates and edges are finite.
 class FramebufferRect
 {
   public:
@@ -27,58 +27,59 @@ class FramebufferRect
     Rect rect_;
 };
 
-/** @brief Generates rectangle corners in top-left, top-right, bottom-right, bottom-left order. */
+// Generates rectangle corners in top-left, top-right, bottom-right, bottom-left order.
 std::array<Point, 4> GetRectCorners(Rect rect);
 
-/** @brief Validates that a value is representable as a finite float. @exception UsageError The value is NaN or infinite. */
+// Validates that a value is representable as a finite float.
+// Throws UsageError if the value is NaN or infinite.
 void RequireFinite(float value);
-/** @brief Validates that both point coordinates are finite. */
+// Validates that both point coordinates are finite.
 void RequirePoint(Point point);
-/** @brief Validates that all four corner radii are finite. */
+// Validates that all four corner radii are finite.
 void RequireRadii(Canvas::CornerRadii radii);
-/** @brief Validates that the rectangle's coordinates, size and computed bounds are finite. */
+// Validates that the rectangle's coordinates, size and computed bounds are finite.
 void RequireRect(Rect rect);
-/** @brief Validates that the region rectangle is finite with non-negative width and height. */
+// Validates that the region rectangle is finite with non-negative width and height.
 void RequireRegion(Rect rect);
-/** @brief Validates that all four color components are finite. */
+// Validates that all four color components are finite.
 void RequireColor(Color color);
-/** @brief Validates that every transform matrix component is finite. */
+// Validates that every transform matrix component is finite.
 void RequireTransform(const Transform2D& transform);
-/** @brief Converts a coordinate to integer pixels, validating the representable range first. */
+// Converts a coordinate to integer pixels, validating the representable range first.
 int ToPixelCoordinate(double coordinate);
-/** @brief Validates the transformed value, then safely converts from double to float. */
+// Validates the transformed value, then safely converts from double to float.
 float ToTransformFloat(double value);
 
-/** @brief Clips a physical rectangle to the target, then rounds each edge to integer pixels. */
+// Clips a physical rectangle to the target, then rounds each edge to integer pixels.
 PixelRegion ToClippedPixelRegion(FramebufferRect rect, PixelSize target);
 
-/** @brief Checks whether a non-empty pixel region lies entirely inside the target. */
+// Checks whether a non-empty pixel region lies entirely inside the target.
 bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept;
 
 struct VulkanTexture;
 
-/** @brief A text vertex. The position is relative to the line origin before recording and converted to target pixels during recording.
- * Texture coordinates are always normalized. */
+// A text vertex. The position is relative to the line origin before recording and converted to target pixels during recording. Texture coordinates
+// are always normalized.
 struct TextureVertex
 {
-    /** @brief Horizontal coordinate in the framebuffer. */
+    // Horizontal coordinate in the framebuffer.
     float x;
-    /** @brief Vertical coordinate in the framebuffer. */
+    // Vertical coordinate in the framebuffer.
     float y;
-    /** @brief Normalized horizontal texture coordinate. */
+    // Normalized horizontal texture coordinate.
     float u;
-    /** @brief Normalized vertical texture coordinate. */
+    // Normalized vertical texture coordinate.
     float v;
 };
 
-/** @brief Coverage mesh vertex already in target pixel space. */
+// Coverage mesh vertex already in target pixel space.
 struct CoverageVertex
 {
-    /** @brief Horizontal coordinate in the framebuffer. */
+    // Horizontal coordinate in the framebuffer.
     float x;
-    /** @brief Vertical coordinate in the framebuffer. */
+    // Vertical coordinate in the framebuffer.
     float y;
-    /** @brief Fraction of this pixel segment covered by the primitive, in [0, 1]. */
+    // Fraction of this pixel segment covered by the primitive, in [0, 1].
     float coverage;
 };
 
@@ -89,7 +90,7 @@ static_assert(offsetof(TextureVertex, v) == 3 * sizeof(float));
 static_assert(offsetof(TextureVertex, u) == 2 * sizeof(float));
 static_assert(offsetof(CoverageVertex, coverage) == 2 * sizeof(float));
 
-/** @brief Carries local coordinates for distance evaluation and target coordinates for rasterization. */
+// Carries local coordinates for distance evaluation and target coordinates for rasterization.
 struct ShapeVertex
 {
     float local_x;
@@ -100,7 +101,7 @@ struct ShapeVertex
 
 static_assert(std::is_standard_layout_v<ShapeVertex> && sizeof(ShapeVertex) == 4 * sizeof(float));
 
-/** @brief RGB is decoded to linear space. Premultiplication with opacity and coverage happens at rasterization time. */
+// RGB is decoded to linear space. Premultiplication with opacity and coverage happens at rasterization time.
 struct LinearColor
 {
     float r;
@@ -163,14 +164,14 @@ struct TextureCommand
     bool nearest;
 };
 
-/** @brief Holds one operation with the target-pixel clipping captured during recording. */
+// Holds one operation with the target-pixel clipping captured during recording.
 struct DrawCommand
 {
     PixelRegion scissor;
     std::variant<ClearCommand, RectCommand, ShadowCommand, LineCommand, TextCommand, MeshCommand, TextureCommand> payload;
 };
 
-/** @brief Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied. */
+// Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied.
 std::vector<CoverageVertex> BuildTriangleCoverage(std::array<Point, 3> points, const Transform2D& transform, PixelSize target, PixelRegion scissor);
 
 }

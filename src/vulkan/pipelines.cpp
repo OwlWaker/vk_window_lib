@@ -49,7 +49,7 @@ static consteval std::size_t FindSpirvInstruction(std::span<const unsigned char>
     return 0;
 }
 
-/** @brief Compares SPIR-V push constant member names and byte offsets against the expected C++ layout at compile time. */
+// Compares SPIR-V push constant member names and byte offsets against the expected C++ layout at compile time.
 static consteval bool MatchesShaderLayout(std::span<const unsigned char> bytes, std::span<const ShaderMember> members)
 {
     const auto variable = FindSpirvInstruction(bytes, SpirvOpcode::Variable, 3, kSpirvPushConstantStorage);
@@ -124,7 +124,7 @@ static_assert(MatchesShaderLayout(kFontVertSpv, kTextVertexPush), "text.vert pus
 static_assert(MatchesShaderLayout(kFontFragSpv, kTextFragmentPush), "text.frag push constant layout differs from C++");
 static_assert(MatchesShaderLayout(kTextureFragSpv, kTextureFragmentPush), "texture.frag push constant layout differs from C++");
 
-using ShaderModuleOwner = VulkanHandleOwner<VkShaderModule, VulkanHandleDeleter<VkShaderModule, VkDevice, vkDestroyShaderModule>>;
+typedef VulkanHandleOwner<VkShaderModule, VulkanHandleDeleter<VkShaderModule, VkDevice, vkDestroyShaderModule>> ShaderModuleOwner;
 
 static ShaderModuleOwner MakeShaderModule(VkDevice device, const unsigned char* code, std::size_t size)
 {
@@ -153,7 +153,7 @@ static VkPipelineColorBlendAttachmentState PremultipliedBlendAttachment()
     return blend;
 }
 
-/** @brief Creates a graphics pipeline with the shared premultiplied blending and dynamic viewport and clip configuration. */
+// Creates a graphics pipeline with the shared premultiplied blending and dynamic viewport and clip configuration.
 static PipelineOwner MakePipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment,
                                   uint32_t stride, VkFormat vertex_format, const VkVertexInputAttributeDescription* custom_attributes = nullptr,
                                   uint32_t custom_attribute_count = 0)

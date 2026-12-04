@@ -29,25 +29,25 @@
 
 namespace vk_window_lib
 {
-/** @brief Owns shared backend resources plus the window-specific swapchain and frame slots in dependency order. */
+// Owns shared backend resources plus the window-specific swapchain and frame slots in dependency order.
 struct VulkanContextState
 {
 
-    /** @brief Retains the shared resources and initializes the window's swapchain state. */
+    // Retains the shared resources and initializes the window's swapchain state.
     explicit VulkanContextState(std::shared_ptr<VulkanSharedResources> resources, bool transparent);
-    /** @brief Waits for the device to stop, then destroys resources in reverse member order. */
+    // Waits for the device to stop, then destroys resources in reverse member order.
     ~VulkanContextState();
 
-    /** @brief Refuses further recording on a failed device, frame, or upload state. */
+    // Refuses further recording on a failed device, frame, or upload state.
     void RequireUsable() const;
 
-    /** @brief Checks whether the device and both command recording states can still be reused. */
+    // Checks whether the device and both command recording states can still be reused.
     bool IsUsable() const noexcept;
-    /** @brief Owns the shared backend resources; destroyed last. */
+    // Owns the shared backend resources; destroyed last.
     const std::shared_ptr<VulkanSharedResources> shared;
-    /** @brief Surface, presentable images, and linear canvas. Frame slots are destroyed before them. */
+    // Surface, presentable images, and linear canvas. Frame slots are destroyed before them.
     SwapchainResources swapchain_resources;
-    /** @brief Window frame slots using the shared upload context. */
+    // Window frame slots using the shared upload context.
     FrameScheduler frames;
 };
 
@@ -183,7 +183,7 @@ Canvas::Stats VulkanContext::GetRenderStats() const
     return stats;
 }
 
-/** @brief Handles retryable acquisition results and propagates other errors. */
+// Handles retryable acquisition results and propagates other errors.
 static bool HasAcquiredSwapchainImage(VkResult result)
 {
     if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) return true;

@@ -1,4 +1,4 @@
-/** @file @brief Optional sRGB color palette. Numeric steps run from light to dark, with 50 the lightest and 900 the darkest. */
+// Optional sRGB color palette. Numeric steps run from light to dark, with 50 the lightest and 900 the darkest.
 #pragma once
 #include <vk_window_lib/types.hpp>
 namespace vk_window_lib
@@ -6,7 +6,7 @@ namespace vk_window_lib
 
 inline constexpr Color color_black = MakeColor(0, 0, 0, 1);
 inline constexpr Color color_white = MakeColor(1, 1, 1, 1);
-/** @brief Transparent black with zero RGB and alpha. */
+// Transparent black with zero RGB and alpha.
 inline constexpr Color color_transparent = MakeColor(0, 0, 0, 0);
 inline constexpr Color color_red = MakeColor(1, 0, 0, 1);
 inline constexpr Color color_green = MakeColor(0, 1, 0, 1);
@@ -116,15 +116,15 @@ inline constexpr Color color_gray_700 = MakeColor(55 / 255.0f, 65 / 255.0f, 81 /
 inline constexpr Color color_gray_800 = MakeColor(31 / 255.0f, 41 / 255.0f, 55 / 255.0f, 1.0f);
 inline constexpr Color color_gray_900 = MakeColor(17 / 255.0f, 24 / 255.0f, 39 / 255.0f, 1.0f);
 
-/** @brief Palette alias suggested for primary emphasis. */
+// Palette alias suggested for primary emphasis.
 inline constexpr Color color_primary = color_blue_500;
-/** @brief Palette alias suggested for success emphasis. */
+// Palette alias suggested for success emphasis.
 inline constexpr Color color_success = color_green_500;
-/** @brief Palette alias suggested for warning emphasis. */
+// Palette alias suggested for warning emphasis.
 inline constexpr Color color_warning = color_amber_500;
-/** @brief Palette alias suggested for danger emphasis. */
+// Palette alias suggested for danger emphasis.
 inline constexpr Color color_danger = color_red_500;
-/** @brief Palette alias suggested for info emphasis. */
+// Palette alias suggested for info emphasis.
 inline constexpr Color color_info = color_sky_500;
 
 }
