@@ -14,14 +14,22 @@ cmake --build --preset macos
 ./out/macos/vk_window_lib
 ```
 
-- [First window](docs/GETTING_STARTED.md)
-- [API contracts](docs/API.md)
-- [Build and install](docs/BUILDING.md)
-- [Implementation map](docs/ARCHITECTURE.md)
-- [Upgrade from 2.x](docs/COMPATIBILITY.md)
-- [Release history](CHANGELOG.md)
+### Install and link
 
-Project code is distributed under the [zlib license](LICENSE). The [bundled GLFW sources](deps/README.md) carry their own license.
+Set `CMAKE_PREFIX_PATH` to the installation prefix when configuring your application.
+
+```sh
+cmake --install out/macos --prefix "$HOME/vk-window-install"
+```
+
+```cmake
+find_package(vk_window_lib 0.3 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
+```
+
+[API reference](docs/API.md)
+
+Project code is distributed under the [zlib license](LICENSE). The bundled GLFW sources carry the [GLFW license](deps/glfw/LICENSE.md).
 
 ## 中文
 
@@ -39,11 +47,19 @@ cmake --build --preset macos
 ./out/macos/vk_window_lib
 ```
 
-- [第一个窗口](docs/GETTING_STARTED.md#中文)
-- [接口约定](docs/API.md#中文)
-- [构建与安装](docs/BUILDING.md#中文)
-- [实现结构](docs/ARCHITECTURE.md#中文)
-- [从 2.x 迁移](docs/COMPATIBILITY.md#中文)
-- [版本记录](CHANGELOG.md#中文)
+### 安装与链接
 
-项目代码采用 [zlib 许可证](LICENSE)。[随库编译的 GLFW](deps/README.md#中文) 使用其自身许可证。
+配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。
+
+```sh
+cmake --install out/macos --prefix "$HOME/vk-window-install"
+```
+
+```cmake
+find_package(vk_window_lib 0.3 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
+```
+
+[API 文档](docs/API.md#中文)
+
+项目代码采用 [zlib 许可证](LICENSE)。随库编译的 GLFW 使用 [GLFW 许可证](deps/glfw/LICENSE.md)。

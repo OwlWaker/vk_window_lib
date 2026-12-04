@@ -2,14 +2,7 @@
 
 #include <vk_window_lib/drawing.hpp>
 
-namespace calculator
-{
-using vk_window_lib::Canvas;
-using vk_window_lib::Color;
-using vk_window_lib::Point;
-using vk_window_lib::Rect;
-
-constexpr Color ColorFromHex(unsigned rgb, float alpha = 1)
+constexpr vk_window_lib::Color ColorFromHex(unsigned rgb, float alpha = 1)
 {
     return vk_window_lib::MakeColor(static_cast<float>((rgb >> 16) & 0xff) / 255, static_cast<float>((rgb >> 8) & 0xff) / 255,
                                     static_cast<float>(rgb & 0xff) / 255, alpha);
@@ -17,8 +10,8 @@ constexpr Color ColorFromHex(unsigned rgb, float alpha = 1)
 
 struct Palette
 {
-    Color backdrop, page, card, outline, display, text, muted, hover, pressed, selected, key, operator_key, accent, accent_hover, accent_pressed,
-        accent_text, error;
+    vk_window_lib::Color backdrop, page, card, outline, display, text, muted, hover, pressed, selected, key, operator_key, accent, accent_hover,
+        accent_pressed, accent_text, error;
 };
 
 // The page background overlays the window backdrop; both layers keep their alpha so the system material shows through.
@@ -75,7 +68,7 @@ enum class Icon
     Appearance,
 };
 
-inline void DrawIcon(Canvas& canvas, Icon icon, Point center, Color color)
+inline void DrawIcon(vk_window_lib::Canvas& canvas, Icon icon, vk_window_lib::Point center, vk_window_lib::Color color)
 {
     const auto line = [&](float x0, float y0, float x1, float y1) {
         canvas.DrawLine({center.x + x0, center.y + y0}, {center.x + x1, center.y + y1}, color, 1.4f);
@@ -165,14 +158,14 @@ enum class ButtonStyle
 
 struct Button
 {
-    Rect bounds;
+    vk_window_lib::Rect bounds;
     ButtonStyle style = ButtonStyle::Quiet;
     bool selected = false;
 
-    void Draw(Canvas& canvas, const Palette& palette, bool hovered, bool pressed, bool focused) const
+    void Draw(vk_window_lib::Canvas& canvas, const Palette& palette, bool hovered, bool pressed, bool focused) const
     {
-        Color fill{};
-        Color border{};
+        vk_window_lib::Color fill{};
+        vk_window_lib::Color border{};
 
         switch (style)
         {
@@ -207,8 +200,8 @@ struct Button
 
         if (focused)
         {
-            const Rect ring{bounds.x + 2, bounds.y + 2, bounds.w - 4, bounds.h - 4};
-            Color ink = palette.accent;
+            const vk_window_lib::Rect ring{bounds.x + 2, bounds.y + 2, bounds.w - 4, bounds.h - 4};
+            vk_window_lib::Color ink = palette.accent;
 
             if (style == ButtonStyle::Accent) ink = palette.accent_text;
 
@@ -216,4 +209,3 @@ struct Button
         }
     }
 };
-}

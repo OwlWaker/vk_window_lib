@@ -240,7 +240,7 @@ static Point ToLogicalCursorPosition(double x, double y)
     return {static_cast<float>(x), static_cast<float>(y)};
 }
 
-/** @brief Explicitly maps logical keys to GLFW, allowing the public enum order to change. */
+// Explicitly maps logical keys to GLFW, allowing the public enum order to change.
 constexpr std::array kKeyBindings{std::pair{Input::Key::Escape, GLFW_KEY_ESCAPE},
                                   std::pair{Input::Key::Space, GLFW_KEY_SPACE},
                                   std::pair{Input::Key::Enter, GLFW_KEY_ENTER},
@@ -327,7 +327,7 @@ constexpr std::array kButtonBindings{std::pair{Input::MouseButton::Left, GLFW_MO
                                      std::pair{Input::MouseButton::Right, GLFW_MOUSE_BUTTON_RIGHT},
                                      std::pair{Input::MouseButton::Middle, GLFW_MOUSE_BUTTON_MIDDLE}};
 
-/** @brief Checks at compile time that the mapping covers every public enum value and that logical entries and native codes are each unique. */
+// Checks at compile time that the mapping covers every public enum value and that logical entries and native codes are each unique.
 template <class Enum, size_t N> constexpr bool HasCompleteInputBindings(const std::array<std::pair<Enum, int>, N>& bindings)
 {
     if (N != static_cast<size_t>(Enum::Count)) return false;

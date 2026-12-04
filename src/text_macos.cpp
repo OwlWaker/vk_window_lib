@@ -15,7 +15,7 @@
 
 namespace vk_window_lib
 {
-/** @brief Releases an owning reference created or explicitly retained by Core Foundation. */
+// Releases an owning reference created or explicitly retained by Core Foundation.
 template <typename T> struct CFReleaseObject
 {
     void operator()(const T* object) const noexcept
@@ -23,8 +23,7 @@ template <typename T> struct CFReleaseObject
         if (object) CFRelease(object);
     }
 };
-template <typename T> using CFHandle = std::unique_ptr<const T, CFReleaseObject<T>>;
-using FontHandle = CFHandle<__CTFont>;
+typedef std::unique_ptr<const __CTFont, CFReleaseObject<__CTFont>> FontHandle;
 
 static bool IsVariationSelector(unsigned int cp)
 {
@@ -57,12 +56,12 @@ static FontHandle LoadFont(std::string_view path)
 {
     if (path.empty() || path.find('\0') != std::string_view::npos) return {};
 
-    CFHandle<__CFURL> url(
+    std::unique_ptr<const __CFURL, CFReleaseObject<__CFURL>> url(
         CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()), false));
 
     if (!url) return {};
 
-    CFHandle<__CFArray> descriptors(CTFontManagerCreateFontDescriptorsFromURL(url.get()));
+    std::unique_ptr<const __CFArray, CFReleaseObject<__CFArray>> descriptors(CTFontManagerCreateFontDescriptorsFromURL(url.get()));
 
     if (!descriptors || CFArrayGetCount(descriptors.get()) == 0) return {};
 
@@ -107,7 +106,7 @@ struct CoreTextFontSource::Impl
         {
             UniChar characters[2]{};
             const CFIndex length = Encode(cp, characters);
-            CFHandle<__CFString> string(CFStringCreateWithCharacters(nullptr, characters, length));
+            std::unique_ptr<const __CFString, CFReleaseObject<__CFString>> string(CFStringCreateWithCharacters(nullptr, characters, length));
             FontHandle fallback(CTFontCreateForString(faces_[0].font.get(), string.get(), CFRangeMake(0, length)));
 
             if (fallback && Glyph(fallback.get(), cp)) face = RegisterFont(fallback.get());
@@ -152,13 +151,15 @@ struct CoreTextFontSource::Impl
                 codepoints.push_back(codepoint);
             }
         }
-        CFHandle<__CFString> string(CFStringCreateWithCharacters(nullptr, characters.data(), static_cast<CFIndex>(characters.size())));
+        std::unique_ptr<const __CFString, CFReleaseObject<__CFString>> string(
+            CFStringCreateWithCharacters(nullptr, characters.data(), static_cast<CFIndex>(characters.size())));
         const void* keys[]{kCTFontAttributeName};
         const void* values[]{faces_[0].font.get()};
-        CFHandle<__CFDictionary> attributes(
+        std::unique_ptr<const __CFDictionary, CFReleaseObject<__CFDictionary>> attributes(
             CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
-        CFHandle<__CFAttributedString> attributed(CFAttributedStringCreate(nullptr, string.get(), attributes.get()));
-        CFHandle<__CTLine> line(CTLineCreateWithAttributedString(attributed.get()));
+        std::unique_ptr<const __CFAttributedString, CFReleaseObject<__CFAttributedString>> attributed(
+            CFAttributedStringCreate(nullptr, string.get(), attributes.get()));
+        std::unique_ptr<const __CTLine, CFReleaseObject<__CTLine>> line(CTLineCreateWithAttributedString(attributed.get()));
 
         if (!line) throw FontLayoutError("Cannot shape text");
 

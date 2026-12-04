@@ -3,140 +3,139 @@
 namespace vk_window_lib
 {
 
-/** @brief The color's RGB uses unpremultiplied sRGB values and a is linear opacity. Value initialization yields transparent black. */
+// The color's RGB uses unpremultiplied sRGB values and a is linear opacity. Value initialization yields transparent black.
 struct Color
 {
-    /** @brief sRGB red component, usually in [0, 1]. */
+    // sRGB red component, usually in [0, 1].
     float r;
-    /** @brief sRGB green component, usually in [0, 1]. */
+    // sRGB green component, usually in [0, 1].
     float g;
-    /** @brief sRGB blue component, usually in [0, 1]. */
+    // sRGB blue component, usually in [0, 1].
     float b;
-    /** @brief Linear opacity; zero is fully transparent. */
+    // Linear opacity; zero is fully transparent.
     float a;
 };
 
-/** @brief Constructs a Color from the given values. Normalize byte colors before calling. */
+// Constructs a Color from the given values. Normalize byte colors before calling.
 inline constexpr Color MakeColor(float r, float g, float b, float a)
 {
     return {r, g, b, a};
 }
 
-/** @brief Floating-point size expressed in logical points. */
+// Floating-point size expressed in logical points.
 struct Size
 {
-    /** @brief Horizontal extent. */
+    // Horizontal extent.
     float width = 0.0f;
-    /** @brief Vertical extent. */
+    // Vertical extent.
     float height = 0.0f;
 };
 
-/** @brief Integer pixel rectangle in the destination image, with open right and bottom bounds. */
+// Integer pixel rectangle in the destination image, with open right and bottom bounds.
 struct PixelRegion
 {
-    /** @brief Pixel position of the region's left bound. */
+    // Pixel position of the region's left bound.
     int x = 0;
-    /** @brief Pixel position of the region's top bound. */
+    // Pixel position of the region's top bound.
     int y = 0;
-    /** @brief Number of pixel columns covered by the region. */
+    // Number of pixel columns covered by the region.
     int width = 0;
-    /** @brief Number of pixel rows covered by the region. */
+    // Number of pixel rows covered by the region.
     int height = 0;
 };
 
-/** @brief Integer size expressed in physical pixels. */
+// Integer size expressed in physical pixels.
 struct PixelSize
 {
-    /** @brief Horizontal extent. */
+    // Horizontal extent.
     int width = 0;
-    /** @brief Vertical extent. */
+    // Vertical extent.
     int height = 0;
 };
 
-/** @brief Two-dimensional point or vector. The accepting interface determines the units. */
+// Two-dimensional point or vector. The accepting interface determines the units.
 struct Point
 {
-    /** @brief Constructs a point at the origin. */
+    // Constructs a point at the origin.
     Point() = default;
-    /** @brief Constructs a 2D point from the given x and y. */
+    // Constructs a 2D point from the given x and y.
     Point(float x, float y);
-    /** @brief Horizontal coordinate. */
+    // Horizontal coordinate.
     float x = 0.0f;
-    /** @brief Vertical coordinate. */
+    // Vertical coordinate.
     float y = 0.0f;
-    /** @brief Computes the component-wise sum of two 2D vectors. */
+    // Computes the component-wise sum of two 2D vectors.
     Point operator+(Point o) const;
 };
 
-/** @brief Axis-aligned rectangle defined by its top-left corner and size. Negative sizes are preserved on construction. */
+// Axis-aligned rectangle defined by its top-left corner and size. Negative sizes are preserved on construction.
 struct Rect
 {
-    /** @brief Constructs a zero-sized rectangle at the origin. */
+    // Constructs a zero-sized rectangle at the origin.
     Rect() = default;
-    /** @brief Constructs a rectangle from top-left coordinates and size. */
+    // Constructs a rectangle from top-left coordinates and size.
     Rect(float x, float y, float w, float h);
 
-    /** @brief Determines whether a point falls inside the half-open region.
-     * The left and top bounds are included; the right and bottom bounds are excluded. */
+    // Determines whether a point falls inside the half-open region. The left and top bounds are included; the right and bottom bounds are excluded.
     bool Contains(float px, float py) const;
 
-    /** @brief Returns the sum of x and w. */
+    // Returns the sum of x and w.
     float GetRight() const;
-    /** @brief Returns the sum of y and h. */
+    // Returns the sum of y and h.
     float GetBottom() const;
-    /** @brief Returns the horizontal coordinate midway between the two vertical edges. */
+    // Returns the horizontal coordinate midway between the two vertical edges.
     float GetCenterX() const;
-    /** @brief Returns the vertical coordinate midway between the two horizontal edges. */
+    // Returns the vertical coordinate midway between the two horizontal edges.
     float GetCenterY() const;
 
-    /** @brief Returns the top-left corner formed by x and y. */
+    // Returns the top-left corner formed by x and y.
     Point GetTopLeft() const;
 
-    /** @brief Constructs a rectangle with its top-left corner at the origin. */
+    // Constructs a rectangle with its top-left corner at the origin.
     static Rect FromSize(float w, float h);
-    /** @brief Horizontal coordinate. */
+    // Horizontal coordinate.
     float x = 0.0f;
-    /** @brief Vertical coordinate. */
+    // Vertical coordinate.
     float y = 0.0f;
-    /** @brief Horizontal span of the rectangle. */
+    // Horizontal span of the rectangle.
     float w = 0.0f;
-    /** @brief Vertical span of the rectangle. */
+    // Vertical span of the rectangle.
     float h = 0.0f;
 };
 
-/** @brief 2D affine transform applied to column vectors. The default value is the identity matrix. */
+// 2D affine transform applied to column vectors. The default value is the identity matrix.
 struct Transform2D
 {
-    /** @brief Linear part, first row and first column; applies to the input point's x component. */
+    // Linear part, first row and first column; applies to the input point's x component.
     float m00 = 1;
-    /** @brief Linear part, first row and second column; applies to the input point's y component. */
+    // Linear part, first row and second column; applies to the input point's y component.
     float m01 = 0;
-    /** @brief Linear part, second row and first column; applies to the input point's x component. */
+    // Linear part, second row and first column; applies to the input point's x component.
     float m10 = 0;
-    /** @brief Linear part, second row and second column; applies to the input point's y component. */
+    // Linear part, second row and second column; applies to the input point's y component.
     float m11 = 1;
-    /** @brief Horizontal translation applied after the linear transform. */
+    // Horizontal translation applied after the linear transform.
     float tx = 0;
-    /** @brief Vertical translation applied after the linear transform. */
+    // Vertical translation applied after the linear transform.
     float ty = 0;
 
-    /** @brief Compares the matrix with the identity transform exactly, component by component. */
+    // Compares the matrix with the identity transform exactly, component by component.
     bool IsIdentity() const noexcept;
-    /** @brief Attempts to compute an inverse matrix representable with finite floats.
-     * @param[out] inverse Inverse transform written only when the computation succeeds.
-     * @return true when the inverse matrix is representable. */
+    // Attempts to compute an inverse matrix representable with finite floats.
+    // `inverse` — Inverse transform written only when the computation succeeds.
+    // Returns true when the inverse matrix is representable.
     bool TryInvert(Transform2D& inverse) const noexcept;
-    /** @brief Maps a point to coordinates after this affine transform.
-     * @exception UsageError A component cannot be represented with a finite float. */
+    // Maps a point to coordinates after this affine transform.
+    // Throws UsageError if a component cannot be represented with a finite float.
     Point ToTransformed(Point point) const;
-    /** @brief Constructs a translation matrix with the given horizontal and vertical offsets. */
+    // Constructs a translation matrix with the given horizontal and vertical offsets.
     static Transform2D Translation(float x, float y);
-    /** @brief Constructs a rotation matrix.
-     * @param degrees Rotation amount in degrees; positive values rotate clockwise when the Y axis points down. */
+    // Constructs a rotation matrix.
+    // `degrees` — Rotation amount in degrees; positive values rotate clockwise when the Y axis points down.
     static Transform2D Rotation(float degrees);
-    /** @brief Constructs a per-axis scale matrix. Zero values make the matrix non-invertible, and negative values can produce a mirror. */
+    // Constructs a per-axis scale matrix. Zero values make the matrix non-invertible, and negative values can produce a mirror.
     static Transform2D Scale(float x, float y);
-    /** @brief Composes transforms under the column-vector convention. For a point, other is applied first, then the current matrix. */
+    // Composes transforms under the column-vector convention. For a point, other is applied first, then the current matrix.
     Transform2D operator*(const Transform2D& other) const;
 };
 

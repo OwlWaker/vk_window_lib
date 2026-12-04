@@ -26,7 +26,7 @@ class Error;
 
 namespace detail
 {
-/** @brief Attaches backend cleanup diagnostics to a library error without exposing the storage in the public ABI. */
+// Attaches backend cleanup diagnostics to a library error without exposing the storage in the public ABI.
 struct ErrorAccess
 {
     static void SetCleanupMessage(Error& error, std::string message);

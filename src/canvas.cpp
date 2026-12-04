@@ -463,7 +463,7 @@ PixelRegion Renderer::ClipToFrame(FramebufferRect rect) const
     return IntersectRegions(ToClippedPixelRegion(rect, frame_.size), frame_.region);
 }
 
-/** @brief Decodes an sRGB channel to a linear value; the color's opacity is kept separately. */
+// Decodes an sRGB channel to a linear value; the color's opacity is kept separately.
 static float ToLinearChannel(float value)
 {
     if (value <= 0.04045f) return value / 12.92f;

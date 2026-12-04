@@ -17,49 +17,49 @@ namespace detail
 struct DeviceAccess;
 }
 
-/** @brief Shared-ownership graphics device handle.
- * The device is created by the first window and can later be passed explicitly to other windows or used to create textures. */
+// Shared-ownership graphics device handle. The device is created by the first window and can later be passed explicitly to other windows or used to
+// create textures.
 class GraphicsDevice
 {
   public:
-    /** @brief Availability status of a shared device handle. */
+    // Availability status of a shared device handle.
     enum class Status
     {
-        /** @brief Empty handle, initialization not finished, or resources no longer usable. */
+        // Empty handle, initialization not finished, or resources no longer usable.
         Unavailable,
-        /** @brief The device, shared pipelines, and upload context can submit work. */
+        // The device, shared pipelines, and upload context can submit work.
         Ready,
-        /** @brief The device reported loss; old textures and windows cannot migrate to a new device. */
+        // The device reported loss; old textures and windows cannot migrate to a new device.
         Lost
     };
 
-    /** @brief Constructs an empty device handle with IsValid false. */
+    // Constructs an empty device handle with IsValid false.
     GraphicsDevice() noexcept = default;
 
-    /** @brief Queries whether the handle references device resources. */
+    // Queries whether the handle references device resources.
     bool IsValid() const noexcept;
-    /** @brief Queries whether the device and shared pipelines can still submit work. */
+    // Queries whether the device and shared pipelines can still submit work.
     bool IsUsable() const noexcept;
-    /** @brief Queries the device status; Lost means old windows must be destroyed and a new device created. */
+    // Queries the device status; Lost means old windows must be destroyed and a new device created.
     Status GetStatus() const noexcept;
-    /** @brief Returns the device identity generation; an empty handle returns 0. */
+    // Returns the device identity generation; an empty handle returns 0.
     std::uint64_t GetGeneration() const noexcept;
-    /** @brief Determines whether two handles reference the same device. */
+    // Determines whether two handles reference the same device.
     bool IsSameDevice(const GraphicsDevice& other) const noexcept;
-    /** @brief Determines whether this device is usable and the texture was created by the same device. */
+    // Determines whether this device is usable and the texture was created by the same device.
     bool CanUse(const Texture& texture) const noexcept;
 
-    /** @brief Creates an RGBA8 sRGB texture on the device and submits a pixel upload. */
+    // Creates an RGBA8 sRGB texture on the device and submits a pixel upload.
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const;
-    /** @brief Decodes an image file and creates a texture on the device. */
+    // Decodes an image file and creates a texture on the device.
     Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const;
 
   private:
     friend struct detail::DeviceAccess;
 
-    /** @brief Constructs a device handle from an internal shared backend object. */
+    // Constructs a device handle from an internal shared backend object.
     explicit GraphicsDevice(std::shared_ptr<void> shared) noexcept;
-    /** @brief Rejects work from threads other than the device owner. */
+    // Rejects work from threads other than the device owner.
     void RequireMainThread() const;
 
     std::shared_ptr<void> shared_;

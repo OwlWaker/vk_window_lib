@@ -19,31 +19,31 @@ namespace detail
 struct TextureAccess;
 }
 
-/** @brief Shared-ownership GPU texture handle. Copies do not copy pixels; GPU resources are reclaimed when the last handle is destroyed or Reset. */
+// Shared-ownership GPU texture handle. Copies do not copy pixels; GPU resources are reclaimed when the last handle is destroyed or Reset.
 class Texture
 {
   public:
     class LoadTask;
 
-    /** @brief Constructs an empty handle with IsValid false. */
+    // Constructs an empty handle with IsValid false.
     Texture() noexcept = default;
 
-    /** @brief Queries whether the handle holds drawable texture resources. */
+    // Queries whether the handle holds drawable texture resources.
     bool IsValid() const noexcept;
-    /** @brief Reads the texture's pixel size. An empty handle returns a zero size. */
+    // Reads the texture's pixel size. An empty handle returns a zero size.
     PixelSize GetSize() const;
-    /** @brief Reads the device that created the texture. An empty handle returns an empty device. */
+    // Reads the device that created the texture. An empty handle returns an empty device.
     const GraphicsDevice& GetDevice() const noexcept;
-    /** @brief Replaces one region of the texture with RGBA8 pixels and rebuilds the mip chain when needed. */
-    /// @param region Target pixel region, which must lie entirely inside the texture.
-    /// @param rgba8 Tightly packed RGBA8 pixels with the origin at the region's top-left.
-    /// @exception UsageError The texture is invalid, the region is out of bounds, or the pixel count does not match.
-    /// @exception Error The upload failed.
+    // Replaces one region of the texture with RGBA8 pixels and rebuilds the mip chain when needed.
+    // `region` — Target pixel region, which must lie entirely inside the texture.
+    // `rgba8` — Tightly packed RGBA8 pixels with the origin at the region's top-left.
+    // Throws UsageError if the texture is invalid, the region is out of bounds, or the pixel count does not match.
+    // Throws Error if the upload failed.
     void Update(PixelRegion region, std::span<const std::uint8_t> rgba8);
-    /** @brief Releases the reference held by this handle; the GPU texture is reclaimed when the last handle is reset or destroyed. */
+    // Releases the reference held by this handle; the GPU texture is reclaimed when the last handle is reset or destroyed.
     void Reset() noexcept;
 
-    /** @brief Equivalent to IsValid. */
+    // Equivalent to IsValid.
     explicit operator bool() const noexcept
     {
         return IsValid();
@@ -53,37 +53,38 @@ class Texture
     friend class GraphicsDevice;
     friend struct detail::TextureAccess;
 
-    /** @brief Constructs a texture handle from a GraphicsDevice and an internal shared backend object. */
+    // Constructs a texture handle from a GraphicsDevice and an internal shared backend object.
     Texture(GraphicsDevice device, std::shared_ptr<void> resource) noexcept;
 
     GraphicsDevice device_;
     std::shared_ptr<void> resource_;
 };
 
-/** @brief One-shot task that decodes an image in the background and uploads it as a texture on the calling thread. */
+// One-shot task that decodes an image in the background and uploads it as a texture on the calling thread.
 class Texture::LoadTask
 {
   public:
-    /** @brief Constructs an empty task. */
+    // Constructs an empty task.
     LoadTask() noexcept;
     ~LoadTask();
     LoadTask(const LoadTask&) = delete;
     LoadTask& operator=(const LoadTask&) = delete;
-    /** @brief Transfers task ownership. */
+    // Transfers task ownership.
     LoadTask(LoadTask&& other) noexcept;
     LoadTask& operator=(LoadTask&& other) noexcept;
 
-    /** @brief Starts decoding in the background. Pass the destination device when taking the result. */
+    // Starts decoding in the background. Pass the destination device when taking the result.
     static LoadTask Start(std::string path, bool generate_mipmaps = false);
 
-    /** @brief Queries whether the task holds a background decode. */
+    // Queries whether the task holds a background decode.
     bool IsValid() const noexcept;
-    /** @brief Queries whether decoding has completed, without waiting or rethrowing decode exceptions. */
+    // Queries whether decoding has completed, without waiting or rethrowing decode exceptions.
     bool IsReady() const;
-    /** @brief Waits for decoding to complete and creates the texture on the calling thread. @exception Error Decoding or texture creation failed. */
+    // Waits for decoding to complete and creates the texture on the calling thread.
+    // Throws Error if decoding or texture creation failed.
     Texture Wait(const GraphicsDevice& device);
-    /** @brief Creates the texture if decoding has completed, otherwise returns an empty value.
-     * @exception Error Decoding or texture creation failed. */
+    // Creates the texture if decoding has completed, otherwise returns an empty value.
+    // Throws Error if decoding or texture creation failed.
     std::optional<Texture> TryTake(const GraphicsDevice& device);
 
   private:

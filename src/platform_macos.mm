@@ -7,7 +7,7 @@
 
 #include "platform.hpp"
 
-/** @brief Forwards GLFW application delegate messages and routes system termination into the library's event loop. */
+// Forwards GLFW application delegate messages and routes system termination into the library's event loop.
 @interface VKWindowLibApplicationObserver : NSObject <NSApplicationDelegate>
 @property(nonatomic, retain) id<NSApplicationDelegate> previous_delegate;
 @property(nonatomic) BOOL quit_requested;
@@ -15,7 +15,7 @@
 @end
 
 @implementation VKWindowLibApplicationObserver
-/** @brief Returns YES when this delegate or the wrapped GLFW delegate responds to the selector. */
+// Returns YES when this delegate or the wrapped GLFW delegate responds to the selector.
 - (BOOL)respondsToSelector:(SEL)selector
 {
     return [super respondsToSelector:selector] || [self.previous_delegate respondsToSelector:selector];
@@ -158,7 +158,7 @@ static CGFloat ClampBackdropRadius(float radius)
     return static_cast<CGFloat>(std::clamp(radius, 0.0f, 1024.0f));
 }
 
-/** @brief Creates a resizable rounded alpha mask and returns an owning reference. */
+// Creates a resizable rounded alpha mask and returns an owning reference.
 static NSImage* CreateRoundedBackdropMask(CGFloat radius)
 {
     const CGFloat diameter = radius * 2.0 + 1.0;

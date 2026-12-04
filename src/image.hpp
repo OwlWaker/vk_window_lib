@@ -8,15 +8,16 @@
 
 namespace vk_window_lib
 {
-/** @brief Decoded CPU image with tightly packed RGBA8 pixels. */
+// Decoded CPU image with tightly packed RGBA8 pixels.
 struct DecodedImage
 {
-    /** @brief Pixel dimensions of the image. */
+    // Pixel dimensions of the image.
     PixelSize size;
-    /** @brief Straight-alpha RGBA8 pixels with the origin at the top-left. */
+    // Straight-alpha RGBA8 pixels with the origin at the top-left.
     std::vector<std::uint8_t> rgba8;
 };
 
-/** @brief Decodes an image file with the system ImageIO. @exception Error The file cannot be read or decoded. */
+// Decodes an image file with the system ImageIO.
+// Throws Error if the file cannot be read or decoded.
 DecodedImage LoadImageFile(std::string_view path);
 }

@@ -154,13 +154,8 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
     if (text.empty()) return;
 
     const auto existing = sizes_.find(pixel_size);
-    if (existing != sizes_.end() && !FindMissingTextGlyph(&existing->second, text, pixel_size))
-    {
-        existing->second.last_use = ++use_stamp_;
-        return;
-    }
+    if (existing != sizes_.end() && !FindMissingTextGlyph(&existing->second, text, pixel_size)) return;
 
-    // A rebuild needs every key in the request, including glyphs that already hit the current atlas.
     std::vector<GlyphKey> keys;
     {
         std::unordered_set<uint64_t> seen;
@@ -186,23 +181,10 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 
     if (existing != sizes_.end()) candidate = existing->second;
 
-    try
-    {
-        AppendGlyphs(candidate, pixel_size, keys);
-    }
-    catch (const FontCapacityError&)
-    {
-        if (existing == sizes_.end()) throw;
-
-        // When the page limit is reached, this text is prepared from an empty atlas. In-flight frames keep the old pages alive.
-        candidate = {};
-        AppendGlyphs(candidate, pixel_size, keys);
-    }
+    AppendGlyphs(candidate, pixel_size, keys);
 
     // Completes the upload before replacing the queryable indices; on failure the published cache is kept.
-    candidate.last_use = ++use_stamp_;
     sizes_.insert_or_assign(pixel_size, std::move(candidate));
-    EvictOldSizes(pixel_size);
 }
 
 void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<const GlyphKey> keys)
@@ -244,12 +226,8 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
 
         if (page.row_y <= inner_edge - height) break;
     }
-    if (page_index == cache.pages.size())
-    {
-        if (page_index >= static_cast<std::size_t>(config_.max_pages)) throw FontCapacityError("Requested glyphs exceed the atlas page budget");
 
-        cache.pages.push_back({backend_.CreateAtlas({atlas_side, atlas_side})});
-    }
+    if (page_index == cache.pages.size()) cache.pages.push_back({backend_.CreateAtlas({atlas_side, atlas_side})});
 
     auto& page = cache.pages[page_index];
     const PixelRegion region{page.next_x, page.row_y, width, height};
@@ -299,20 +277,6 @@ FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size,
     return glyph;
 }
 
-void FontRenderer::EvictOldSizes(int current_size)
-{
-    if (sizes_.size() <= static_cast<std::size_t>(config_.max_size_caches)) return;
-
-    auto victim = sizes_.end();
-    for (auto it = sizes_.begin(); it != sizes_.end(); ++it)
-    {
-        if (it->first == current_size) continue;
-
-        if (victim == sizes_.end() || it->second.last_use < victim->second.last_use) victim = it;
-    }
-    if (victim != sizes_.end()) sizes_.erase(victim);
-}
-
 void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
 {
     const auto entry = sizes_.find(pixel_size);
@@ -346,6 +310,8 @@ void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
         cursor = DecodeUtf8(cursor, end, &codepoint);
         entry->second.glyphs.erase(GlyphKey::FromCodepoint(codepoint).Value());
     }
+
+    if (entry->second.glyphs.empty()) sizes_.erase(entry);
 }
 
 std::span<const GlyphKey> TextLayout::GetRequiredGlyphs(std::string_view text) const

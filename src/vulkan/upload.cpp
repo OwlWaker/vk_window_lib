@@ -302,9 +302,8 @@ void UploadContext::Advance(DeviceResources& device)
 {
     if (current_.upload_pending)
     {
-        using std::swap;
         auto& slot = spare_[next_slot_];
-        swap(current_, slot);
+        std::swap(current_, slot);
         next_slot_ = (next_slot_ + 1) % 2;
     }
     WaitPending(device, current_);

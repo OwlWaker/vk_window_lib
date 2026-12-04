@@ -231,7 +231,7 @@ bool Rect::Contains(float px, float py) const
     return px >= x && px < x + w && py >= y && py < y + h;
 }
 
-/** @brief Limits the number of generated mesh vertices. Scan rows and pixel work are bounded by separate budgets. */
+// Limits the number of generated mesh vertices. Scan rows and pixel work are bounded by separate budgets.
 static constexpr std::size_t kMaxCoverageVertices = 786432;
 static constexpr std::size_t kMaxCoverageWork = std::size_t{8} * 1024 * 1024;
 
@@ -315,8 +315,8 @@ static void RequireCoverageWork(std::size_t& work)
     if (++work > kMaxCoverageWork) throw ArgumentError("Triangle coverage exceeds the rasterization work limit");
 }
 
-/** @brief Finds the interior span shared by all horizontal scanlines from the polygon's left and right monotone chains.
- * The winding determines which edge is on the left. */
+// Finds the interior span shared by all horizontal scanlines from the polygon's left and right monotone chains. The winding determines which edge is
+// on the left.
 static std::pair<double, double> CoverageInterior(const CoveragePolygon& polygon, bool positive_area)
 {
     double left = -std::numeric_limits<double>::infinity();
