@@ -7,7 +7,11 @@
 #include <unordered_set>
 #include <vector>
 
+#include <vk_window_lib/drawing.hpp>
+
+#include "platform.hpp"
 #include "vulkan/common.hpp"
+#include "vulkan/image.hpp"
 
 namespace vk_window_lib
 {
@@ -53,20 +57,13 @@ class GeometryBatch
     VkDescriptorSet bound_descriptor_ = VK_NULL_HANDLE;
 };
 
-// Accumulates the draw and presentation copy work actually recorded into command buffers.
-struct FrameStats
-{
-    uint64_t recorded_draws = 0;
-    uint64_t presentation_copy_pixels = 0;
-};
-
 // Rotates in-flight frame slots and manages recording state, draw batching, and synchronization recovery.
 struct FrameScheduler
 {
     struct VertexSlice
     {
-        VkBuffer buffer;
-        VkDeviceSize offset;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceSize offset = 0;
     };
 
     // Rotates in-flight frame slots and manages recording state, draw batching, and synchronization recovery.
@@ -85,8 +82,8 @@ struct FrameScheduler
                        VkDeviceSize bytes, uint32_t count, const void* push, uint32_t push_size);
     // Emits the accumulating geometry batch to the current frame command buffer.
     void FlushGeometry();
-    // Retains an atlas read by this frame until its slot can be recycled safely.
-    void RetainTexture(const std::shared_ptr<VulkanTexture>& resource);
+    // Retains a GPU resource used by this frame until its slot can be recycled safely.
+    void RetainResource(const std::shared_ptr<void>& resource);
     // Starts command recording for the current frame slot.
     void BeginRecording();
     // Begins the linear canvas render pass and sets the initial dynamic state.
@@ -112,7 +109,7 @@ struct FrameScheduler
     // Ends command buffer recording and returns the raw Vulkan result.
     VkResult EndRecording();
 
-    FrameStats GetStats() const noexcept;
+    Canvas::Stats GetStats() const noexcept;
     // Reads the physical pixel width and height of this canvas.
     Vec2 GetResolution() const noexcept;
     // Copies vertices into the current frame's staging buffer and returns the resulting buffer slice.
@@ -120,8 +117,6 @@ struct FrameScheduler
 
     // Borrows the command buffer owned by the given frame slot.
     VkCommandBuffer GetCommandBuffer(uint32_t slot) const noexcept;
-    // Borrows the command pool shared by frame slots and upload slots.
-    VkCommandPool GetCommandPool() const noexcept;
     // Borrows the image-available semaphore of the given frame slot.
     VkSemaphore GetImageAvailable(uint32_t slot) const noexcept;
 
@@ -150,8 +145,8 @@ struct FrameScheduler
         BufferAllocation vertex_buffer;
         // Retired vertex buffers referenced by this frame; must be kept until the fence signals.
         std::vector<BufferAllocation> retired_vertex_buffers;
-        // Atlases read by the current frame, released once the frame slot is recycled safely.
-        std::unordered_set<std::shared_ptr<VulkanTexture>> retained_textures;
+        // Textures and pipelines used by the current frame, released once the frame slot is recycled safely.
+        std::unordered_set<std::shared_ptr<void>> retained_resources;
         // Recreates the slot's synchronization objects when an abort or failed submit follows image acquisition.
         bool needs_sync_rebuild = false;
     };
@@ -172,11 +167,10 @@ struct FrameScheduler
     // Borrows the frame slot for the current index.
     FrameSlot& GetRecordingSlot() noexcept;
 
-    uint64_t recorded_draws_ = 0;
-    uint64_t presentation_copy_pixels_ = 0;
+    Canvas::Stats stats_;
     GeometryBatch geometry_;
     Vec2 resolution_{};
-    // Allocates command buffers for frame and upload slots; must be released after those buffers.
+    // Allocates command buffers for the frame slots; must be released after those buffers.
     CommandPoolOwner command_pool_;
     std::array<FrameSlot, kFramesInFlight> slots_;
     // Frame slot index rotated after a successful submit, independent of the swapchain image index.
@@ -184,5 +178,93 @@ struct FrameScheduler
     VkDeviceSize vertex_cursor_ = 0;
     Phase phase_ = Phase::Idle;
     CommandCleanup cleanup_;
+};
+
+struct DeviceResources;
+
+// Owns the window's Metal surface, swapchain, and a linear canvas independent of the swapchain images.
+struct SwapchainResources
+{
+
+    // Stores the window's transparency configuration.
+    explicit SwapchainResources(bool transparent);
+    SwapchainResources(const SwapchainResources&) = delete;
+    SwapchainResources& operator=(const SwapchainResources&) = delete;
+
+    // Stores the validated present mode before the swapchain is created.
+    void SetPresentMode(VkPresentModeKHR mode) noexcept;
+    // Installs a Metal layer on GLFW's NSWindow and creates the Vulkan surface.
+    void AttachWindow(VkInstance instance, void* window);
+    // Submits the present request for the current image and updates canvas validity.
+    // `full_frame` — Whether the submitted recording covers the whole canvas.
+    Canvas::PresentResult Present(VkQueue queue, bool full_frame);
+    // Registers a swapchain rebuild request to handle before the next frame acquisition.
+    void RequestRebuild() noexcept;
+    // Confirms recording started and clears the temporary rebuild flag; a suboptimal acquire defers the surface extent check.
+    void MarkFrameRecordingStarted(VkResult acquire_result) noexcept;
+    // Synchronizes the Metal layer drawable size and requests a rebuild when it changes.
+    void SetDrawableSize(PixelSize size);
+
+    // Prepares the surface extent or swapchain for acquisition as needed.
+    // Returns false while the surface has no valid size.
+    bool PrepareForAcquire(DeviceResources& device, VkQueue queue, VkRenderPass render_pass);
+
+    // Returns the physical width and height actually used by the swapchain.
+    VkExtent2D GetExtent() const noexcept;
+
+    // Borrows the linear canvas this window keeps across frames.
+    const ImageAttachment& GetCanvas() const;
+    // Whether the last presented canvas can serve as the base for a partial redraw.
+    bool CanRedrawRegion() const noexcept;
+    // Requires the entire canvas to be redrawn first.
+    void InvalidateCanvas() noexcept;
+    // Borrows the swapchain image acquired this frame.
+    VkImage GetCurrentImage() const;
+
+    // Acquires the next swapchain image and records its index.
+    VkResult Acquire(VkDevice device, VkSemaphore available);
+
+    // Borrows the render-finished semaphore paired with the current image index.
+    VkSemaphore GetRenderFinished() const;
+
+    // Borrows the Vulkan surface handle of this window.
+    VkSurfaceKHR GetSurface() const noexcept;
+
+  private:
+    // The render-finished semaphore can only be reused after the same image is acquired again.
+    struct PresentationImage
+    {
+        VkImage image = VK_NULL_HANDLE;
+        SemaphoreOwner render_finished;
+    };
+
+    struct Swapchain
+    {
+        SwapchainOwner handle;
+        std::vector<PresentationImage> images;
+    };
+
+    // Creates the swapchain and its resources, replacing the current ones once everything is ready.
+    void RebuildSwapchain(DeviceResources& resources, VkQueue queue, VkRenderPass render_pass, const VkSurfaceCapabilitiesKHR& caps,
+                          VkExtent2D extent);
+
+    const bool transparent_;
+    void* native_window_ = nullptr;
+
+    MetalLayer layer_;
+    SurfaceOwner surface_;
+    Swapchain swapchain_;
+    VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
+    VkExtent2D swapchain_extent_ = {0, 0};
+    ImageAttachment canvas_;
+    VkExtent2D canvas_extent_ = {0, 0};
+    bool canvas_valid_ = false;
+
+    PixelSize drawable_size_{};
+    uint32_t image_index_ = 0;
+    // Set when the swapchain is invalid or recording was aborted; a rebuild is required before reuse.
+    bool swapchain_dirty_ = false;
+    // After a suboptimal result the surface extent must be checked; the swapchain can be reused when it is unchanged.
+    bool surface_extent_check_pending_ = false;
 };
 }

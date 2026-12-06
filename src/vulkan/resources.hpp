@@ -1,20 +1,176 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/graphics_device.hpp>
 
+#include "vulkan/common.hpp"
 #include "vulkan/device.hpp"
-#include "vulkan/pipelines.hpp"
-#include "vulkan/upload.hpp"
 
 namespace vk_window_lib
 {
+struct DeviceResources;
+struct VulkanTexture;
+
+struct VulkanShader
+{
+    // The device and its shared layouts must outlive the pipeline.
+    GraphicsDevice device;
+    PipelineOwner pipeline;
+};
+
+struct ShaderUniform
+{
+    Vec2 target_size;
+    float premultiplied;
+    float padding;
+    Shader::Parameters parameters;
+};
+
+static_assert(offsetof(ShaderUniform, parameters) == 16 && sizeof(ShaderUniform) == 80);
+
+// Reusable upload command buffer, staging capacity, and in-flight resources.
+struct UploadSlot
+{
+    // The signaled state means the previous GPU upload batch for this slot has finished.
+    FenceOwner upload_fence;
+    BufferAllocation staging_buffer;
+    CommandBufferOwner upload_command;
+    // Whether the slot has an upload submission that has not been reclaimed yet.
+    bool upload_pending = false;
+    // Original layouts for rollback. The keys retain textures until the slot fence signals.
+    std::unordered_map<std::shared_ptr<VulkanTexture>, VkImageLayout> original_layouts;
+};
+
+// Uploads textures and glyph atlases using rotating staging slots.
+class UploadContext
+{
+  public:
+    // Uploads textures and glyph atlases using rotating staging slots.
+    UploadContext() = default;
+    UploadContext(const UploadContext&) = delete;
+    UploadContext& operator=(const UploadContext&) = delete;
+
+    // Allocates rotating command buffers from the borrowed pool and creates a fence for each upload slot.
+    void Initialize(VkDevice device, VkCommandPool pool);
+    // Switches to a reusable slot and starts recording upload commands.
+    void Begin(DeviceResources& device);
+    // Copies the region pixels into the staging buffer and records the matching atlas region upload.
+    void QueueTextureRegion(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture, PixelRegion region,
+                            std::span<const unsigned char> pixels);
+    // Records mip chain generation for textures whose full base level was uploaded in the current batch.
+    void QueueMipmaps(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture);
+    // Ends the batch, submits it, and waits for the recorded upload work to complete.
+    void End(DeviceResources& device);
+    // Waits for all uploads in the current and rotating slots to complete.
+    void WaitAllPending(DeviceResources& device);
+    // Cancels unsubmitted commands and restores the original image layouts when safe.
+    void Abort(DeviceResources& device) noexcept;
+    // Refuses further use when an earlier command cleanup error was left behind.
+    void RequireUsable() const;
+
+    // Checks whether commands or synchronization resources can no longer be reused safely.
+    bool IsInvalid() const noexcept;
+
+    GraphicsDevice::UploadStats GetStats() const noexcept;
+
+    // Reads the stored command cleanup results.
+    const CommandCleanup& GetCleanup() const noexcept;
+
+  private:
+    // Advances the current upload slot, waiting only for the in-flight slot about to be reused.
+    void Advance(DeviceResources& device);
+    // Submits staging copies to the queue and starts the next recording slot immediately when needed.
+    void Submit(DeviceResources& device, bool restart);
+    // Waits for the current slot's in-flight upload before allowing reuse.
+    void WaitPending(DeviceResources& device, UploadSlot& slot);
+
+    // Replaces a fence left by a failed submission with an initially signaled fence.
+    VkResult RebuildFence(VkDevice device);
+
+    UploadSlot current_;
+    UploadSlot spare_[2];
+    unsigned next_slot_ = 0;
+    bool upload_batch_active_ = false;
+    bool upload_recording_ = false;
+    // Image state cannot be confirmed after a wait or synchronization failure, so reuse is forbidden.
+    bool upload_state_invalid_ = false;
+    CommandCleanup cleanup_;
+    VkDeviceSize upload_cursor_ = 0;
+    GraphicsDevice::UploadStats stats_;
+};
+
+// Owns the render pass, layouts, and graphics pipelines. Destruction releases layout-dependent pipelines first.
+class PipelineResources
+{
+  public:
+    // Owns the render pass, layouts, and graphics pipelines. Destruction releases layout-dependent pipelines first.
+    PipelineResources() = default;
+    PipelineResources(const PipelineResources&) = delete;
+    PipelineResources& operator=(const PipelineResources&) = delete;
+
+    // Creates the linear canvas render pass and all draw pipelines, publishing them at once on success.
+    void Initialize(VkDevice device, VkFormat format, VkDescriptorSetLayout font_set_layout);
+    PipelineOwner CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const;
+
+    // Checks whether the render pass required for drawing has been created.
+    bool IsReady() const noexcept;
+
+    VkRenderPass GetRenderPass() const noexcept
+    {
+        return render_pass_.Get();
+    }
+    VkPipelineLayout GetShapeLayout() const noexcept
+    {
+        return shape_layout_.Get();
+    }
+    VkPipelineLayout GetFontLayout() const noexcept
+    {
+        return font_layout_.Get();
+    }
+    VkPipeline GetCoveragePipeline() const noexcept
+    {
+        return coverage_pipeline_.Get();
+    }
+    VkPipeline GetShapePipeline() const noexcept
+    {
+        return shape_pipeline_.Get();
+    }
+    VkPipeline GetFontPipeline() const noexcept
+    {
+        return font_pipeline_.Get();
+    }
+    VkPipeline GetTexturePipeline() const noexcept
+    {
+        return texture_pipeline_.Get();
+    }
+
+  private:
+    PipelineResources& operator=(PipelineResources&&) = default;
+
+    // Creates a render pass that clears the linear canvas and preserves its contents for later image transitions.
+    void CreateRenderPass(VkDevice device, VkFormat format);
+    // Creates the shared layouts and draw pipelines from the embedded SPIR-V.
+    void CreatePipelines(VkDevice device, VkDescriptorSetLayout font_set_layout);
+    // Stores the creating device for the Vulkan resource deleters.
+    void BindDevice(VkDevice parent);
+
+    RenderPassOwner render_pass_;
+    PipelineLayoutOwner shape_layout_;
+    PipelineLayoutOwner font_layout_;
+    PipelineOwner coverage_pipeline_;
+    PipelineOwner shape_pipeline_;
+    PipelineOwner font_pipeline_;
+    PipelineOwner texture_pipeline_;
+};
+
 struct GlyphUpload;
 
 // Vulkan instance, logical device, descriptors, upload slots, and draw pipelines shared by all windows on the main thread.
@@ -24,14 +180,16 @@ struct VulkanSharedResources
     const std::shared_ptr<DeviceResources> device_resources = std::make_shared<DeviceResources>();
     // Render pass and all graphics pipelines that depend on the device and canvas format.
     PipelineResources pipelines;
+    // Shared source for procedural shaders, allocated on the first custom shader creation.
+    std::shared_ptr<VulkanTexture> white_texture;
     // Shared command pool, released after its upload command buffers.
     CommandPoolOwner upload_pool;
     // Upload slot shared by all windows and textures.
     UploadContext uploads;
     // Identity incremented on each device creation, used to diagnose exposed device handles.
-    uint64_t generation = 0;
+    const uint64_t generation;
 
-    VulkanSharedResources();
+    explicit VulkanSharedResources(uint64_t device_generation);
     // Waits for the device to stop, then destroys shared resources in reverse member order.
     ~VulkanSharedResources();
 
@@ -41,6 +199,7 @@ struct VulkanSharedResources
     void InitializeUploads();
     // Creates an RGBA8 sRGB texture on the shared device and submits its upload.
     std::shared_ptr<VulkanTexture> CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps = false);
+    std::shared_ptr<VulkanTexture> CreateRenderTexture(PixelSize size);
     // Waits for the device to idle, replaces the texture region, and rebuilds the available mip chain.
     void UpdateTexture(const std::shared_ptr<VulkanTexture>& texture, PixelRegion region, std::span<const unsigned char> rgba8);
     // Creates one single-channel atlas page on the shared device.

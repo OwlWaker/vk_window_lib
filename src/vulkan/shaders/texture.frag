@@ -9,6 +9,7 @@ layout(push_constant, std430) uniform Push
 {
     vec2 resolution;
     float use_nearest;
+    float premultiplied;
     vec4 tint;
 } pc;
 
@@ -17,7 +18,7 @@ layout(set = 0, binding = 1) uniform sampler2D nearest_image;
 
 void main()
 {
-    // Sampling an sRGB texture returns linear RGB; the straight alpha is applied before writing to the linear premultiplied canvas.
+    // Render textures already contain linear premultiplied RGB. Uploaded sRGB textures sample as linear straight RGB.
     vec4 texel;
 
     if (pc.use_nearest > 0.5) texel = texture(nearest_image, v_uv);
@@ -25,5 +26,7 @@ void main()
     else texel = texture(image, v_uv);
 
     const float alpha = texel.a * pc.tint.a;
-    out_color = vec4(texel.rgb * pc.tint.rgb * alpha, alpha);
+    if (pc.premultiplied < 0.5) texel.rgb *= texel.a;
+
+    out_color = vec4(texel.rgb * pc.tint.rgb * pc.tint.a, alpha);
 }

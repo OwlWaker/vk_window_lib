@@ -9,6 +9,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <vk_window_lib/application.hpp>
 #include <vk_window_lib/errors.hpp>
 
 #include "input.hpp"
@@ -17,6 +18,111 @@
 
 namespace vk_window_lib
 {
+bool Input::NextEvent(Input::Event& event)
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.NextEvent(event);
+}
+
+std::optional<Input::Event> Input::NextEvent()
+{
+    Input::Event event;
+
+    if (!NextEvent(event)) return std::nullopt;
+
+    return event;
+}
+
+std::string_view Input::GetTextInput() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.input.GetTextInput();
+}
+
+Point Input::GetMousePosition() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.GetCursorPosition();
+}
+
+Point Input::GetMousePixelPosition() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    const Point point = window_.impl_->events.GetCursorPosition();
+    // Drawing converts logical points with the current backing scale, so pointer-to-canvas conversion must use the same scale.
+    const float scale = window_.GetDisplayScale();
+    return {point.x * scale, point.y * scale};
+}
+
+Input::ScrollDelta Input::GetScrollDelta() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.input.GetScrollDelta();
+}
+
+bool Input::IsHovered() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window_.impl_->window.get(), GLFW_HOVERED);
+}
+
+std::size_t Input::GetDroppedEventCount() const noexcept
+{
+    return window_.impl_->events.GetDroppedEventCount();
+}
+
+Input::State Input::GetState(Key key) const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.input.GetKeyState(key);
+}
+
+Input::State Input::GetState(MouseButton button) const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.input.GetMouseButtonState(button);
+}
+
+bool Input::IsKeyPressed(Key key) const
+{
+    return GetState(key).pressed;
+}
+
+bool Input::IsKeyDown(Key key) const
+{
+    return GetState(key).down;
+}
+
+bool Input::IsKeyReleased(Key key) const
+{
+    return GetState(key).released;
+}
+
+bool Input::IsKeyUp(Key key) const
+{
+    return !GetState(key).down;
+}
+
+bool Input::IsMouseButtonPressed(MouseButton button) const
+{
+    return GetState(button).pressed;
+}
+
+bool Input::IsMouseButtonDown(MouseButton button) const
+{
+    return GetState(button).down;
+}
+
+bool Input::IsMouseButtonReleased(MouseButton button) const
+{
+    return GetState(button).released;
+}
+
+bool Input::IsMouseButtonUp(MouseButton button) const
+{
+    return !GetState(button).down;
+}
+
 static void ApplyButtonEdges(Input::State& state, bool press, bool release)
 {
     if (press)
@@ -61,13 +167,50 @@ void InputState::RecordMouseButton(Input::MouseButton button, bool press, bool r
 
 void InputState::RecordText(char32_t codepoint)
 {
-    pending_.text.push_back(codepoint);
+    // Append each encoded scalar as one unit so a failed allocation cannot publish a partial sequence.
+    char bytes[4];
+    std::size_t length;
+    if (codepoint <= 0x7f)
+    {
+        bytes[0] = static_cast<char>(codepoint);
+        length = 1;
+    }
+    else if (codepoint <= 0x7ff)
+    {
+        bytes[0] = static_cast<char>(0xc0 | (codepoint >> 6));
+        bytes[1] = static_cast<char>(0x80 | (codepoint & 0x3f));
+        length = 2;
+    }
+    else if (codepoint <= 0xffff)
+    {
+        bytes[0] = static_cast<char>(0xe0 | (codepoint >> 12));
+        bytes[1] = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f));
+        bytes[2] = static_cast<char>(0x80 | (codepoint & 0x3f));
+        length = 3;
+    }
+    else
+    {
+        bytes[0] = static_cast<char>(0xf0 | (codepoint >> 18));
+        bytes[1] = static_cast<char>(0x80 | ((codepoint >> 12) & 0x3f));
+        bytes[2] = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f));
+        bytes[3] = static_cast<char>(0x80 | (codepoint & 0x3f));
+        length = 4;
+    }
+    pending_.text.append(bytes, length);
 }
 
-void InputState::RecordScroll(Point delta)
+void InputState::RecordScroll(Point delta, bool precise)
 {
-    pending_.scroll.x += delta.x;
-    pending_.scroll.y += delta.y;
+    if (precise)
+    {
+        pending_.scroll.precise_points.x += delta.x;
+        pending_.scroll.precise_points.y += delta.y;
+    }
+    else
+    {
+        pending_.scroll.wheel_steps.x += delta.x;
+        pending_.scroll.wheel_steps.y += delta.y;
+    }
 }
 
 void InputState::PublishSnapshot()
@@ -91,12 +234,12 @@ void InputState::ClearPendingInput()
     pending_.text.clear();
 }
 
-std::u32string_view InputState::GetTextInput() const
+std::string_view InputState::GetTextInput() const
 {
     return current_.text;
 }
 
-Point InputState::GetScrollDelta() const
+Input::ScrollDelta InputState::GetScrollDelta() const
 {
     return current_.scroll;
 }
@@ -111,69 +254,37 @@ const Input::State& InputState::GetMouseButtonState(Input::MouseButton button) c
     return GetCheckedInputState(current_.buttons, button);
 }
 
-bool Input::PollEvent(Input::Event& event)
+WindowEvents::WindowEvents(GLFWwindow* window, std::size_t event_queue_capacity) : window_(window), capacity_(event_queue_capacity)
 {
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.PollEvent(event);
+    if (capacity_ == 0) throw ArgumentError("EventQueue capacity must be positive");
 }
 
-std::optional<Input::Event> Input::PollEvent()
+WindowEvents::~WindowEvents()
 {
-    Input::Event event;
-
-    if (!PollEvent(event)) return std::nullopt;
-
-    return event;
+    glfwSetWindowUserPointer(window_, nullptr);
 }
 
-std::u32string_view Input::GetTextInput() const
+void WindowEvents::BindNativeCallbacks()
 {
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetTextInput();
-}
-
-Point Input::GetMousePosition() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.GetCursorPosition();
-}
-
-Point Input::GetMousePixelPosition() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    const Point point = window_.impl_->events.GetCursorPosition();
-    // Drawing converts logical points with the current backing scale, so pointer-to-canvas conversion must use the same scale.
-    const float scale = window_.GetDisplayScale();
-    return {point.x * scale, point.y * scale};
-}
-
-Point Input::GetScrollDelta() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetScrollDelta();
-}
-
-bool Input::IsHovered() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window_.impl_->window.get(), GLFW_HOVERED);
-}
-
-std::size_t Input::GetDroppedEventCount() const noexcept
-{
-    return window_.impl_->events.GetDroppedEventCount();
-}
-
-Input::State Input::GetState(Key key) const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetKeyState(key);
-}
-
-Input::State Input::GetState(MouseButton button) const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetMouseButtonState(button);
+    CallWindowApi("glfwSetWindowUserPointer", &glfwSetWindowUserPointer, window_, this);
+    CallWindowApi("glfwSetKeyCallback", &glfwSetKeyCallback, window_, DispatchNativeCallback<&WindowEvents::OnKey, int, int, int, int>);
+    CallWindowApi("glfwSetMouseButtonCallback", &glfwSetMouseButtonCallback, window_,
+                  DispatchNativeCallback<&WindowEvents::OnMouseButton, int, int, int>);
+    CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, DispatchNativeCallback<&WindowEvents::OnCharacter, unsigned int>);
+    CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, DispatchNativeCallback<&WindowEvents::OnScroll, double, double>);
+    CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursorEnter, int>);
+    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, DispatchNativeCallback<&WindowEvents::RequestClose>);
+    CallWindowApi("glfwSetWindowPosCallback", &glfwSetWindowPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnMove, int, int>);
+    CallWindowApi("glfwSetWindowSizeCallback", &glfwSetWindowSizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnResize, int, int>);
+    CallWindowApi("glfwSetWindowMaximizeCallback", &glfwSetWindowMaximizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnMaximize, int>);
+    CallWindowApi("glfwSetWindowFocusCallback", &glfwSetWindowFocusCallback, window_, DispatchNativeCallback<&WindowEvents::OnFocus, int>);
+    CallWindowApi("glfwSetCursorPosCallback", &glfwSetCursorPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursor, double, double>);
+    CallWindowApi("glfwSetWindowRefreshCallback", &glfwSetWindowRefreshCallback, window_, DispatchNativeCallback<&WindowEvents::OnRefresh>);
+    CallWindowApi("glfwSetFramebufferSizeCallback", &glfwSetFramebufferSizeCallback, window_,
+                  DispatchNativeCallback<&WindowEvents::OnFramebufferSize, int, int>);
+    CallWindowApi("glfwSetWindowIconifyCallback", &glfwSetWindowIconifyCallback, window_, DispatchNativeCallback<&WindowEvents::OnIconify, int>);
+    CallWindowApi("glfwSetWindowContentScaleCallback", &glfwSetWindowContentScaleCallback, window_,
+                  DispatchNativeCallback<&WindowEvents::OnContentScale, float, float>);
 }
 
 static bool CanReplaceBack(Input::Event::Type type, const Input::Event& back)
@@ -216,7 +327,7 @@ void WindowEvents::EnqueueEvent(const Input::Event& event)
     events_.push_back(event);
 }
 
-bool WindowEvents::PollEvent(Input::Event& event)
+bool WindowEvents::NextEvent(Input::Event& event)
 {
     if (events_.empty()) return false;
 
@@ -240,7 +351,7 @@ static Point ToLogicalCursorPosition(double x, double y)
     return {static_cast<float>(x), static_cast<float>(y)};
 }
 
-// Explicitly maps logical keys to GLFW, allowing the public enum order to change.
+// Maps the public physical key identifiers to GLFW's US-layout key tokens.
 constexpr std::array kKeyBindings{std::pair{Input::Key::Escape, GLFW_KEY_ESCAPE},
                                   std::pair{Input::Key::Space, GLFW_KEY_SPACE},
                                   std::pair{Input::Key::Enter, GLFW_KEY_ENTER},
@@ -350,37 +461,12 @@ template <class Enum, size_t N> constexpr bool HasCompleteInputBindings(const st
 static_assert(HasCompleteInputBindings(kKeyBindings));
 static_assert(HasCompleteInputBindings(kButtonBindings));
 
-void WindowEvents::BindNativeCallbacks()
+static void SetEventModifiers(Input::Event& event, int mods)
 {
-    CallWindowApi("glfwSetWindowUserPointer", &glfwSetWindowUserPointer, window_, this);
-    CallWindowApi("glfwSetKeyCallback", &glfwSetKeyCallback, window_, DispatchNativeCallback<&WindowEvents::OnKey, int, int, int, int>);
-    CallWindowApi("glfwSetMouseButtonCallback", &glfwSetMouseButtonCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnMouseButton, int, int, int>);
-    CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, DispatchNativeCallback<&WindowEvents::OnCharacter, unsigned int>);
-    CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, DispatchNativeCallback<&WindowEvents::OnScroll, double, double>);
-    CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursorEnter, int>);
-    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, DispatchNativeCallback<&WindowEvents::RequestClose>);
-    CallWindowApi("glfwSetWindowPosCallback", &glfwSetWindowPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnMove, int, int>);
-    CallWindowApi("glfwSetWindowSizeCallback", &glfwSetWindowSizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnResize, int, int>);
-    CallWindowApi("glfwSetWindowMaximizeCallback", &glfwSetWindowMaximizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnMaximize, int>);
-    CallWindowApi("glfwSetWindowFocusCallback", &glfwSetWindowFocusCallback, window_, DispatchNativeCallback<&WindowEvents::OnFocus, int>);
-    CallWindowApi("glfwSetCursorPosCallback", &glfwSetCursorPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursor, double, double>);
-    CallWindowApi("glfwSetWindowRefreshCallback", &glfwSetWindowRefreshCallback, window_, DispatchNativeCallback<&WindowEvents::OnRefresh>);
-    CallWindowApi("glfwSetFramebufferSizeCallback", &glfwSetFramebufferSizeCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnFramebufferSize, int, int>);
-    CallWindowApi("glfwSetWindowIconifyCallback", &glfwSetWindowIconifyCallback, window_, DispatchNativeCallback<&WindowEvents::OnIconify, int>);
-    CallWindowApi("glfwSetWindowContentScaleCallback", &glfwSetWindowContentScaleCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnContentScale, float, float>);
-}
-
-WindowEvents::WindowEvents(GLFWwindow* window, std::size_t event_queue_capacity) : window_(window), capacity_(event_queue_capacity)
-{
-    if (capacity_ == 0) throw ArgumentError("EventQueue capacity must be positive");
-}
-
-WindowEvents::~WindowEvents()
-{
-    glfwSetWindowUserPointer(window_, nullptr);
+    event.shift = (mods & GLFW_MOD_SHIFT) != 0;
+    event.control = (mods & GLFW_MOD_CONTROL) != 0;
+    event.alt = (mods & GLFW_MOD_ALT) != 0;
+    event.super = (mods & GLFW_MOD_SUPER) != 0;
 }
 
 void WindowEvents::OnKey(int key, int, int action, int mods)
@@ -395,19 +481,14 @@ void WindowEvents::OnKey(int key, int, int action, int mods)
 
         if (action == GLFW_RELEASE) type = Input::Event::Type::KeyRelease;
 
-        EnqueueEvent({.type = type,
-                      .position = GetEventPosition(),
-                      .key = identifier,
-                      .shift = (mods & GLFW_MOD_SHIFT) != 0,
-                      .control = (mods & GLFW_MOD_CONTROL) != 0,
-                      .alt = (mods & GLFW_MOD_ALT) != 0,
-                      .super = (mods & GLFW_MOD_SUPER) != 0,
-                      .repeat = action == GLFW_REPEAT});
+        Input::Event event{.type = type, .position = GetCursorPosition(), .key = identifier, .repeat = action == GLFW_REPEAT};
+        SetEventModifiers(event, mods);
+        EnqueueEvent(event);
         return;
     }
 }
 
-void WindowEvents::OnMouseButton(int button, int action, int)
+void WindowEvents::OnMouseButton(int button, int action, int mods)
 {
     for (const auto& [identifier, native_code] : kButtonBindings)
     {
@@ -420,7 +501,9 @@ void WindowEvents::OnMouseButton(int button, int action, int)
         if (action == GLFW_PRESS) type = Input::Event::Type::MousePress;
 
         const Point position = GetEventPosition();
-        EnqueueEvent({.type = type, .position = position, .button = identifier});
+        Input::Event event{.type = type, .position = position, .button = identifier};
+        SetEventModifiers(event, mods);
+        EnqueueEvent(event);
 
         if (action == GLFW_PRESS && identifier == Input::MouseButton::Left && !event_error_)
         {
@@ -433,6 +516,8 @@ void WindowEvents::OnMouseButton(int button, int action, int)
 
 void WindowEvents::OnCharacter(unsigned int codepoint)
 {
+    if (codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff)) codepoint = 0xfffd;
+
     const auto character = static_cast<char32_t>(codepoint);
     input.RecordText(character);
     EnqueueEvent({.type = Input::Event::Type::TextInput, .codepoint = character});
@@ -448,7 +533,7 @@ void WindowEvents::OnScroll(double x, double y)
     if (precise) scale = 10.0f;
 
     const Point scroll{static_cast<float>(x) * scale, static_cast<float>(y) * scale};
-    input.RecordScroll(scroll);
+    input.RecordScroll(scroll, precise);
     EnqueueEvent({.type = Input::Event::Type::Scroll, .position = GetEventPosition(), .scroll = scroll, .precise = precise});
 }
 
@@ -540,6 +625,8 @@ Point WindowEvents::GetCursorPosition() const
 void WindowEvents::RequestClose()
 {
     EnqueueEvent({.type = Input::Event::Type::CloseRequested});
+    // AppKit can deliver Quit inside glfwWaitEvents without returning a window event to wake that wait.
+    Application::Wake();
 }
 
 void WindowEvents::DeferError(std::exception_ptr error) noexcept
@@ -590,7 +677,7 @@ void WindowEvents::MaybeInvokeLiveResizeCallback()
 
 void WindowEvents::HandleLeftButtonPress(Point position)
 {
-    if (!titlebar_region_.Contains(position.x, position.y)) return;
+    if (!titlebar_region_.Contains(position)) return;
 
     // The custom title bar reuses AppKit window dragging and system double-click behavior, which must start inside a native event context.
     void* native_window = GetCheckedCocoaWindow(window_);

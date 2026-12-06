@@ -235,25 +235,9 @@ void DeviceResources::RequireMainThread(std::string_view operation) const
     }
 }
 
-bool DeviceResources::IsUnusable() const noexcept
-{
-    return unusable_;
-}
-
 bool DeviceResources::IsLost() const noexcept
 {
     return lost_;
-}
-
-void DeviceResources::MarkUnusable() noexcept
-{
-    unusable_ = true;
-}
-
-void DeviceResources::MarkLost() noexcept
-{
-    unusable_ = true;
-    lost_ = true;
 }
 
 std::shared_ptr<DescriptorPoolOwner> DeviceResources::RetainDescriptorPool() const noexcept
@@ -277,7 +261,7 @@ void DeviceResources::BindDevice(VkDevice parent)
 
 void DeviceResources::ObserveResult(VkResult result) noexcept
 {
-    if (result == VK_ERROR_DEVICE_LOST) MarkLost();
+    if (result == VK_ERROR_DEVICE_LOST) lost_ = true;
 }
 
 void DeviceResources::ObserveException(const std::exception_ptr& error) noexcept

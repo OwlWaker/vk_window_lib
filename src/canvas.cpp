@@ -10,177 +10,137 @@
 #include <vk_window_lib/errors.hpp>
 
 #include "geometry.hpp"
-#include "texture.hpp"
-#include "canvas.hpp"
-#include "input.hpp"
+#include "platform.hpp"
+#include "runtime.hpp"
 #include "text.hpp"
+#include "texture.hpp"
+#include "vulkan/image.hpp"
+#include "vulkan/resources.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
 {
+bool Canvas::Redraw()
+{
+    return Redraw(GetNativeWindowBackground(window_.GetNativeHandle()));
+}
+
 bool Canvas::Redraw(Color background)
 {
-    return window_.impl_->Redraw(background);
+    return window_.impl_->Redraw(background) == RegionRedrawResult::Started;
 }
-bool Canvas::RedrawRegion(Rect region, Color background)
+
+void Canvas::RedrawTexture(const Texture& target, Color background)
+{
+    window_.impl_->SynchronizeScale("RedrawTexture").RedrawTexture(target, background);
+}
+
+Canvas::RegionRedrawResult Canvas::RedrawRegion(Rect region)
+{
+    return RedrawRegion(region, GetNativeWindowBackground(window_.GetNativeHandle()));
+}
+
+Canvas::RegionRedrawResult Canvas::RedrawRegion(Rect region, Color background)
 {
     return window_.impl_->Redraw(background, region);
 }
-void Canvas::Present()
+
+Canvas::PresentResult Canvas::Present()
 {
-    window_.impl_->renderer.Present();
+    return window_.impl_->renderer.Present();
 }
+
 void Canvas::CancelDrawing() noexcept
 {
     window_.impl_->renderer.Cancel();
 }
+
+bool Canvas::IsDrawingUsable() const noexcept
+{
+    return window_.impl_->renderer.backend_.IsUsable();
+}
+
+void Canvas::ClearRect(Rect rect)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordClear, rect);
+}
+
+void Canvas::DrawRect(Rect rect, Color fill, Border border)
+{
+    DrawRoundedRect(rect, CornerRadii{}, fill, border);
+}
+
+void Canvas::DrawRoundedRect(Rect rect, float radius, Color fill, Border border)
+{
+    DrawRoundedRect(rect, {radius, radius, radius, radius}, fill, border);
+}
+
+void Canvas::DrawRoundedRect(Rect rect, Canvas::CornerRadii radii, Color fill, Border border)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordRect, rect, radii, fill, border.color, border.width);
+}
+
+void Canvas::DrawRoundedOutline(Rect rect, float radius, Color color, float thickness)
+{
+    DrawRoundedOutline(rect, {radius, radius, radius, radius}, color, thickness);
+}
+
+void Canvas::DrawRoundedOutline(Rect rect, Canvas::CornerRadii radii, Color color, float thickness)
+{
+    DrawRoundedRect(rect, radii, color_transparent, {.color = color, .width = thickness});
+}
+
+void Canvas::DrawShadow(Rect rect, float radius, Color color, float spread)
+{
+    DrawShadow(rect, {radius, radius, radius, radius}, color, spread);
+}
+
+void Canvas::DrawShadow(Rect rect, Canvas::CornerRadii radii, Color color, float spread)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordShadow, rect, radii, color, spread);
+}
+
+void Canvas::DrawCircle(Point center, float radius, Color color)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordCircle, center, radius, color, std::nullopt);
+}
+
+void Canvas::DrawCircleOutline(Point center, float radius, Color color, float thickness)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordCircle, center, radius, color, thickness);
+}
+
+void Canvas::DrawTriangle(Point a, Point b, Point c, Color color)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordTriangle, a, b, c, color);
+}
+
+void Canvas::DrawLine(Point from, Point to, Color color, float thickness)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordLine, from, to, color, thickness);
+}
+
 void Canvas::CacheText(std::string_view text, float font_size)
 {
     auto& renderer = window_.impl_->SynchronizeScale("CacheText");
     const int size = renderer.ToPixelFontSize(font_size);
     if (!text.empty()) renderer.GetFont().CacheText(text, size);
 }
-void Canvas::PushTransform(const Transform2D& transform)
-{
-    window_.impl_->renderer.PushTransform(transform);
-}
-void Canvas::PopTransform()
-{
-    window_.impl_->renderer.PopTransform();
-}
-void Canvas::ResetTransform()
-{
-    window_.impl_->renderer.ResetTransform();
-}
-Transform2D Canvas::GetTransform() const
-{
-    return window_.impl_->renderer.GetTransform();
-}
-void Canvas::SetScissor(Rect rect)
-{
-    window_.impl_->renderer.SetScissor(rect);
-}
-void Canvas::PushScissor(Rect rect)
-{
-    window_.impl_->renderer.PushScissor(rect);
-}
-void Canvas::PopScissor()
-{
-    window_.impl_->renderer.PopScissor();
-}
-void Canvas::ClearScissor()
-{
-    window_.impl_->renderer.ClearScissor();
-}
+
 void Canvas::RemoveTextCache(std::string_view text, float font_size)
 {
     auto& renderer = window_.impl_->SynchronizeScale("RemoveTextCache");
     const int size = renderer.ToPixelFontSize(font_size);
     if (renderer.font_) renderer.font_->RemoveTextCache(text, size);
 }
+
 bool Canvas::IsFontCached(std::string_view text, float font_size)
 {
     auto& renderer = window_.impl_->SynchronizeScale("IsFontCached");
     const int size = renderer.ToPixelFontSize(font_size);
     return text.empty() || (renderer.font_ && renderer.font_->IsFontCached(text, size));
 }
-Canvas::Stats Canvas::GetStats() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->renderer.backend_.GetRenderStats();
-}
-PixelSize Canvas::GetPixelSize() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->renderer.backend_.GetPixelSize();
-}
-std::vector<std::uint8_t> Canvas::ReadPixels(PixelRegion region) const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->renderer.backend_.ReadPixels(region);
-}
-bool Canvas::IsDrawingUsable() const noexcept
-{
-    return window_.impl_->renderer.backend_.IsUsable();
-}
-bool Canvas::NeedsPresentationRetry() const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->renderer.backend_.NeedsPresentationRetry();
-}
-void Canvas::ClearRect(Rect rect)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordClear, rect);
-}
-void Canvas::DrawRect(Rect rect, Color fill, Color border, float thickness)
-{
-    DrawRoundedRect(rect, CornerRadii{}, fill, border, thickness);
-}
-void Canvas::DrawCircle(Point center, float radius, Color color)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordCircle, center, radius, color, std::nullopt);
-}
-void Canvas::DrawCircleOutline(Point center, float radius, Color color, float thickness)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordCircle, center, radius, color, thickness);
-}
-void Canvas::DrawTriangle(Point a, Point b, Point c, Color color)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTriangle, renderer.ToFramebuffer(a), renderer.ToFramebuffer(b), renderer.ToFramebuffer(c), color);
-}
-void Canvas::DrawShadow(Rect rect, float radius, Color color, float spread)
-{
-    DrawShadow(rect, {radius, radius, radius, radius}, color, spread);
-}
-void Canvas::DrawShadow(Rect rect, Canvas::CornerRadii radii, Color color, float spread)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordShadow, renderer.ToFramebuffer(rect), renderer.ToPixelRadii(radii), color,
-                           spread * renderer.frame_.display_scale);
-}
-void Canvas::DrawRoundedRect(Rect rect, float radius, Color fill, Color border, float thickness)
-{
-    DrawRoundedRect(rect, {radius, radius, radius, radius}, fill, border, thickness);
-}
-void Canvas::DrawRoundedRect(Rect rect, Canvas::CornerRadii radii, Color fill, Color border, float thickness)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordRect, renderer.ToFramebuffer(rect), renderer.ToPixelRadii(radii), fill, border,
-                           thickness * renderer.frame_.display_scale, true);
-}
-void Canvas::DrawRoundedOutline(Rect rect, float radius, Color color, float thickness)
-{
-    DrawRoundedOutline(rect, {radius, radius, radius, radius}, color, thickness);
-}
-void Canvas::DrawRoundedOutline(Rect rect, Canvas::CornerRadii radii, Color color, float thickness)
-{
-    DrawRoundedRect(rect, radii, {}, color, thickness);
-}
-void Canvas::DrawLine(Point from, Point to, Color color, float thickness)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordLine, renderer.ToFramebuffer(from), renderer.ToFramebuffer(to), color,
-                           thickness * renderer.frame_.display_scale);
-}
-void Canvas::DrawText(Rect rect, std::string_view text, Color color, float font_size, Canvas::Align align, float line_spacing)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordText, renderer.ToFramebuffer(rect), text, color, font_size, align, line_spacing);
-}
-void Canvas::DrawTexture(Rect destination, const Texture& texture, float rotation, bool nearest, Color tint)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, std::nullopt, rotation, nearest, tint);
-}
-void Canvas::DrawTexture(Rect destination, const Texture& texture, Rect source, float rotation, bool nearest, Color tint)
-{
-    Renderer& renderer = window_.impl_->renderer;
-    renderer.RecordDrawing(&Renderer::RecordTexture, renderer.ToFramebuffer(destination), texture, source, rotation, nearest, tint);
-}
+
 Canvas::TextMetrics Canvas::MeasureText(std::string_view text, float font_size, bool include_ink)
 {
     auto& renderer = window_.impl_->SynchronizeScale("MeasureText");
@@ -199,6 +159,84 @@ Canvas::TextMetrics Canvas::MeasureText(std::string_view text, float font_size, 
         result.ink_bottom = bounds.bottom / scale;
     }
     return result;
+}
+
+void Canvas::DrawText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Align align, float line_spacing)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordText, top_left, alignment_width, text, color, font_size, align, line_spacing);
+}
+
+void Canvas::DrawShader(Rect destination, const Shader& shader, const Texture* source, const Shader::Parameters& parameters)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordShader, destination, shader, source, parameters);
+}
+
+void Canvas::DrawTexture(Rect destination, const Texture& texture)
+{
+    DrawTexture(destination, texture, {});
+}
+
+void Canvas::DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options)
+{
+    window_.impl_->renderer.RecordDrawing(&Renderer::RecordTexture, destination, texture, options);
+}
+
+void Canvas::PushTransform(const Transform2D& transform)
+{
+    window_.impl_->renderer.PushTransform(transform);
+}
+
+void Canvas::PopTransform()
+{
+    window_.impl_->renderer.PopTransform();
+}
+
+void Canvas::ResetTransform()
+{
+    window_.impl_->renderer.ResetTransform();
+}
+
+Transform2D Canvas::GetTransform() const
+{
+    return window_.impl_->renderer.GetTransform();
+}
+
+void Canvas::SetScissor(Rect rect)
+{
+    window_.impl_->renderer.SetScissor(rect);
+}
+
+void Canvas::PushScissor(Rect rect)
+{
+    window_.impl_->renderer.PushScissor(rect);
+}
+
+void Canvas::PopScissor()
+{
+    window_.impl_->renderer.PopScissor();
+}
+
+void Canvas::ClearScissor()
+{
+    window_.impl_->renderer.ClearScissor();
+}
+
+PixelSize Canvas::GetCanvasSize() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->renderer.backend_.GetCanvasSize();
+}
+
+std::vector<std::uint8_t> Canvas::ReadPixels(PixelRegion region) const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->renderer.backend_.ReadPixels(region);
+}
+
+Canvas::Stats Canvas::GetStats() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->renderer.backend_.GetRenderStats();
 }
 
 static Rect ToRect(PixelRegion region)
@@ -244,7 +282,7 @@ void Renderer::RequireActiveFrame() const
 {
     runtime_.RequireMainThread();
 
-    if (!frame_.active) throw StateError("Start a frame with Redraw or RedrawRegion before drawing or presenting");
+    if (!frame_.active) throw StateError("Start a frame with Redraw, RedrawRegion or RedrawTexture before drawing or presenting");
 }
 
 void Renderer::RequireIdle(std::string_view operation) const
@@ -271,31 +309,35 @@ void Renderer::FinishFrame() noexcept
     commands_.clear();
 }
 
-bool Renderer::Redraw(Color background, bool can_present, std::optional<Rect> region)
+Canvas::RegionRedrawResult Renderer::Redraw(Color background, bool visible_and_not_minimized, std::optional<Rect> region)
 {
     runtime_.RequireMainThread();
     RequireColor(background);
     std::optional<FramebufferRect> requested;
 
-    if (region) requested = ToFramebufferRegion(*region);
+    if (region)
+    {
+        requested = ToFramebufferRegion(*region);
 
-    if (!can_present) return false;
+        if (region->w == 0 || region->h == 0) return Canvas::RegionRedrawResult::Empty;
+    }
+
+    if (!visible_and_not_minimized) return Canvas::RegionRedrawResult::Retry;
 
     frame_.active = true;
 
     try
     {
         // Uses the swapchain size only after acquiring the frame, avoiding stale-size clipping initialization during recreation.
-        const auto frame_region = backend_.BeginFrame(requested);
-        if (!frame_region)
+        PixelRegion frame_region;
+        const auto result = backend_.BeginFrame(requested, frame_region);
+        if (result != Canvas::RegionRedrawResult::Started)
         {
             FinishFrame();
-            return false;
+            return result;
         }
-        frame_.Begin(backend_.GetPixelSize(), *frame_region);
-        frame_.full = !requested.has_value();
-        RecordRect(ToRect({0, 0, frame_.size.width, frame_.size.height}), {}, background, {}, 0, true);
-        return true;
+        BeginDrawing(frame_region, !requested.has_value(), background);
+        return result;
     }
     catch (...)
     {
@@ -304,13 +346,37 @@ bool Renderer::Redraw(Color background, bool can_present, std::optional<Rect> re
     }
 }
 
-void Renderer::Present()
+void Renderer::RedrawTexture(const Texture& target, Color background)
+{
+    RequireColor(background);
+    frame_.active = true;
+    try
+    {
+        const auto region = backend_.BeginTextureFrame(detail::TextureAccess::GetResource(target));
+        BeginDrawing(region, true, background);
+    }
+    catch (...)
+    {
+        Cancel();
+        throw;
+    }
+}
+
+void Renderer::BeginDrawing(PixelRegion region, bool full, Color background)
+{
+    frame_.Begin(backend_.GetCanvasSize(), region);
+    frame_.full = full;
+    AppendPixelRect(ToRect({0, 0, frame_.size.width, frame_.size.height}), {}, background, color_transparent, 0, true);
+}
+
+Canvas::PresentResult Renderer::Present()
 {
     RequireActiveFrame();
     try
     {
-        backend_.SubmitFrame(commands_, frame_.full);
+        const auto result = backend_.SubmitFrame(commands_, frame_.full);
         FinishFrame();
+        return result;
     }
     catch (...)
     {
@@ -361,7 +427,7 @@ int Renderer::ToPixelFontSize(float size) const
 
 Rect Renderer::SnapUntransformedRect(Rect rect) const
 {
-    if (!frame_.transform_stack.empty()) return rect;
+    if (!frame_.transform.IsIdentity()) return rect;
 
     float left = floorf(rect.x + 0.5f);
     float top = floorf(rect.y + 0.5f);
@@ -532,12 +598,17 @@ void Renderer::RecordCircle(Point center, float radius, Color color, std::option
         RequireColor(color);
         return;
     }
-    if (!thickness || width >= radius) RecordRect(rect, radii, color, {}, 0.0f, false);
+    if (!thickness || width >= radius) AppendPixelRect(rect, radii, color, color_transparent, 0.0f, false);
 
-    else RecordRect(rect, radii, {}, color, pixel_width, false);
+    else AppendPixelRect(rect, radii, color_transparent, color, pixel_width, false);
 }
 
-void Renderer::RecordRect(Rect input, Canvas::CornerRadii radii, Color fill, Color border, float border_width, bool snap_to_pixels)
+void Renderer::RecordRect(Rect rect_points, Canvas::CornerRadii radii_points, Color fill, Color border, float border_width_points)
+{
+    AppendPixelRect(ToFramebuffer(rect_points), ToPixelRadii(radii_points), fill, border, border_width_points * frame_.display_scale, true);
+}
+
+void Renderer::AppendPixelRect(Rect input, Canvas::CornerRadii radii, Color fill, Color border, float border_width, bool snap_to_pixels)
 {
     RequireRect(input);
     RequireColor(fill);
@@ -560,8 +631,11 @@ void Renderer::RecordRect(Rect input, Canvas::CornerRadii radii, Color fill, Col
     commands_.push_back({frame_.scissor, RectCommand{corners, rect, radii, ToLinearColor(fill), ToLinearColor(border), border_width}});
 }
 
-void Renderer::RecordShadow(Rect input, Canvas::CornerRadii radii, Color color, float spread)
+void Renderer::RecordShadow(Rect rect_points, Canvas::CornerRadii radii_points, Color color, float spread_points)
 {
+    const Rect input = ToFramebuffer(rect_points);
+    auto radii = ToPixelRadii(radii_points);
+    const float spread = spread_points * frame_.display_scale;
     RequireRect(input);
     RequireColor(color);
     RequireFinite(spread);
@@ -578,8 +652,11 @@ void Renderer::RecordShadow(Rect input, Canvas::CornerRadii radii, Color color, 
     commands_.push_back({frame_.scissor, ShadowCommand{corners, rect, radii, ToLinearColor(color), spread}});
 }
 
-void Renderer::RecordTriangle(Point first, Point second, Point third, Color color)
+void Renderer::RecordTriangle(Point first_points, Point second_points, Point third_points, Color color)
 {
+    const Point first = ToFramebuffer(first_points);
+    const Point second = ToFramebuffer(second_points);
+    const Point third = ToFramebuffer(third_points);
     for (const auto point : {first, second, third})
     {
         RequirePoint(point);
@@ -597,8 +674,11 @@ void Renderer::RecordTriangle(Point first, Point second, Point third, Color colo
     commands_.push_back({frame_.scissor, MeshCommand{std::move(coverage), ToLinearColor(color)}});
 }
 
-void Renderer::RecordLine(Point from, Point to, Color color, float thickness)
+void Renderer::RecordLine(Point from_points, Point to_points, Color color, float thickness_points)
 {
+    const Point from = ToFramebuffer(from_points);
+    const Point to = ToFramebuffer(to_points);
+    const float thickness = thickness_points * frame_.display_scale;
     RequirePoint(from);
     RequirePoint(to);
     RequireFinite(thickness);
@@ -623,10 +703,15 @@ static void TransformVertices(std::span<TextureVertex> vertices, const Transform
     }
 }
 
-void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color color, float font_size, Canvas::Align align, float line_spacing)
+void Renderer::RecordText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Canvas::Align align,
+                          float line_spacing)
 {
+    const Point origin = ToFramebuffer(top_left);
+    const float width = alignment_width * frame_.display_scale;
     const int pixel_size = ToPixelFontSize(font_size);
-    RequireRect(alignment_rect);
+    RequirePoint(origin);
+    RequireFinite(width);
+    RequireFinite(origin.x + width);
     RequireColor(color);
     RequireFinite(line_spacing);
 
@@ -645,16 +730,16 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
     const auto metrics = font.GetLineMetrics(pixel_size);
     // Accumulate baselines in double and round each line to avoid accumulating line-spacing error.
     const double baseline_step = double(metrics.ascent + metrics.descent + metrics.line_gap) * line_spacing;
-    double baseline_y = double(alignment_rect.y) + metrics.ascent;
+    double baseline_y = double(origin.y) + metrics.ascent;
     for (const auto& layout : lines)
     {
         if (layout)
         {
-            float line_x = alignment_rect.x;
+            float line_x = origin.x;
 
-            if (align == Canvas::Align::Center) line_x = alignment_rect.GetCenterX() - layout->width * 0.5f;
+            if (align == Canvas::Align::Center) line_x = (origin.x + width * 0.5f) - layout->width * 0.5f;
 
-            else if (align == Canvas::Align::Right) line_x = alignment_rect.GetRight() - layout->width;
+            else if (align == Canvas::Align::Right) line_x = (origin.x + width) - layout->width;
 
             // The integer part positions the line; the remaining fraction combines with glyph positions to determine the horizontal phase.
             const float origin_x = std::floor(line_x);
@@ -671,29 +756,44 @@ void Renderer::RecordText(Rect alignment_rect, std::string_view text, Color colo
     }
 }
 
-GraphicsDevice Renderer::GetGraphicsDevice() const
+GraphicsDevice Renderer::GetDevice() const
 {
-    return backend_.GetGraphicsDevice();
+    return backend_.GetDevice();
 }
 
-void Renderer::RecordTexture(Rect destination, const Texture& texture, std::optional<Rect> source, float rotation, bool nearest, Color tint)
+std::shared_ptr<VulkanTexture> Renderer::GetSampledTexture(const Texture& texture) const
 {
-    RequireRect(destination);
-    RequireFinite(rotation);
-    RequireColor(tint);
+    if (!texture.IsValid()) throw TextureUsageError("Drawing requires a valid source texture");
 
-    if (!texture.IsValid()) throw TextureUsageError("DrawTexture requires a valid texture");
+    const GraphicsDevice device = GetDevice();
 
-    const GraphicsDevice device = GetGraphicsDevice();
-
-    if (!device.IsUsable()) throw DeviceUnavailableError("DrawTexture requires a usable graphics device");
+    if (!device.IsUsable()) throw DeviceUnavailableError("Sampling a texture requires a usable graphics device");
 
     if (!device.CanUse(texture)) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
-    const PixelSize texture_size = texture.GetSize();
+    const auto resource = detail::TextureAccess::GetResource(texture);
+
+    if (resource->recording) throw TextureUsageError("Cannot sample a render texture while it is being drawn to");
+
+    if (resource->layout == VK_IMAGE_LAYOUT_UNDEFINED) throw TextureUsageError("Submit the first render texture frame before sampling it");
+
+    return resource;
+}
+
+void Renderer::RecordTexture(Rect destination_points, const Texture& texture, const Canvas::TextureOptions& options)
+{
+    const Rect destination = ToFramebuffer(destination_points);
+    RequireRect(destination);
+    RequireFinite(options.rotation_degrees);
+
+    if (options.filter != Canvas::Filter::Linear && options.filter != Canvas::Filter::Nearest) throw ArgumentError("Invalid texture filter");
+
+    RequireColor(options.tint);
+    const auto resource = GetSampledTexture(texture);
+    const PixelSize texture_size = resource->size;
     const float texture_width = static_cast<float>(texture_size.width);
     const float texture_height = static_cast<float>(texture_size.height);
-    const Rect source_rect = source.value_or(Rect{0.0f, 0.0f, texture_width, texture_height});
+    const Rect source_rect = options.source_pixels.value_or(Rect{0.0f, 0.0f, texture_width, texture_height});
     RequireRect(source_rect);
 
     if (destination.w <= 0.0f || destination.h <= 0.0f || source_rect.w <= 0.0f || source_rect.h <= 0.0f) return;
@@ -703,10 +803,39 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
         throw TextureUsageError("Texture source rectangle exceeds the texture");
     }
 
-    const float u0 = source_rect.x / texture_width;
-    const float v0 = source_rect.y / texture_height;
-    const float u1 = source_rect.GetRight() / texture_width;
-    const float v1 = source_rect.GetBottom() / texture_height;
+    const Point uv_min{source_rect.x / texture_width, source_rect.y / texture_height};
+    const Point uv_max{source_rect.GetRight() / texture_width, source_rect.GetBottom() / texture_height};
+    const auto vertices = MakeTextureQuad(destination, uv_min, uv_max, options.rotation_degrees);
+    commands_.push_back({frame_.scissor, TextureCommand{resource, vertices, ToLinearColor(options.tint), options.filter == Canvas::Filter::Nearest}});
+}
+
+void Renderer::RecordShader(Rect destination_points, const Shader& shader, const Texture* source, const Shader::Parameters& parameters)
+{
+    const Rect destination = ToFramebuffer(destination_points);
+    RequireRect(destination);
+
+    if (!shader.IsValid()) throw ArgumentError("DrawShader requires a valid shader");
+
+    const auto device = GetDevice();
+
+    if (!device.IsUsable()) throw DeviceUnavailableError("DrawShader requires a usable graphics device");
+
+    if (!device.CanUse(shader)) throw DeviceMismatchError("Shader belongs to a different graphics device");
+
+    auto texture = backend_.GetSharedResources().white_texture;
+
+    if (source) texture = GetSampledTexture(*source);
+
+    if (destination.w <= 0 || destination.h <= 0) return;
+
+    const auto vertices = MakeTextureQuad(destination, {0, 0}, {1, 1}, 0);
+    commands_.push_back({frame_.scissor, ShaderCommand{shader.resource_, std::move(texture), vertices, parameters}});
+}
+
+std::array<TextureVertex, 6> Renderer::MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const
+{
+    const auto [u0, v0] = uv_min;
+    const auto [u1, v1] = uv_max;
     const auto corners = GetRectCorners(destination);
     const float center_x = destination.GetCenterX();
     const float center_y = destination.GetCenterY();
@@ -722,7 +851,7 @@ void Renderer::RecordTexture(Rect destination, const Texture& texture, std::opti
                                           TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[0].x, rotated[0].y, u0, v0},
                                           TextureVertex{rotated[2].x, rotated[2].y, u1, v1}, TextureVertex{rotated[3].x, rotated[3].y, u0, v1}};
     TransformVertices(vertices, frame_.transform);
-    commands_.push_back({frame_.scissor, TextureCommand{detail::TextureAccess::GetResource(texture), vertices, ToLinearColor(tint), nearest}});
+    return vertices;
 }
 
 FontRenderer& Renderer::GetFont()
@@ -730,5 +859,4 @@ FontRenderer& Renderer::GetFont()
     if (!font_) font_ = std::make_unique<FontRenderer>(backend_.GetSharedResources(), font_options_);
     return *font_;
 }
-
 }

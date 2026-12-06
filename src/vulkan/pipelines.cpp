@@ -9,7 +9,7 @@
 
 #include "geometry.hpp"
 #include "vk_window_lib_spirv.h"
-#include "vulkan/pipelines.hpp"
+#include "vulkan/resources.hpp"
 
 namespace vk_window_lib
 {
@@ -24,7 +24,7 @@ enum class SpirvOpcode : uint16_t
 struct ShaderMember
 {
     std::string_view name;
-    std::size_t offset;
+    std::size_t offset = 0;
 };
 
 static constexpr std::size_t kSpirvHeaderWords = 5;
@@ -113,6 +113,7 @@ static constexpr ShaderMember kTextFragmentPush[]{{"resolution", offsetof(TextUn
                                                   {"text_color", offsetof(TextUniform, text_color)}};
 static constexpr ShaderMember kTextureFragmentPush[]{{"resolution", offsetof(TextUniform, resolution)},
                                                      {"use_nearest", offsetof(TextUniform, use_nearest)},
+                                                     {"premultiplied", offsetof(TextUniform, premultiplied)},
                                                      {"tint", offsetof(TextUniform, text_color)}};
 
 static_assert(offsetof(CoverageUniform, resolution) == 0 && offsetof(ShapeUniform, resolution) == 0 && offsetof(TextUniform, resolution) == 0);
@@ -245,6 +246,18 @@ static PipelineOwner MakePipeline(VkDevice device, VkRenderPass pass, VkPipeline
     return pipeline;
 }
 
+PipelineOwner PipelineResources::CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const
+{
+    auto fs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(fragment.data()), fragment.size_bytes());
+    ShaderModuleOwner vs;
+
+    if (vertex.empty()) vs = MakeShaderModule(device, kFontVertSpv, kFontVertSpv_size);
+
+    else vs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(vertex.data()), vertex.size_bytes());
+
+    return MakePipeline(device, render_pass_, font_layout_, vs, fs, sizeof(TextureVertex), VK_FORMAT_R32G32B32A32_SFLOAT);
+}
+
 bool PipelineResources::IsReady() const noexcept
 {
     return bool(texture_pipeline_);
@@ -318,7 +331,7 @@ void PipelineResources::CreatePipelines(VkDevice device, VkDescriptorSetLayout f
     VkPushConstantRange font_range{};
     font_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     font_range.offset = 0;
-    font_range.size = sizeof(TextUniform);
+    font_range.size = std::max(sizeof(ShaderUniform), sizeof(TextUniform));
 
     VkPipelineLayoutCreateInfo font_layout_ci{};
     font_layout_ci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

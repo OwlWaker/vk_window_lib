@@ -27,11 +27,12 @@ class VulkanContext
     ~VulkanContext();
     VulkanContext& operator=(const VulkanContext&) = delete;
 
-    // Begins recording a full frame or the given pixel region; returns empty when it cannot begin.
-    std::optional<PixelRegion> BeginFrame(std::optional<FramebufferRect> region);
+    // Reports whether recording started and supplies its clipped pixel region on success.
+    Canvas::RegionRedrawResult BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region);
+    PixelRegion BeginTextureFrame(const std::shared_ptr<VulkanTexture>& target);
     // Executes the semantic draw list, submits GPU work, and requests presentation.
     // `full_frame` — Whether the recording covers the whole canvas, which allows the next partial redraw.
-    void SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
+    Canvas::PresentResult SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
     // Abandons an unsubmitted recording, marking the swapchain and synchronization objects for recovery when needed.
     void AbortFrame() noexcept;
 
@@ -40,18 +41,16 @@ class VulkanContext
     // The current canvas needs one full-frame draw before it can be used for partial redraws.
     void InvalidateCanvas() noexcept;
     // Returns the pixel extent actually used by the swapchain.
-    PixelSize GetPixelSize() const;
-    // Reports whether the swapchain needs to be rebuilt before presentation can be retried.
-    bool NeedsPresentationRetry() const;
+    PixelSize GetCanvasSize() const;
     // Checks whether the device, frame slots, and upload state are still usable.
     bool IsUsable() const noexcept;
-    // Collects cumulative statistics for frame drawing, canvas transitions, and the upload subsystem.
+    // Reads cumulative draw and presentation counters for this window.
     Canvas::Stats GetRenderStats() const;
     // Reads back a canvas region outside a frame as top-left-origin, unmodified sRGB RGBA8.
     std::vector<std::uint8_t> ReadPixels(PixelRegion region) const;
 
     // Returns the explicit device handle used by this context.
-    GraphicsDevice GetGraphicsDevice() const;
+    GraphicsDevice GetDevice() const;
 
     // Borrows the backend used by per-window text caches.
     VulkanSharedResources& GetSharedResources();
@@ -62,7 +61,7 @@ class VulkanContext
     // Executes one frame of commands in order, selecting the Vulkan pipeline each draw operation needs.
     void ExecuteDrawList(std::span<const DrawCommand> commands);
     // Records the canvas transition, submits this frame, and hands the acquired image to the present queue.
-    void SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
+    Canvas::PresentResult SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
 
     std::unique_ptr<VulkanContextState> state_;
 };

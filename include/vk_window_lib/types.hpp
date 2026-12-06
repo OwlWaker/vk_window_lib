@@ -3,17 +3,17 @@
 namespace vk_window_lib
 {
 
-// The color's RGB uses unpremultiplied sRGB values and a is linear opacity. Value initialization yields transparent black.
+// The color's RGB uses unpremultiplied sRGB values and a is linear opacity. Defaults to opaque white.
 struct Color
 {
     // sRGB red component, usually in [0, 1].
-    float r;
+    float r = 1.0f;
     // sRGB green component, usually in [0, 1].
-    float g;
+    float g = 1.0f;
     // sRGB blue component, usually in [0, 1].
-    float b;
+    float b = 1.0f;
     // Linear opacity; zero is fully transparent.
-    float a;
+    float a = 1.0f;
 };
 
 // Constructs a Color from the given values. Normalize byte colors before calling.
@@ -77,6 +77,7 @@ struct Rect
     Rect(float x, float y, float w, float h);
 
     // Determines whether a point falls inside the half-open region. The left and top bounds are included; the right and bottom bounds are excluded.
+    bool Contains(Point point) const;
     bool Contains(float px, float py) const;
 
     // Returns the sum of x and w.

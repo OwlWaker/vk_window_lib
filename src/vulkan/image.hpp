@@ -29,12 +29,9 @@ ImageAttachment CreateColorAttachment(const DeviceResources& device, VkExtent2D 
 // Sampled image shared by frame slots, upload slots, and shared texture handles.
 struct VulkanTexture
 {
-    // Stores the pixel size, format, sampling descriptor, and image resources.
-    VulkanTexture(PixelSize size, VkFormat format, int bytes_per_pixel, std::shared_ptr<DeviceResources> owner,
-                  std::shared_ptr<DescriptorPoolOwner> pool);
+    // Stores the pixel size, sampling descriptor, and image resources.
+    VulkanTexture(PixelSize size, int bytes_per_pixel, std::shared_ptr<DeviceResources> owner, std::shared_ptr<DescriptorPoolOwner> pool);
     const PixelSize size;
-    // Image format used for upload and sampling.
-    const VkFormat format;
     // Bytes per pixel in tightly packed upload data.
     const int bytes_per_pixel;
     // Extends the lifetime of the logical device used by the image and descriptor.
@@ -44,6 +41,8 @@ struct VulkanTexture
     ImageAttachment attachment;
     DescriptorSetOwner set;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    // Set from the start of offscreen recording until its submission or cancellation on the owning thread.
+    bool recording = false;
     // Number of mip levels in the image view, at least one.
     std::uint32_t mip_levels = 1;
 };

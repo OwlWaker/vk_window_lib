@@ -23,4 +23,5 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/vk_window_libConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/vk_window_libConfigVersion.cmake"
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MoltenVK.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Shaderc.cmake"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/vk_window_lib")

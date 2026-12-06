@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -8,7 +9,7 @@
 
 namespace vk_window_lib
 {
-// Manages the shared window environment's event pump and application quit state on the main thread.
+// Pumps events for all windows on the main thread.
 class Application
 {
   public:
@@ -20,23 +21,27 @@ class Application
     ~Application();
     Application& operator=(const Application&) = delete;
 
+    // Publishes input for all windows before each callback. Returning false from the callback ends the loop.
+    void Run(const std::function<bool()>& frame);
+
+    // Pumps native events into each window's queue, then publishes the input snapshot and synchronizes drawing sizes.
+    // A macOS quit request delivers CloseRequested to each open window for the caller to handle.
+    // Throws UsageError if called again from inside native event dispatch.
+    // Exceptions captured in native callbacks are rethrown after the snapshot is published.
+    void PumpEvents();
+
     // Blocks waiting for native events; notifications enter each window's event queue.
     // Call outside native event dispatch.
-    // The input snapshot for this round is published only by a later PollEvents call.
+    // The input snapshot for this round is published only by a later PumpEvents call.
     void WaitEvents() const;
+
     // Waits for native events for the given time limit; notifications enter each window's event queue.
     // `seconds` — Maximum wait time in seconds; must be finite and greater than zero.
     // Call outside native event dispatch.
     void WaitEvents(double seconds) const;
+
     // Posts a wake-up event to a still-running event loop. May be called from worker threads.
     static void Wake() noexcept;
-    // Pumps native events into each window's queue, then publishes the input snapshot and synchronizes drawing sizes.
-    // Returns false when the application has received a quit request.
-    // Throws UsageError if called again from inside native event dispatch.
-    // Exceptions captured in native callbacks are rethrown after the snapshot is published.
-    bool PollEvents();
-    // Reads the application-level quit flag. A single window's close request is read through its event queue.
-    bool IsQuitRequested() const;
 
     // Reads the shared window environment's GLFW clock.
     // Returns seconds for measuring intervals.
@@ -47,7 +52,7 @@ class Application
     static Rect GetPrimaryWorkArea();
 
     // Queries the refresh rate of the primary screen's current display mode.
-    // Returns the refresh rate in integer hertz, or empty when the mode cannot be obtained.
+    // Returns integer hertz, or empty if no monitor or mode is reported. A native query error throws WindowError.
     static std::optional<int> GetPrimaryRefreshRate();
 
   private:

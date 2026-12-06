@@ -26,10 +26,6 @@ struct DeviceResources
     void CreateFontDescriptors();
     // Rejects device work from threads other than the creating thread.
     void RequireMainThread(std::string_view operation) const;
-    // Permanently marks the device as unusable.
-    void MarkUnusable() noexcept;
-    // Marks the device as lost; device loss is unrecoverable.
-    void MarkLost() noexcept;
     // Records a device loss status returned by Vulkan.
     void ObserveResult(VkResult result) noexcept;
     // Checks whether a captured exception carries a Vulkan result that invalidated the device.
@@ -37,8 +33,6 @@ struct DeviceResources
     // Switches to a new pool. Existing atlases keep retaining the pool that actually allocated their descriptors.
     void GrowDescriptorPool();
 
-    // Queries whether the device has permanently failed.
-    bool IsUnusable() const noexcept;
     // Queries whether the device has reported VK_ERROR_DEVICE_LOST.
     bool IsLost() const noexcept;
 
@@ -97,13 +91,12 @@ struct DeviceResources
     DeviceOwner device_;
     VkPhysicalDevice physical_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
-    uint32_t queue_family_ = 0;
+    uint32_t queue_family_ = VK_QUEUE_FAMILY_IGNORED;
     DescriptorSetLayoutOwner font_set_layout_;
     SamplerOwner atlas_sampler_;
     SamplerOwner nearest_sampler_;
     // Owns only the current pool. Allocated atlases independently retain the pools they use.
     std::shared_ptr<DescriptorPoolOwner> descriptor_pool_;
-    bool unusable_ = false;
     bool lost_ = false;
     const std::thread::id owner_thread_ = std::this_thread::get_id();
 };
@@ -111,9 +104,9 @@ struct DeviceResources
 // Physical device, graphics queue family, and mode chosen for the initial window surface.
 struct PresentationDevice
 {
-    VkPhysicalDevice physical;
-    uint32_t queue_family;
-    VkPresentModeKHR present_mode;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    uint32_t queue_family = VK_QUEUE_FAMILY_IGNORED;
+    VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
 };
 
 // Selects a device and a graphics queue family that can present to the surface.

@@ -7,15 +7,21 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#define GLFW_INCLUDE_NONE
+#define GLFW_EXPOSE_NATIVE_COCOA
+#include <GLFW/glfw3.h>
+#include <GLFW/glfw3native.h>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/errors.hpp>
 
-#include "platform.hpp"
 #include "input.hpp"
+#include "runtime.hpp"
 
 namespace vk_window_lib
 {
@@ -23,7 +29,9 @@ struct Application::Impl
 {
     Runtime runtime;
 };
+
 Application::Application() : impl_(std::make_unique<Impl>()) {}
+
 Application::~Application()
 {
     if (!impl_->runtime.IsMainThread())
@@ -34,47 +42,47 @@ Application::~Application()
 
     EventDispatchScope::RequireApplicationDestructionAllowed();
 }
-bool Application::PollEvents()
+
+void Application::Run(const std::function<bool()>& frame)
 {
-    impl_->runtime.PollEventsAndPublishInput();
-    return !IsQuitRequested();
+    if (!frame) throw ArgumentError("Frame callback must be callable");
+
+    while (true)
+    {
+        PumpEvents();
+
+        if (!frame()) return;
+    }
 }
-bool Application::IsQuitRequested() const
+
+void Application::PumpEvents()
 {
-    impl_->runtime.RequireMainThread();
-    return impl_->runtime.IsQuitRequested();
+    impl_->runtime.PumpEventsAndPublishInput();
 }
+
 void Application::WaitEvents() const
 {
     impl_->runtime.WaitEvents(std::nullopt);
 }
+
 void Application::WaitEvents(double seconds) const
 {
     if (!std::isfinite(seconds) || seconds <= 0) throw ArgumentError("Event wait duration must be finite and positive");
 
     impl_->runtime.WaitEvents(seconds);
 }
+
 void Application::Wake() noexcept
 {
     glfwPostEmptyEvent();
     (void)glfwGetError(nullptr);
 }
+
 double Application::Now()
 {
     return CallWindowApi("glfwGetTime", &glfwGetTime);
 }
-std::optional<int> Application::GetPrimaryRefreshRate()
-{
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
 
-    if (!monitor) return std::nullopt;
-
-    const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
-
-    if (!mode) return std::nullopt;
-
-    return mode->refreshRate;
-}
 Rect Application::GetPrimaryWorkArea()
 {
     auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
@@ -89,13 +97,26 @@ Rect Application::GetPrimaryWorkArea()
     return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height)};
 }
 
+std::optional<int> Application::GetPrimaryRefreshRate()
+{
+    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+
+    if (!monitor) return std::nullopt;
+
+    const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+
+    if (!mode) return std::nullopt;
+
+    return mode->refreshRate;
+}
+
 namespace
 {
 bool dispatching_events = false;
 
 void RequireIdleEventLoop()
 {
-    if (dispatching_events) throw StateError("Cannot poll or wait for events during event dispatch");
+    if (dispatching_events) throw StateError("Cannot pump or wait for events during event dispatch");
 }
 }
 
@@ -134,7 +155,6 @@ struct Runtime::State
         try
         {
             CheckWindowApi("glfwInit");
-            observer.reset(CreateApplicationObserver(Application::Wake));
         }
         catch (...)
         {
@@ -144,16 +164,28 @@ struct Runtime::State
     }
     ~State()
     {
-        // Restore the GLFW application delegate before terminating the GLFW runtime.
-        observer.reset();
         glfwTerminate();
     }
 
-    std::unique_ptr<void, decltype(&DestroyApplicationObserver)> observer{nullptr, DestroyApplicationObserver};
     struct RegisteredWindow
     {
-        WindowEvents* events;
+        std::reference_wrapper<WindowEvents> events;
         std::function<void()> synchronize_drawable_size;
+
+        void FinishEventPump(std::exception_ptr& first_error) const noexcept
+        {
+            try
+            {
+                synchronize_drawable_size();
+            }
+            catch (...)
+            {
+                if (!first_error) first_error = std::current_exception();
+            }
+
+            // Leave this window's deferred callback error queued if this event pump already has an error to report.
+            if (!first_error) first_error = events.get().TakeEventError();
+        }
     };
     std::vector<RegisteredWindow> windows;
     std::weak_ptr<VulkanSharedResources> shared_vulkan_resources;
@@ -178,11 +210,6 @@ Runtime::Runtime()
     }
 }
 
-bool Runtime::IsQuitRequested() const
-{
-    return IsApplicationQuitRequested(state_->observer.get());
-}
-
 std::shared_ptr<VulkanSharedResources> Runtime::AcquireSharedVulkanResources() const
 {
     return state_->shared_vulkan_resources.lock();
@@ -203,7 +230,7 @@ uint64_t Runtime::NextDeviceGeneration()
 void Runtime::RegisterWindow(WindowEvents& events, std::function<void()> synchronize_drawable_size)
 {
     RequireMainThread();
-    state_->windows.push_back({&events, std::move(synchronize_drawable_size)});
+    state_->windows.push_back({events, std::move(synchronize_drawable_size)});
 }
 
 void Runtime::RequireMainThread() const
@@ -218,7 +245,7 @@ bool Runtime::IsMainThread() const noexcept
 
 void Runtime::UnregisterWindow(WindowEvents& events) noexcept
 {
-    const auto entry = std::ranges::find(state_->windows, &events, &State::RegisteredWindow::events);
+    const auto entry = std::ranges::find_if(state_->windows, [&](const auto& window) { return &window.events.get() == &events; });
 
     if (entry != state_->windows.end()) state_->windows.erase(entry);
 }
@@ -234,7 +261,7 @@ void Runtime::WaitEvents(std::optional<double> timeout) const
     else CallWindowApi("glfwWaitEventsTimeout", &glfwWaitEventsTimeout, *timeout);
 }
 
-void Runtime::PollEventsAndPublishInput() const
+void Runtime::PumpEventsAndPublishInput() const
 {
     RequireMainThread();
     RequireIdleEventLoop();
@@ -251,23 +278,32 @@ void Runtime::PollEventsAndPublishInput() const
     // Publish all snapshots first so a size synchronization or callback failure in one window cannot block input for the others.
     for (const auto& window : state_->windows)
     {
-        window.events->input.PublishSnapshot();
+        window.events.get().input.PublishSnapshot();
     }
     for (const auto& window : state_->windows)
     {
-        try
-        {
-            window.synchronize_drawable_size();
-
-            // When an exception is already pending this round, keep other windows' deferred errors for a later poll.
-            if (!first_error) first_error = window.events->TakeEventError();
-        }
-        catch (...)
-        {
-            if (!first_error) first_error = std::current_exception();
-        }
+        window.FinishEventPump(first_error);
     }
 
     if (first_error) std::rethrow_exception(first_error);
+}
+
+void CheckWindowApi(const char* operation)
+{
+    const char* description = nullptr;
+    const int code = glfwGetError(&description);
+    if (code != GLFW_NO_ERROR)
+    {
+        const char* message = description;
+
+        if (!message) message = "Unknown window error";
+
+        throw WindowError(std::string(operation) + ": " + message + " (GLFW " + std::to_string(code) + ")", code);
+    }
+}
+
+void* GetCheckedCocoaWindow(GLFWwindow* window)
+{
+    return CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window);
 }
 }

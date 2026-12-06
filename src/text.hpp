@@ -84,9 +84,9 @@ struct RasterGlyph
     // Pixel offset of the bitmap's top edge from the baseline, positive downward.
     int offset_y = 0;
     // Single-channel coverage bytes packed tightly by row.
-    std::vector<unsigned char> pixels;
+    std::vector<unsigned char> pixels{};
     // Whether the font contains a usable glyph. A blank glyph without ink can still be valid.
-    bool available = true;
+    bool available = false;
 };
 
 // A shaped glyph and its pixel position relative to the line origin and baseline.
@@ -197,7 +197,7 @@ class FontRenderer
 
     struct AtlasPlacement
     {
-        std::size_t page_index;
+        std::size_t page_index = 0;
         PixelRegion region;
     };
 
@@ -222,7 +222,7 @@ class FontRenderer
     // Holds the source text, size and layout to verify hash candidates on a hit.
     struct CachedLayout
     {
-        int font_pixel_size;
+        int font_pixel_size = 0;
         std::string text;
         std::shared_ptr<const TextLayout> layout;
     };
@@ -235,10 +235,9 @@ class FontRenderer
     void AppendGlyphs(SizeCache& cache, int pixel_size, std::span<const GlyphKey> keys);
     // Finds the first requested key missing any subpixel phase.
     static std::optional<GlyphKey> FindMissingGlyph(const SizeCache* cache, std::span<const GlyphKey> keys);
-    // Checks the cached newline marker when the text contains a line break.
-    static std::optional<GlyphKey> FindMissingNewline(const SizeCache* cache, std::string_view text);
-    // Checks each line and the newline codepoint against the current atlas.
-    std::optional<GlyphKey> FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size);
+    // Returns the first missing glyph. When requested, appends validated line layouts, including null entries for empty lines.
+    std::optional<GlyphKey> FindMissingTextGlyph(const SizeCache* cache, std::string_view text, int pixel_size,
+                                                 std::vector<std::shared_ptr<const TextLayout>>* line_layouts = nullptr);
     // Reserves atlas space for a bitmap in the candidate cache, adding a page when existing pages cannot fit.
     AtlasPlacement ReserveAtlasRegion(SizeCache& cache, PixelSize bitmap_size);
     // Places one new glyph phase in a candidate atlas page and appends an upload for that region.

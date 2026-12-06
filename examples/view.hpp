@@ -1,453 +1,244 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <iterator>
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
-#include "button.hpp"
-#include "calculator.hpp"
+#include <vk_window_lib/drawing.hpp>
+#include <vk_window_lib/texture.hpp>
 
-inline constexpr float kTitlebarHeight = 48;
-inline constexpr float kExpandedPaneWidth = 840;
-inline constexpr std::size_t kHistoryLimit = 8;
+#include "life.hpp"
 
-inline vk_window_lib::Rect OutsetForAntialiasing(vk_window_lib::Rect bounds)
-{
-    constexpr float padding = 2;
-    return {bounds.x - padding, bounds.y - padding, bounds.w + 2 * padding, bounds.h + 2 * padding};
-}
-
-enum class Page
-{
-    Calculator,
-    History,
-    Settings,
-};
-
-enum class Command
+enum class Control
 {
     None,
-    TogglePane,
-    OpenHistory,
-    Calculator,
-    History,
-    Settings,
-    Key,
-    Result,
-    ClearHistory,
-    Light,
-    Dark,
+    Pulsars,
+    GliderGun,
+    Blank,
+    Play,
+    Step,
+    Reset,
+    Speed
 };
 
-struct Action
+inline std::optional<Pattern> PresetFor(Control control)
 {
-    Command command = Command::None;
-    std::size_t index = 0;
+    switch (control)
+    {
+    case Control::Pulsars: return Pattern::Pulsars;
+    case Control::GliderGun: return Pattern::GliderGun;
+    case Control::Blank: return Pattern::Blank;
+    default: return std::nullopt;
+    }
+}
 
-    bool operator==(const Action&) const = default;
-};
-
-struct KeySpec
+struct Button
 {
-    char command;
+    Control control;
+    vk_window_lib::Rect bounds;
     std::string_view label;
-    ButtonStyle style;
 };
 
-inline constexpr KeySpec kKeys[] = {
-    {'C', "Clear", ButtonStyle::Operator}, {'\b', {}, ButtonStyle::Operator}, {'/', "÷", ButtonStyle::Operator}, {'7', "7", ButtonStyle::Key},
-    {'8', "8", ButtonStyle::Key},          {'9', "9", ButtonStyle::Key},      {'*', "×", ButtonStyle::Operator}, {'4', "4", ButtonStyle::Key},
-    {'5', "5", ButtonStyle::Key},          {'6', "6", ButtonStyle::Key},      {'-', "−", ButtonStyle::Operator}, {'1', "1", ButtonStyle::Key},
-    {'2', "2", ButtonStyle::Key},          {'3', "3", ButtonStyle::Key},      {'+', "+", ButtonStyle::Operator}, {'~', "±", ButtonStyle::Key},
-    {'0', "0", ButtonStyle::Key},          {'.', ".", ButtonStyle::Key},      {'=', "=", ButtonStyle::Accent},
-};
-
-class View
+struct Layout
 {
-  public:
-    struct Control
+    explicit Layout(vk_window_lib::Size size)
     {
-        Button button;
-        Action action;
-    };
+        constexpr float margin = 24;
+        const float right = size.width - margin;
+        const float footer = size.height - 58;
+        panel = {margin, 120, size.width - 2 * margin, footer - 136};
+        cell_size = std::min((panel.w - 24) / Board::columns, (panel.h - 24) / Board::rows);
+        const float width = Board::columns * cell_size;
+        const float height = Board::rows * cell_size;
+        grid = {panel.GetCenterX() - width / 2, panel.GetCenterY() - height / 2, width, height};
+        buttons = {{{Control::Pulsars, {margin, 74, 84, 32}, "脉冲星"},
+                    {Control::GliderGun, {margin + 90, 74, 104, 32}, "滑翔机枪"},
+                    {Control::Blank, {margin + 200, 74, 72, 32}, "空白"},
+                    {Control::Play, {margin, footer, 112, 38}, "播放"},
+                    {Control::Step, {margin + 122, footer, 80, 38}, "单步"},
+                    {Control::Reset, {margin + 212, footer, 80, 38}, "重置"},
+                    {Control::Speed, {right - 124, footer, 124, 38}, {}}}};
+    }
 
-    View(vk_window_lib::Size size, Page page, bool pane_open, bool dark, const Calculator& calculator, const std::vector<Result>& history)
-        : palette_(kLightPalette)
+    Control HitButton(vk_window_lib::Point position) const
     {
-        if (dark) palette_ = kDarkPalette;
-
-        float rail = 60;
-
-        if (pane_open) rail = 176;
-
-        const vk_window_lib::Rect panel{rail, kTitlebarHeight, size.width - rail - 12, size.height - kTitlebarHeight - 12};
-        const float width = std::min(panel.w - 56, 1060.0f);
-        const vk_window_lib::Rect content{panel.GetCenterX() - width * 0.5f, panel.y + 94, width, panel.h - 116};
-
-        AddSurface(panel, 10, palette_.page, palette_.outline);
-        AddSurface({88, 12, 24, 24}, 6, palette_.accent);
-        icons_.push_back({{100, 24}, Icon::Brand, palette_.accent_text});
-        AddLabel({122, 0, 200, kTitlebarHeight}, "Sum Studio", palette_.text, 14);
-
-        AddNavigation({10, 58, 40, 36}, Icon::Menu, {}, {Command::TogglePane}, false);
-        AddNavigation({10, 106, rail - 20, 40}, Icon::Calculator, "Calculator", {Command::Calculator}, pane_open, page == Page::Calculator);
-        AddNavigation({10, 151, rail - 20, 40}, Icon::History, "History", {Command::History}, pane_open, page == Page::History);
-        AddNavigation({10, size.height - 62, rail - 20, 40}, Icon::Settings, "Settings", {Command::Settings}, pane_open, page == Page::Settings);
-
-        switch (page)
+        for (const auto& button : buttons)
         {
-        case Page::Calculator:
-
-            AddHeading(content, "Calculator", "Standard mode");
-            AddCalculator(content, calculator, history);
-            break;
-
-        case Page::History:
-
-            AddHeading(content, "Calculation history", "Select a result to use it again.");
-            AddHistory(content, history);
-            break;
-
-        case Page::Settings:
-
-            AddHeading(content, "Settings", "Customize the appearance of Sum Studio.");
-            AddSettings(content, dark);
-            break;
+            if (button.bounds.Contains(position)) return button.control;
         }
+        return Control::None;
     }
 
-    const std::vector<Control>& GetControls() const
+    std::optional<Cell> HitCell(vk_window_lib::Point position) const
     {
-        return controls_;
+        if (!grid.Contains(position)) return std::nullopt;
+
+        const int x = static_cast<int>((position.x - grid.x) / cell_size);
+        const int y = static_cast<int>((position.y - grid.y) / cell_size);
+        return Cell{std::min(x, Board::columns - 1), std::min(y, Board::rows - 1)};
     }
 
-    vk_window_lib::Rect GetCalculatorDisplayBounds() const
+    vk_window_lib::Rect CellBounds(Cell cell) const
     {
-        return display_bounds_;
+        return {grid.x + cell.x * cell_size, grid.y + cell.y * cell_size, cell_size, cell_size};
     }
 
-    vk_window_lib::Rect GetRecentResultsBounds() const
-    {
-        return recent_results_bounds_;
-    }
-
-    Action HitTest(vk_window_lib::Point point) const
-    {
-        for (const auto& control : controls_)
-        {
-            if (control.button.bounds.Contains(point.x, point.y)) return control.action;
-        }
-
-        return {};
-    }
-
-    void PrepareText(vk_window_lib::Canvas& canvas, float scale)
-    {
-
-        if (layout_scale_ != scale)
-        {
-            for (auto& label : labels_)
-            {
-                label.font_size = label.requested_size;
-
-                if (label.fit)
-                {
-                    const float width = canvas.MeasureText(label.text, label.font_size).width;
-
-                    if (width > label.bounds.w) label.font_size = std::max(1.0f, std::floor(label.font_size * label.bounds.w / width));
-                }
-
-                const auto metrics = canvas.MeasureText({}, label.font_size);
-                label.top = label.bounds.GetCenterY() - (metrics.ascent + metrics.descent) * 0.5f;
-            }
-            layout_scale_ = scale;
-        }
-
-        // The shared glyph cache can change independently of the layout scale.
-        for (const auto& label : labels_)
-        {
-            canvas.CacheText(label.text, label.font_size);
-        }
-    }
-
-    vk_window_lib::Color GetBackdrop() const
-    {
-        return palette_.backdrop;
-    }
-
-    void Draw(vk_window_lib::Canvas& canvas, Action hovered, Action pressed, Action focused, const std::optional<vk_window_lib::Rect>& region) const
-    {
-        const auto intersects = [&](vk_window_lib::Rect bounds) {
-            if (!region) return true;
-
-            bounds = OutsetForAntialiasing(bounds);
-            return bounds.x < region->GetRight() && bounds.GetRight() > region->x && bounds.y < region->GetBottom() && bounds.GetBottom() > region->y;
-        };
-
-        for (const auto& [bounds, radius, fill, outline] : surfaces_)
-        {
-            if (intersects(bounds)) canvas.DrawRoundedRect(bounds, radius, fill, outline, 1);
-        }
-
-        for (const auto& [button, action] : controls_)
-        {
-            if (!intersects(button.bounds)) continue;
-
-            button.Draw(canvas, palette_, hovered == action, hovered == action && pressed == action, focused == action);
-        }
-
-        for (const auto& [center, icon, color] : icons_)
-        {
-            const vk_window_lib::Rect bounds{center.x - 11, center.y - 11, 22, 22};
-
-            if (intersects(bounds)) DrawIcon(canvas, icon, center, color);
-        }
-
-        // Text ink may extend past the layout box; clipping is handled uniformly by the draw region.
-        for (const auto& label : labels_)
-        {
-            const vk_window_lib::Rect bounds{label.bounds.x, label.top, label.bounds.w, label.bounds.h};
-            canvas.DrawText(bounds, label.text, label.color, label.font_size, label.align);
-        }
-    }
-
-  private:
-    struct Label
-    {
-        vk_window_lib::Rect bounds;
-        std::string text;
-        vk_window_lib::Color color;
-        float requested_size;
-        vk_window_lib::Canvas::Align align;
-        bool fit;
-        float font_size = 0;
-        float top = 0;
-    };
-
-    struct Surface
-    {
-        vk_window_lib::Rect bounds;
-        float radius;
-        vk_window_lib::Color fill;
-        vk_window_lib::Color outline;
-    };
-
-    struct Symbol
-    {
-        vk_window_lib::Point center;
-        Icon icon;
-        vk_window_lib::Color color;
-    };
-
-    void AddLabel(vk_window_lib::Rect bounds, std::string_view text, vk_window_lib::Color color, float size,
-                  vk_window_lib::Canvas::Align align = vk_window_lib::Canvas::Align::Left, bool fit = false)
-    {
-        if (!text.empty()) labels_.push_back({bounds, std::string(text), color, size, align, fit});
-    }
-
-    void AddSurface(vk_window_lib::Rect bounds, float radius, vk_window_lib::Color fill, vk_window_lib::Color outline = {})
-    {
-        surfaces_.push_back({bounds, radius, fill, outline});
-    }
-
-    void AddButton(vk_window_lib::Rect bounds, Action action, std::string_view label, ButtonStyle style, float size, bool selected = false)
-    {
-        controls_.push_back({{bounds, style, selected}, action});
-        vk_window_lib::Color ink = palette_.text;
-
-        if (style == ButtonStyle::Accent) ink = palette_.accent_text;
-
-        AddLabel(bounds, label, ink, size, vk_window_lib::Canvas::Align::Center);
-    }
-
-    void AddNavigation(vk_window_lib::Rect bounds, Icon icon, std::string_view label, Action action, bool expanded, bool selected = false)
-    {
-        controls_.push_back({{bounds, ButtonStyle::Navigation, selected}, action});
-        vk_window_lib::Color ink = palette_.text;
-
-        if (selected) ink = palette_.accent;
-
-        icons_.push_back({{bounds.x + 20, bounds.GetCenterY()}, icon, ink});
-
-        if (expanded) AddLabel({bounds.x + 40, bounds.y, bounds.w - 40, bounds.h}, label, ink, 14);
-    }
-
-    void AddHeading(vk_window_lib::Rect content, std::string_view title, std::string_view subtitle)
-    {
-        AddLabel({content.x, content.y - 78, content.w, 40}, title, palette_.text, 32);
-        AddLabel({content.x, content.y - 38, content.w, 25}, subtitle, palette_.muted, 14);
-    }
-
-    void AddCalculator(vk_window_lib::Rect content, const Calculator& calculator, const std::vector<Result>& history)
-    {
-        constexpr float gap = 6;
-        constexpr float inset = 14;
-        vk_window_lib::Rect deck = content;
-        deck.h = std::min(deck.h, 484.0f);
-
-        constexpr float aside_width = 268;
-        const bool show_aside = content.w >= 700;
-
-        if (show_aside) deck.w -= aside_width + 16;
-
-        AddSurface(deck, 9, palette_.card, palette_.outline);
-        const vk_window_lib::Rect display{deck.x + inset, deck.y + inset, deck.w - inset * 2, 110};
-        display_bounds_ = display;
-        AddSurface(display, 7, palette_.display);
-        const vk_window_lib::Rect expression{display.x + 14, display.y + 11, display.w - 28, 22};
-        const vk_window_lib::Rect readout{display.x + 14, display.y + 31, display.w - 28, 69};
-        vk_window_lib::Color readout_ink = palette_.text;
-
-        if (calculator.HasError()) readout_ink = palette_.error;
-
-        AddLabel(expression, calculator.Expression(), palette_.muted, 14, vk_window_lib::Canvas::Align::Right);
-        AddLabel(readout, calculator.Display(), readout_ink, 52, vk_window_lib::Canvas::Align::Right, true);
-
-        const float key_top = display.GetBottom() + 12;
-        const float key_height = (deck.GetBottom() - inset - key_top - 4 * gap) / 5;
-        const float key_width = (display.w - 3 * gap) / 4;
-        std::size_t cell = 0;
-        for (std::size_t index = 0; index < std::size(kKeys); ++index)
-        {
-            const auto& key = kKeys[index];
-            vk_window_lib::Rect bounds{display.x + static_cast<float>(cell % 4) * (key_width + gap),
-                                       key_top + static_cast<float>(cell / 4) * (key_height + gap), key_width, key_height};
-            ++cell;
-            float font_size = 22;
-
-            if (key.command == 'C')
-            {
-                bounds.w += key_width + gap;
-                font_size = 14;
-                ++cell;
-            }
-
-            if (key.command == '\b') icons_.push_back({{bounds.GetCenterX(), bounds.GetCenterY()}, Icon::Backspace, palette_.text});
-
-            AddButton(bounds, {Command::Key, index}, key.label, key.style, font_size, calculator.IsPending(key.command));
-        }
-
-        if (show_aside)
-        {
-            AddRecent({content.GetRight() - aside_width, deck.y, aside_width, 230}, history);
-            AddShortcuts({content.GetRight() - aside_width, deck.y + 244, aside_width, 146});
-        }
-    }
-
-    void AddRecent(vk_window_lib::Rect card, const std::vector<Result>& history)
-    {
-        recent_results_bounds_ = card;
-        AddSurface(card, 9, palette_.card, palette_.outline);
-        AddLabel({card.x + 16, card.y + 10, card.w - 32, 28}, "Recent results", palette_.text, 16);
-
-        if (history.empty())
-        {
-            const vk_window_lib::Point center{card.GetCenterX(), card.y + 87};
-            AddSurface({center.x - 19, center.y - 19, 38, 38}, 19, palette_.display);
-            icons_.push_back({center, Icon::History, palette_.accent});
-            AddLabel({card.x + 12, card.y + 112, card.w - 24, 24}, "Completed calculations", palette_.muted, 14,
-                     vk_window_lib::Canvas::Align::Center);
-            AddLabel({card.x + 12, card.y + 134, card.w - 24, 24}, "will appear here.", palette_.muted, 14, vk_window_lib::Canvas::Align::Center);
-        }
-
-        for (std::size_t index = 0; index < std::min<std::size_t>(3, history.size()); ++index)
-        {
-            const vk_window_lib::Rect row{card.x + 10, card.y + 44 + static_cast<float>(index) * 46, card.w - 20, 43};
-            controls_.push_back({{row}, {Command::Result, index}});
-            const vk_window_lib::Rect line{row.x + 8, row.y + 2, row.w - 24, 17};
-            AddLabel(line, history[index].expression, palette_.muted, 12, vk_window_lib::Canvas::Align::Left, true);
-            AddLabel({line.x, row.y + 18, line.w, 22}, Calculator::Format(history[index].value), palette_.text, 16);
-        }
-
-        const vk_window_lib::Rect link{card.x + 10, card.GetBottom() - 44, card.w - 20, 34};
-        controls_.push_back({{link}, {Command::OpenHistory}});
-        AddLabel({link.x + 8, link.y, link.w - 28, link.h}, "Open history", palette_.accent, 14);
-        icons_.push_back({{link.GetRight() - 13, link.GetCenterY()}, Icon::Chevron, palette_.accent});
-    }
-
-    void AddShortcuts(vk_window_lib::Rect card)
-    {
-        constexpr std::pair<std::string_view, std::string_view> shortcuts[] = {
-            {"Evaluate", "Enter"},
-            {"Delete digit", "Backspace"},
-            {"Clear display", "Esc"},
-        };
-
-        AddSurface(card, 9, palette_.card, palette_.outline);
-        AddLabel({card.x + 16, card.y + 10, card.w - 32, 28}, "Keyboard shortcuts", palette_.text, 16);
-        float top = card.y + 45;
-        for (const auto& [label, key] : shortcuts)
-        {
-            const vk_window_lib::Rect chip{card.GetRight() - 94, top, 78, 23};
-            AddSurface(chip, 4, palette_.key, palette_.outline);
-            AddLabel(chip, key, palette_.muted, 12, vk_window_lib::Canvas::Align::Center);
-            AddLabel({card.x + 16, top, card.w - 110, 23}, label, palette_.muted, 14);
-            top += 29;
-        }
-    }
-
-    void AddHistory(vk_window_lib::Rect content, const std::vector<Result>& history)
-    {
-        if (history.empty())
-        {
-            AddSurface({content.x, content.y, content.w, 120}, 9, palette_.card, palette_.outline);
-            icons_.push_back({{content.GetCenterX(), content.y + 39}, Icon::History, palette_.accent});
-            AddLabel({content.x, content.y + 59, content.w, 24}, "No completed calculations yet.", palette_.muted, 14,
-                     vk_window_lib::Canvas::Align::Center);
-            return;
-        }
-
-        AddButton({content.GetRight() - 120, content.y - 42, 120, 30}, {Command::ClearHistory}, "Clear history", ButtonStyle::Key, 14);
-        AddSurface({content.x, content.y, content.w, 16 + static_cast<float>(history.size()) * 46}, 9, palette_.card, palette_.outline);
-
-        for (std::size_t index = 0; index < history.size(); ++index)
-        {
-            const vk_window_lib::Rect row{content.x + 8, content.y + 8 + static_cast<float>(index) * 46, content.w - 16, 44};
-            controls_.push_back({{row}, {Command::Result, index}});
-            AddLabel({row.x + 10, row.y, row.w * 0.55f - 15, row.h}, history[index].expression, palette_.muted, 14,
-                     vk_window_lib::Canvas::Align::Left, true);
-            AddLabel({row.x + row.w * 0.55f, row.y, row.w * 0.45f - 34, row.h}, Calculator::Format(history[index].value), palette_.text, 16,
-                     vk_window_lib::Canvas::Align::Right, true);
-            icons_.push_back({{row.GetRight() - 15, row.GetCenterY()}, Icon::Chevron, palette_.muted});
-        }
-    }
-
-    void AddSettings(vk_window_lib::Rect content, bool dark)
-    {
-        vk_window_lib::Rect card{content.x, content.y, content.w, 76};
-        float button_y = card.y + 21;
-
-        if (card.w < 445)
-        {
-            card.h = 112;
-            button_y = card.y + 62;
-        }
-
-        AddSurface(card, 9, palette_.card, palette_.outline);
-        icons_.push_back({{card.x + 23, card.y + 35}, Icon::Appearance, palette_.accent});
-        AddLabel({card.x + 45, card.y + 8, 240, 28}, "Color theme", palette_.text, 16);
-        AddLabel({card.x + 45, card.y + 36, 240, 26}, "Choose a light or dark palette.", palette_.muted, 14);
-        ButtonStyle light_style = ButtonStyle::Accent;
-        ButtonStyle dark_style = ButtonStyle::Key;
-
-        if (dark) std::swap(light_style, dark_style);
-
-        AddButton({card.GetRight() - 168, button_y, 72, 34}, {Command::Light}, "Light", light_style, 14);
-        AddButton({card.GetRight() - 88, button_y, 72, 34}, {Command::Dark}, "Dark", dark_style, 14);
-    }
-
-    Palette palette_;
-    std::vector<Surface> surfaces_;
-    std::vector<Control> controls_;
-    std::vector<Symbol> icons_;
-    std::vector<Label> labels_;
-    vk_window_lib::Rect display_bounds_{};
-    vk_window_lib::Rect recent_results_bounds_{};
-    float layout_scale_ = 0;
+    vk_window_lib::Rect panel, grid;
+    float cell_size;
+    std::array<Button, 7> buttons{};
 };
+
+constexpr vk_window_lib::Color Rgb(unsigned int hex)
+{
+    return {static_cast<float>((hex >> 16) & 255) / 255, static_cast<float>((hex >> 8) & 255) / 255, static_cast<float>(hex & 255) / 255, 1};
+}
+
+inline constexpr auto paper = Rgb(0xf5f5ed), ink = Rgb(0x172f28), muted = Rgb(0x50645a), rule = Rgb(0xc9d1c5);
+inline constexpr auto field = Rgb(0x192e27), lattice = Rgb(0x32483e), live = Rgb(0xc4f48a), accent = Rgb(0x235845);
+
+struct Caption
+{
+    vk_window_lib::Rect bounds;
+    std::string_view text;
+    float size;
+    vk_window_lib::Color color;
+    vk_window_lib::Canvas::Align align = vk_window_lib::Canvas::Align::Left;
+};
+
+inline constexpr float counter_size = 26;
+inline constexpr float button_text_size = 16;
+inline constexpr std::string_view pause_label = "暂停";
+
+struct Speed
+{
+    int generations_per_second;
+    std::string_view label;
+};
+
+inline constexpr std::array<Speed, 3> speeds{{{2, "2 代 / 秒"}, {6, "6 代 / 秒"}, {12, "12 代 / 秒"}}};
+
+inline std::array<Caption, 4> FixedCaptions(const Layout& layout)
+{
+    const float right = layout.panel.GetRight();
+    return {{{{24, 12, 250, 50}, "康威生命游戏", 34, ink},
+             {{right - 182, 8, 96, 19}, "代数", 13, muted},
+             {{right - 76, 8, 76, 19}, "活细胞", 13, muted},
+             {{right - 265, 74, 265, 32}, "点击或拖动格子以绘制和擦除", 15, muted, vk_window_lib::Canvas::Align::Right}}};
+}
+
+inline void PrepareText(vk_window_lib::Canvas& canvas, const Layout& layout)
+{
+    for (const auto& caption : FixedCaptions(layout))
+    {
+        canvas.CacheText(caption.text, caption.size);
+    }
+    for (const auto& button : layout.buttons)
+    {
+        if (!button.label.empty()) canvas.CacheText(button.label, button_text_size);
+    }
+    canvas.CacheText(pause_label, button_text_size);
+    for (const auto& speed : speeds)
+    {
+        canvas.CacheText(speed.label, button_text_size);
+    }
+    canvas.CacheText("0123456789", counter_size);
+}
+
+inline void DrawCaption(vk_window_lib::Canvas& canvas, const Caption& caption)
+{
+    const vk_window_lib::Point origin{caption.bounds.x, caption.bounds.GetCenterY() - caption.size / 2};
+    canvas.DrawText(origin, caption.bounds.w, caption.text, caption.color, caption.size, caption.align);
+}
+
+inline void DrawGridBackground(vk_window_lib::Canvas& canvas, const Layout& layout, const vk_window_lib::Texture& background)
+{
+    canvas.RedrawTexture(background);
+    const vk_window_lib::Rect grid{layout.grid.x - layout.panel.x, layout.grid.y - layout.panel.y, layout.grid.w, layout.grid.h};
+    canvas.DrawRoundedRect({0, 0, layout.panel.w, layout.panel.h}, 12, field);
+    for (int x = 0; x <= Board::columns; ++x)
+    {
+        canvas.DrawRect({grid.x + x * layout.cell_size, grid.y, 1, grid.h + 1}, lattice);
+    }
+    for (int y = 0; y <= Board::rows; ++y)
+    {
+        canvas.DrawRect({grid.x, grid.y + y * layout.cell_size, grid.w + 1, 1}, lattice);
+    }
+    (void)canvas.Present();
+}
+
+inline void DrawCells(vk_window_lib::Canvas& canvas, const Layout& layout, const Board& board, std::optional<Cell> hovered)
+{
+    for (int y = 0; y < Board::rows; ++y)
+    {
+        for (int x = 0; x < Board::columns; ++x)
+        {
+            if (!board.Alive({x, y})) continue;
+
+            const auto box = layout.CellBounds({x, y});
+            canvas.DrawRoundedRect({box.x + 1, box.y + 1, box.w - 1, box.h - 1}, 2, live);
+        }
+    }
+
+    if (hovered) canvas.DrawRoundedOutline(layout.CellBounds(*hovered), 2, vk_window_lib::color_white, 1);
+}
+
+inline bool Draw(vk_window_lib::Canvas& canvas, const Layout& layout, const vk_window_lib::Texture& grid_background, const Board& board,
+                 Pattern pattern, bool playing, std::string_view speed_label, vk_window_lib::Point pointer, Control pressed)
+{
+    if (!canvas.Redraw(paper)) return false;
+
+    canvas.DrawRect({24, 64, layout.panel.w, 1}, rule);
+    canvas.DrawTexture(layout.panel, grid_background);
+    DrawCells(canvas, layout, board, layout.HitCell(pointer));
+    for (const auto& caption : FixedCaptions(layout))
+    {
+        DrawCaption(canvas, caption);
+    }
+    const float right = layout.panel.GetRight();
+    DrawCaption(canvas, {{right - 182, 24, 96, 36}, std::to_string(board.Generation()), counter_size, ink});
+    DrawCaption(canvas, {{right - 76, 24, 76, 36}, std::to_string(board.Population()), counter_size, ink});
+    for (const auto& button : layout.buttons)
+    {
+        const bool hot = button.bounds.Contains(pointer);
+        auto fill = paper;
+
+        if (PresetFor(button.control) == pattern) fill = Rgb(0xdae9cf);
+
+        if (hot) fill = Rgb(0xe1e7d9);
+
+        if (hot && pressed == button.control) fill = Rgb(0xcbd9c1);
+
+        if (button.control == Control::Play)
+        {
+            fill = accent;
+
+            if (hot) fill = Rgb(0x306b54);
+
+            if (hot && pressed == button.control) fill = ink;
+        }
+        canvas.DrawRoundedRect(button.bounds, 8, fill, {.color = rule});
+        Caption caption{button.bounds, button.label, button_text_size, ink, vk_window_lib::Canvas::Align::Center};
+
+        if (button.control == Control::Speed) caption.text = speed_label;
+
+        if (button.control == Control::Play)
+        {
+            const float x = button.bounds.x + 23, y = button.bounds.GetCenterY();
+            caption.bounds.x += 13;
+            caption.bounds.w -= 13;
+            caption.color = vk_window_lib::color_white;
+            if (playing)
+            {
+                caption.text = pause_label;
+                canvas.DrawRect({x, y - 5, 3, 10}, live);
+                canvas.DrawRect({x + 5, y - 5, 3, 10}, live);
+            }
+
+            else canvas.DrawTriangle({x, y - 6}, {x + 9, y}, {x, y + 6}, live);
+        }
+        DrawCaption(canvas, caption);
+    }
+    return canvas.Present() == vk_window_lib::Canvas::PresentResult::Presented;
+}

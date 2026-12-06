@@ -13,6 +13,125 @@
 
 namespace vk_window_lib
 {
+Point::Point(float x, float y) : x(x), y(y) {}
+
+Point Point::operator+(Point o) const
+{
+    return {x + o.x, y + o.y};
+}
+
+Rect::Rect(float x, float y, float w, float h) : x(x), y(y), w(w), h(h) {}
+
+Rect Rect::FromSize(float w, float h)
+{
+    return Rect{0.0f, 0.0f, w, h};
+}
+
+Point Rect::GetTopLeft() const
+{
+    return {x, y};
+}
+
+float Rect::GetRight() const
+{
+    return x + w;
+}
+
+float Rect::GetBottom() const
+{
+    return y + h;
+}
+
+float Rect::GetCenterX() const
+{
+    return x + w * 0.5f;
+}
+
+float Rect::GetCenterY() const
+{
+    return y + h * 0.5f;
+}
+
+bool Rect::Contains(Point point) const
+{
+    return Contains(point.x, point.y);
+}
+
+bool Rect::Contains(float px, float py) const
+{
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+bool Transform2D::IsIdentity() const noexcept
+{
+    return m00 == 1 && m01 == 0 && m10 == 0 && m11 == 1 && tx == 0 && ty == 0;
+}
+
+bool Transform2D::TryInvert(Transform2D& inverse) const noexcept
+{
+    for (const float value : {m00, m01, m10, m11, tx, ty})
+    {
+        if (!std::isfinite(value)) return false;
+    }
+    const double determinant = double(m00) * m11 - double(m01) * m10;
+
+    if (determinant == 0) return false;
+
+    const std::array<double, 6> values{m11 / determinant,
+                                       -m01 / determinant,
+                                       -m10 / determinant,
+                                       m00 / determinant,
+                                       (double(m01) * ty - double(m11) * tx) / determinant,
+                                       (double(m10) * tx - double(m00) * ty) / determinant};
+    for (const double value : values)
+    {
+        if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) return false;
+    }
+    inverse = {float(values[0]), float(values[1]), float(values[2]), float(values[3]), float(values[4]), float(values[5])};
+    return true;
+}
+
+Point Transform2D::ToTransformed(Point point) const
+{
+    RequireTransform(*this);
+    RequirePoint(point);
+    return {ToTransformFloat(double(m00) * point.x + double(m01) * point.y + tx),
+            ToTransformFloat(double(m10) * point.x + double(m11) * point.y + ty)};
+}
+
+Transform2D Transform2D::Translation(float x, float y)
+{
+    RequirePoint({x, y});
+    return {.tx = x, .ty = y};
+}
+
+Transform2D Transform2D::Rotation(float degrees)
+{
+    RequireFinite(degrees);
+    const double angle = std::remainder(double(degrees), 360.0) * std::numbers::pi / 180;
+    const float cosine = static_cast<float>(std::cos(angle));
+    const float sine = static_cast<float>(std::sin(angle));
+    return {cosine, -sine, sine, cosine, 0, 0};
+}
+
+Transform2D Transform2D::Scale(float x, float y)
+{
+    RequirePoint({x, y});
+    return {.m00 = x, .m11 = y};
+}
+
+Transform2D Transform2D::operator*(const Transform2D& other) const
+{
+    RequireTransform(*this);
+    RequireTransform(other);
+    return {ToTransformFloat(double(m00) * other.m00 + double(m01) * other.m10),
+            ToTransformFloat(double(m00) * other.m01 + double(m01) * other.m11),
+            ToTransformFloat(double(m10) * other.m00 + double(m11) * other.m10),
+            ToTransformFloat(double(m10) * other.m01 + double(m11) * other.m11),
+            ToTransformFloat(double(m00) * other.tx + double(m01) * other.ty + tx),
+            ToTransformFloat(double(m10) * other.tx + double(m11) * other.ty + ty)};
+}
+
 std::array<Point, 4> GetRectCorners(Rect rect)
 {
     const float right = rect.GetRight();
@@ -117,128 +236,14 @@ bool PixelRegionFits(PixelRegion region, PixelSize target) noexcept
            region.width <= target.width - region.x && region.height <= target.height - region.y;
 }
 
-bool Transform2D::IsIdentity() const noexcept
-{
-    return m00 == 1 && m01 == 0 && m10 == 0 && m11 == 1 && tx == 0 && ty == 0;
-}
-
-bool Transform2D::TryInvert(Transform2D& inverse) const noexcept
-{
-    for (const float value : {m00, m01, m10, m11, tx, ty})
-    {
-        if (!std::isfinite(value)) return false;
-    }
-    const double determinant = double(m00) * m11 - double(m01) * m10;
-
-    if (determinant == 0) return false;
-
-    const std::array<double, 6> values{m11 / determinant,
-                                       -m01 / determinant,
-                                       -m10 / determinant,
-                                       m00 / determinant,
-                                       (double(m01) * ty - double(m11) * tx) / determinant,
-                                       (double(m10) * tx - double(m00) * ty) / determinant};
-    for (const double value : values)
-    {
-        if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) return false;
-    }
-    inverse = {float(values[0]), float(values[1]), float(values[2]), float(values[3]), float(values[4]), float(values[5])};
-    return true;
-}
-
-Point Transform2D::ToTransformed(Point point) const
-{
-    RequireTransform(*this);
-    RequirePoint(point);
-    return {ToTransformFloat(double(m00) * point.x + double(m01) * point.y + tx),
-            ToTransformFloat(double(m10) * point.x + double(m11) * point.y + ty)};
-}
-
-Transform2D Transform2D::Translation(float x, float y)
-{
-    RequirePoint({x, y});
-    return {.tx = x, .ty = y};
-}
-
-Transform2D Transform2D::Rotation(float degrees)
-{
-    RequireFinite(degrees);
-    const double angle = std::remainder(double(degrees), 360.0) * std::numbers::pi / 180;
-    const float cosine = static_cast<float>(std::cos(angle));
-    const float sine = static_cast<float>(std::sin(angle));
-    return {cosine, -sine, sine, cosine, 0, 0};
-}
-
-Transform2D Transform2D::Scale(float x, float y)
-{
-    RequirePoint({x, y});
-    return {.m00 = x, .m11 = y};
-}
-
-Transform2D Transform2D::operator*(const Transform2D& other) const
-{
-    RequireTransform(*this);
-    RequireTransform(other);
-    return {ToTransformFloat(double(m00) * other.m00 + double(m01) * other.m10),
-            ToTransformFloat(double(m00) * other.m01 + double(m01) * other.m11),
-            ToTransformFloat(double(m10) * other.m00 + double(m11) * other.m10),
-            ToTransformFloat(double(m10) * other.m01 + double(m11) * other.m11),
-            ToTransformFloat(double(m00) * other.tx + double(m01) * other.ty + tx),
-            ToTransformFloat(double(m10) * other.tx + double(m11) * other.ty + ty)};
-}
-
-Point::Point(float x, float y) : x(x), y(y) {}
-
-Point Point::operator+(Point o) const
-{
-    return {x + o.x, y + o.y};
-}
-
-Rect::Rect(float x, float y, float w, float h) : x(x), y(y), w(w), h(h) {}
-
-Rect Rect::FromSize(float w, float h)
-{
-    return Rect{0.0f, 0.0f, w, h};
-}
-
-Point Rect::GetTopLeft() const
-{
-    return {x, y};
-}
-
-float Rect::GetRight() const
-{
-    return x + w;
-}
-
-float Rect::GetBottom() const
-{
-    return y + h;
-}
-
-float Rect::GetCenterX() const
-{
-    return x + w * 0.5f;
-}
-
-float Rect::GetCenterY() const
-{
-    return y + h * 0.5f;
-}
-
-bool Rect::Contains(float px, float py) const
-{
-    return px >= x && px < x + w && py >= y && py < y + h;
-}
-
 // Limits the number of generated mesh vertices. Scan rows and pixel work are bounded by separate budgets.
 static constexpr std::size_t kMaxCoverageVertices = 786432;
 static constexpr std::size_t kMaxCoverageWork = std::size_t{8} * 1024 * 1024;
 
 struct CoveragePoint
 {
-    double x;
-    double y;
+    double x = 0.0;
+    double y = 0.0;
 };
 
 struct CoveragePolygon

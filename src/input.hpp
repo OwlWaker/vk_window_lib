@@ -2,12 +2,10 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -44,9 +42,6 @@ template <class Function, class... Args> auto CallWindowApi(const char* operatio
     }
 }
 
-class WindowEvents;
-struct VulkanSharedResources;
-
 // Records and restores the native event dispatch context, preventing event loop reentry or object destruction during dispatch.
 class EventDispatchScope
 {
@@ -67,67 +62,28 @@ class EventDispatchScope
     bool was_dispatching_;
 };
 
-// Owns the GLFW runtime shared by all Application and Window instances.
-class Runtime
-{
-  public:
-    // Acquires the process-wide runtime state on the creating thread.
-    Runtime();
-    Runtime(const Runtime&) = delete;
-    Runtime& operator=(const Runtime&) = delete;
-
-    // Registers borrowed event state and the window's size synchronization until UnregisterWindow.
-    void RegisterWindow(WindowEvents& events, std::function<void()> synchronize_drawable_size);
-    // Removes a window being destroyed so later polls no longer access it.
-    void UnregisterWindow(WindowEvents& events) noexcept;
-    // Pumps GLFW events, publishes input for all windows and finally reports the first pending exception.
-    void PollEventsAndPublishInput() const;
-    // Waits for GLFW events; an empty timeout means no time limit. Waiting never publishes snapshots.
-    void WaitEvents(std::optional<double> timeout) const;
-    // Rejects event loop calls from threads other than the creator.
-    // Throws UsageError if the current thread did not create the runtime.
-    void RequireMainThread() const;
-    // Reports whether the calling thread owns the runtime without throwing.
-    bool IsMainThread() const noexcept;
-
-    // Reads the quit flag recorded by the native application observer.
-    bool IsQuitRequested() const;
-
-    // Borrows the most recently published shared Vulkan device group.
-    std::shared_ptr<VulkanSharedResources> AcquireSharedVulkanResources() const;
-    // Publishes the shared Vulkan device group for later windows.
-    void PublishSharedVulkanResources(std::shared_ptr<VulkanSharedResources> resources);
-    // Reserves a monotonic generation for a new shared device.
-    uint64_t NextDeviceGeneration();
-
-  private:
-    struct State;
-
-    std::shared_ptr<State> state_;
-};
-
 // Accumulates native input and publishes snapshots that stay stable for one main-loop iteration.
 class InputState
 {
   public:
-    // Writes a logical key's hold state and edges into the pending snapshot.
+    // Writes a physical key's hold state and edges into the pending snapshot.
     void RecordKey(Input::Key key, bool press, bool release);
     // Writes a mouse button's hold state and edges into the pending snapshot.
     void RecordMouseButton(Input::MouseButton button, bool press, bool release);
-    // Appends a committed Unicode codepoint to the pending text.
+    // Encodes one committed Unicode scalar into the pending UTF-8 text.
     void RecordText(char32_t codepoint);
     // Accumulates both axes of one native scroll event.
-    void RecordScroll(Point delta);
+    void RecordScroll(Point delta, bool precise);
     // Publishes pending input, keeping hold states for the next round and clearing transient values.
     void PublishSnapshot();
     // Clears unpublished hold and transient input, used when the window loses focus.
     void ClearPendingInput();
 
     // Returns a view of the text from the latest published round; valid until the next publish.
-    std::u32string_view GetTextInput() const;
+    std::string_view GetTextInput() const;
     // Returns the total two-axis scroll from the latest published round.
-    Point GetScrollDelta() const;
-    // Looks up a logical key's state in the published snapshot.
+    Input::ScrollDelta GetScrollDelta() const;
+    // Looks up a physical key's state in the published snapshot.
     const Input::State& GetKeyState(Input::Key key) const;
     // Looks up a mouse button's state in the published snapshot.
     const Input::State& GetMouseButtonState(Input::MouseButton button) const;
@@ -137,11 +93,11 @@ class InputState
     {
         std::array<Input::State, static_cast<std::size_t>(Input::Key::Count)> keys{};
         std::array<Input::State, static_cast<std::size_t>(Input::MouseButton::Count)> buttons{};
-        Point scroll{};
-        std::u32string text;
+        Input::ScrollDelta scroll{};
+        std::string text;
     };
 
-    // Updated continuously by native callbacks and published on the next poll.
+    // Updated continuously by native callbacks and published by the next PumpEvents call.
     Snapshot pending_;
     // Input published in the previous round; fixed for the duration of queries.
     Snapshot current_;
@@ -173,13 +129,13 @@ class WindowEvents
     // Installs the GLFW callbacks and binds this object as the user pointer.
     void BindNativeCallbacks();
     // Removes the front event; returns false when the queue is empty.
-    bool PollEvent(Input::Event& event);
+    bool NextEvent(Input::Event& event);
     // Queues a close request in this window's event queue.
     void RequestClose();
     // Returns the number of dropped events in the event queue.
     std::size_t GetDroppedEventCount() const noexcept;
 
-    // Maps a GLFW key to a logical key, updates pending state and dispatches KeyPress or KeyRelease.
+    // Maps a GLFW key to a physical key, updates pending state and dispatches KeyPress or KeyRelease.
     // `key` — GLFW key code.
     // `scancode` — GLFW scancode, unused by this implementation.
     // `action` — Press, release or system auto-repeat. Repeats only dispatch events.
@@ -188,7 +144,7 @@ class WindowEvents
     // Records a supported mouse button press or release and dispatches the matching event with the event position.
     // `button` — GLFW mouse button code.
     // `action` — Press or release.
-    // `mods` — GLFW modifier key bit mask; this callback does not place it in the event payload.
+    // `mods` — GLFW modifier key bit mask at the time of the button event.
     void OnMouseButton(int button, int action, int mods);
     // Writes the Unicode codepoint submitted by GLFW to the input buffer and dispatches TextInput.
     void OnCharacter(unsigned int codepoint);
@@ -222,7 +178,7 @@ class WindowEvents
 
   private:
     // Finds the instance from the GLFW user pointer and invokes the member handler. C callbacks cannot propagate exceptions, so the exception is
-    // saved for the global poll to rethrow.
+    // saved for PumpEvents to rethrow.
     template <auto Handler, class... Args> static void DispatchNativeCallback(GLFWwindow* handle, Args... args) noexcept
     {
         auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(handle));

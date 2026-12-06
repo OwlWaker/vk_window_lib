@@ -32,9 +32,10 @@ class Texture
     bool IsValid() const noexcept;
     // Reads the texture's pixel size. An empty handle returns a zero size.
     PixelSize GetSize() const;
-    // Reads the device that created the texture. An empty handle returns an empty device.
-    const GraphicsDevice& GetDevice() const noexcept;
-    // Replaces one region of the texture with RGBA8 pixels and rebuilds the mip chain when needed.
+    // Returns a shared device handle by value. An empty texture returns an empty device.
+    GraphicsDevice GetDevice() const noexcept;
+    // Replaces one region of an uploaded texture with RGBA8 pixels and rebuilds the mip chain when needed. Render textures reject CPU updates.
+    // Draws recorded before the update in a frame that has yet to be submitted also sample the updated pixels.
     // `region` — Target pixel region, which must lie entirely inside the texture.
     // `rgba8` — Tightly packed RGBA8 pixels with the origin at the region's top-left.
     // Throws UsageError if the texture is invalid, the region is out of bounds, or the pixel count does not match.
@@ -78,12 +79,12 @@ class Texture::LoadTask
 
     // Queries whether the task holds a background decode.
     bool IsValid() const noexcept;
-    // Queries whether decoding has completed, without waiting or rethrowing decode exceptions.
+    // Queries whether decoding has completed, without waiting or rethrowing decode exceptions. An empty or consumed task raises StateError.
     bool IsReady() const;
     // Waits for decoding to complete and creates the texture on the calling thread.
     // Throws Error if decoding or texture creation failed.
     Texture Wait(const GraphicsDevice& device);
-    // Creates the texture if decoding has completed, otherwise returns an empty value.
+    // Returns empty while decoding. An empty or consumed task raises StateError. A ready task uploads on the device's owning thread.
     // Throws Error if decoding or texture creation failed.
     std::optional<Texture> TryTake(const GraphicsDevice& device);
 

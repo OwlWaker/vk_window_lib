@@ -17,9 +17,10 @@ class Input
     Input(const Input&) = delete;
     Input& operator=(const Input&) = delete;
 
-    // Logical key identifiers used by the library. Count is used only to compute the number of entries.
+    // Physical key identifiers named for the standard US keyboard layout. Count is used only to compute the number of entries.
     enum class Key
     {
+        None = -1,
         Escape,
         Space,
         Enter,
@@ -107,6 +108,7 @@ class Input
     // Mouse button identifiers that can be queried. Count is used only to compute the number of entries.
     enum class MouseButton
     {
+        None = -1,
         Left,
         Right,
         Middle,
@@ -124,12 +126,20 @@ class Input
         bool released = false;
     };
 
+    // Two-axis totals in native scroll direction, accumulated separately in their original units.
+    struct ScrollDelta
+    {
+        Point precise_points{};
+        Point wheel_steps{};
+    };
+
     // One notification payload in the event queue.
     struct Event
     {
-        // Identifies the event source and the WindowEvent fields that can be read.
+        // Identifies the event and the payload fields it carries.
         enum class Type
         {
+            None = -1,
             PointerMove,
             MousePress,
             MouseRelease,
@@ -154,24 +164,24 @@ class Input
         };
 
         // Event category, which determines the payload.
-        Type type = Type::Refresh;
-        // Logical coordinates within the window when pointer, mouse button, scroll, and key events occur.
+        Type type = Type::None;
+        // Window logical coordinates for pointer, mouse button and scroll events. Key callbacks sample the current pointer position.
         Point position{};
         // Mouse button that raised MousePress or MouseRelease.
-        MouseButton button = MouseButton::Left;
+        MouseButton button = MouseButton::None;
         // Scroll delta in the native direction. Precise gestures are measured in logical points and ordinary wheels in steps.
         Point scroll{};
         // Whether Scroll provides a precise delta.
         bool precise = false;
-        // Logical key that received KeyPress or KeyRelease.
-        Key key = Key::Escape;
-        // Whether Shift was held when the event fired.
+        // Physical key that received KeyPress or KeyRelease.
+        Key key = Key::None;
+        // Whether Shift was held at a key or mouse button event.
         bool shift = false;
-        // Whether Control was held when the event fired.
+        // Whether Control was held at a key or mouse button event.
         bool control = false;
-        // Whether Alt or Option was held when the event fired.
+        // Whether Alt or Option was held at a key or mouse button event.
         bool alt = false;
-        // Whether Super or Command was held when the event fired.
+        // Whether Super or Command was held at a key or mouse button event.
         bool super = false;
         // Whether KeyPress came from system auto-repeat.
         bool repeat = false;
@@ -184,26 +194,26 @@ class Input
         // Physical pixel size for FramebufferResized events.
         PixelSize pixel_size{};
         // Horizontal and vertical display scale factors for ContentScaleChanged events.
-        Point content_scale{};
+        Point content_scale{1, 1};
     };
 
-    // Retrieves the next event from this window's event queue.
+    // Removes the next event from this window's queue. The caller decides how to handle CloseRequested.
     // Returns true when the queue is not empty, writing the event to the parameter; false when the queue is empty.
     // Throws UsageError if called from another thread.
-    // Events are collected in native callbacks by Application::PollEvents, WaitEvents, or window operations.
-    bool PollEvent(Event& event);
+    // Events are collected in native callbacks by Application::PumpEvents, WaitEvents, or window operations.
+    bool NextEvent(Event& event);
 
-    // Retrieves the next event from this window's event queue.
+    // Removes the next event from this window's queue. The caller decides how to handle CloseRequested.
     // Returns the event when the queue is not empty, otherwise an empty value.
     // Throws UsageError if called from another thread.
-    std::optional<Event> PollEvent();
+    std::optional<Event> NextEvent();
 
     // Queries whether the pointer is currently over the window's content area.
     bool IsHovered() const;
 
-    // Reads the most recently published committed Unicode code points, including repeated input.
-    // Returns a borrowed view of the window's text buffer, valid until the next global PollEvents or until the window is destroyed.
-    std::u32string_view GetTextInput() const;
+    // Reads committed UTF-8 text from the latest snapshot, including repeated input. The view size is measured in bytes.
+    // Returns a borrowed view of the window's text buffer, valid until the next global PumpEvents or until the window is destroyed.
+    std::string_view GetTextInput() const;
 
     // Reads the pointer position in logical coordinates relative to the content area's top-left corner, possibly outside the content area.
     Point GetMousePosition() const;
@@ -211,9 +221,8 @@ class Input
     // Converts the current mouse position with the current display scale, matching the logical-to-pixel mapping used by drawing.
     Point GetMousePixelPosition() const;
 
-    // Reads the cumulative scroll delta published by the last poll. Units depend on the native scroll type and can be distinguished from individual
-    // Scroll events.
-    Point GetScrollDelta() const;
+    // Reads the precise gesture points and ordinary wheel steps accumulated for the latest snapshot.
+    ScrollDelta GetScrollDelta() const;
 
     // Reads the number of events dropped by this window because of the event queue capacity limit.
     // Call on the main thread.
@@ -223,6 +232,16 @@ class Input
     State GetState(Key key) const;
     // Reads the held, pressed, and released flags for a mouse button in the latest input snapshot.
     State GetState(MouseButton button) const;
+
+    // Read button edges and held states from the current frame without consuming them.
+    bool IsKeyPressed(Key key) const;
+    bool IsKeyDown(Key key) const;
+    bool IsKeyReleased(Key key) const;
+    bool IsKeyUp(Key key) const;
+    bool IsMouseButtonPressed(MouseButton button) const;
+    bool IsMouseButtonDown(MouseButton button) const;
+    bool IsMouseButtonReleased(MouseButton button) const;
+    bool IsMouseButtonUp(MouseButton button) const;
 
   private:
     friend class Window;

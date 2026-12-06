@@ -94,7 +94,7 @@ class Window
         State state = State::FollowsWindowActiveState;
         // Whether to use the emphasized appearance; applies only to non-Glass materials.
         bool emphasized = false;
-        // Corner radius; zero means no masking.
+        // Requested radius in logical points. Zero disables masking, and the native effect applies at most 1024 points.
         float corner_radius = 0.0f;
         // Uses the clearer Glass style; ignored by other materials.
         bool clear_glass = false;
@@ -112,7 +112,7 @@ class Window
         // Initial content area height; must be a positive number of logical points.
         int height = 450;
         // Initial system title; must not contain NUL.
-        std::string title = "VK Window Lib";
+        std::string title = "VK Window Lib Demo";
         // Optional screen logical coordinates for the content area's top-left corner. An empty value lets the system choose the position.
         std::optional<Point> position = std::nullopt;
         // Constraints shared by interactive resizing and programmatic content area resizing.
@@ -133,20 +133,21 @@ class Window
         bool maximized = false;
         // Whether to use the system title bar and border.
         bool decorated = true;
-        // Whether to show title text in the title bar, independent of the title value stored by the system. Always hidden when transparent is true.
+        // Whether to show title text in the title bar, independent of the title value stored by the system.
         bool title_visible = true;
+        // Whether the system title bar background is transparent on a decorated window.
+        bool titlebar_transparent = false;
         // Whether to show the system window buttons (macOS traffic lights). Has no effect when decorated is false.
         bool window_controls_visible = true;
-        // Whether the content area extends into the title bar. Requires a decorated window. Enabled automatically when transparent is true.
+        // Whether the content area extends into the title bar. Requires a decorated window.
         bool full_size_content = false;
         // Hit region for the custom-drawn title bar, in content area logical coordinates. Disabled when width or height is not positive.
         Rect titlebar_region{};
         // Whether the system draws an outer shadow for the window.
         bool shadow = true;
-        // Whether transparent framebuffer pixels let content below the window show through. When enabled, the system title bar background and title
-        // text are hidden; enabled automatically when backdrop is not None.
+        // Whether transparent framebuffer pixels let content below the window show through.
         bool transparent = false;
-        // Window backdrop effect; a non-None value implies a transparent framebuffer and hides the title bar.
+        // Window backdrop effect. A material other than None requires transparent to be true.
         Backdrop backdrop{};
         // Whether to wait for vertical sync. When disabled, immediate present mode is preferred, falling back to FIFO if necessary.
         bool vsync = true;
@@ -154,7 +155,7 @@ class Window
         Canvas::Font font{};
         // Shared graphics device to use; an empty handle means a shared device is acquired or created automatically.
         GraphicsDevice device{};
-        // Per-window event queue capacity; the oldest event is dropped when the limit is reached.
+        // Maximum queued events. On overflow the oldest is dropped, except that a CloseRequested at the front displaces the incoming event.
         std::size_t event_queue_capacity = 4096;
     };
 
@@ -176,17 +177,24 @@ class Window
 
     Window& operator=(const Window&) = delete;
 
-    // Reads the shared graphics device handle used by this window.
-    GraphicsDevice GetGraphicsDevice() const;
+    // Borrows the drawing interface for this window's lifetime.
+    Canvas& GetCanvas() noexcept;
+    const Canvas& GetCanvas() const noexcept;
 
-    // Enqueues a CloseRequested event in this window's event queue.
+    // Borrows the input interface for this window's lifetime.
+    Input& GetInput() noexcept;
+    const Input& GetInput() const noexcept;
+
+    // Reads the shared graphics device handle used by this window.
+    GraphicsDevice GetDevice() const;
+
+    // Returns a borrowed NSWindow pointer for native integration.
+    // Returns the handle as void*, valid until the Window is destroyed.
+    void* GetNativeHandle() const;
+
+    // Requests closure and wakes the event loop. Consecutive queued CloseRequested events coalesce.
     // Throws UsageError if called from another thread.
     void RequestClose();
-
-    // Sets a callback for AppKit interactive resizing; the callback runs synchronously inside the native size-change callback.
-    // The callback may call Redraw, Draw*, and Present directly; exceptions are reported later at the next Application::PollEvents.
-    // Replacing or clearing a running callback takes effect for subsequent resize events.
-    void SetLiveResizeCallback(std::function<void()> callback);
 
     // Shows the native window.
     // `activate` — Whether to activate the window when showing it.
@@ -195,9 +203,15 @@ class Window
     // Hides the window from the screen.
     void Hide();
 
+    // Queries whether the window is shown.
+    bool IsVisible() const;
+
     // Activates a window that is already shown.
     // Throws UsageError if the window has not been shown yet.
     void Focus();
+
+    // Queries whether the window currently has keyboard focus.
+    bool IsFocused() const;
 
     // Requests a one-time attention prompt from the system.
     void RequestAttention();
@@ -211,26 +225,68 @@ class Window
     // Restores a minimized or maximized window to its normal state.
     void Restore();
 
+    // Queries whether the native window is minimized.
+    bool IsMinimized() const;
+
+    // Queries whether the native window is maximized.
+    bool IsMaximized() const;
+
+    // Queries whether this window is in system full-screen mode.
+    bool IsFullscreen() const;
+
     // Switches between the normal and floating native window levels.
     void SetFloating(bool enabled);
+
+    // Queries whether the window is at the floating native level.
+    bool IsFloating() const;
 
     // Changes the user's permission to resize from the edges. A maximized window is restored before disabling.
     // Call only when the window is in windowed mode.
     void SetResizable(bool enabled);
 
+    // Queries whether the user can resize the window by dragging its edges.
+    bool IsResizable() const;
+
     // Sets whether this window passes pointer input to windows below.
     void SetMousePassthrough(bool enabled);
+
+    // Queries whether the window's pointer input is passed to windows below.
+    bool IsMousePassthrough() const;
 
     // Moves the content area's top-left corner to the given screen logical coordinates.
     // Call only when the window is in windowed mode.
     void Move(int x, int y);
+    // Accepts finite logical coordinates in the integer range, truncated toward zero.
+    void Move(Point position);
+
+    // Reads the content area's top-left corner in screen logical coordinates; coordinates may be negative.
+    Point GetPosition() const;
 
     // Adjusts the content area's logical width and height.
     // Call only in windowed mode, with positive dimensions that satisfy the current limits.
     void Resize(int width, int height);
+    // Truncates finite logical dimensions in the integer range toward zero before checking size limits.
+    void Resize(Size size);
+
+    // Reads the logical size of the window's content area.
+    Size GetSize() const;
+
+    // Reads the framebuffer's current physical pixel size. Canvas::GetCanvasSize reads the drawing and readback extent.
+    PixelSize GetFramebufferSize() const;
+
+    // Reads the native window's current logical-point-to-pixel display scale.
+    float GetDisplayScale() const;
 
     // Sets logical size limits for the content area. In windowed mode the current size is clamped as well.
     void SetSizeLimits(const SizeLimits& limits);
+
+    // Reads the content area's current logical width and height limits.
+    SizeLimits GetSizeLimits() const;
+
+    // Sets a callback for AppKit interactive resizing; the callback runs synchronously inside the native size-change callback.
+    // The callback may call Redraw, Draw*, and Present directly; exceptions are reported later at the next Application::PumpEvents.
+    // Replacing or clearing a running callback takes effect for subsequent resize events.
+    void SetLiveResizeCallback(std::function<void()> callback);
 
     // Copies the title text and hands it to the window system.
     // Throws UsageError if the text contains NUL.
@@ -241,6 +297,9 @@ class Window
     // Throws UsageError if a component is not a finite number.
     void SetTitlebarRegion(Rect region);
 
+    // Reads the hit region of the custom-drawn title bar.
+    Rect GetTitlebarRegion() const;
+
     // Sets the window backdrop effect.
     // `options` — Material, compositing mode, activation state, corner radius, and Glass parameters.
     // Throws UsageError if an enumerator, corner radius, or tint is invalid, or a non-None material is requested while the window was created without
@@ -248,64 +307,8 @@ class Window
     // Throws Error if the replacement native view could not be created. The previous effect is kept.
     void SetBackdrop(const Backdrop& options);
 
-    // Queries whether the window is shown.
-    bool IsVisible() const;
-
-    // Queries whether the window is visible and not minimized. Whether a drawing target is actually acquired is determined by Redraw's return value.
-    bool IsPresentable() const;
-
-    // Queries whether the native window is minimized.
-    bool IsMinimized() const;
-
-    // Queries whether the native window is maximized.
-    bool IsMaximized() const;
-
-    // Queries whether this window is in system full-screen mode.
-    bool IsFullscreen() const;
-
-    // Queries whether the window is at the floating native level.
-    bool IsFloating() const;
-
-    // Queries whether the user can resize the window by dragging its edges.
-    bool IsResizable() const;
-
-    // Queries whether the window's pointer input is passed to windows below.
-    bool IsMousePassthrough() const;
-
-    // Queries whether the window currently has keyboard focus.
-    bool IsFocused() const;
-
-    // Reads the native window's current logical-point-to-pixel display scale.
-    float GetDisplayScale() const;
-
-    // Reads the hit region of the custom-drawn title bar.
-    Rect GetTitlebarRegion() const;
-
     // Reads the window backdrop effect configuration.
     Backdrop GetBackdrop() const;
-
-    // Reads the framebuffer's current physical pixel size. Canvas::GetPixelSize reads the presented canvas extent.
-    PixelSize GetPixelSize() const;
-
-    // Reads the content area's top-left corner in screen logical coordinates; coordinates may be negative.
-    Point GetPosition() const;
-
-    // Reads the logical size of the window's content area.
-    Size GetSize() const;
-
-    // Reads the content area's current logical width and height limits.
-    SizeLimits GetSizeLimits() const;
-
-    // Returns a borrowed NSWindow pointer for native integration.
-    // Returns the handle as void*, valid until the Window is destroyed.
-    void* GetNativeHandle() const;
-
-    // Borrows the drawing interface for this window's lifetime.
-    Canvas& GetCanvas() noexcept;
-    const Canvas& GetCanvas() const noexcept;
-    // Borrows the input interface for this window's lifetime.
-    Input& GetInput() noexcept;
-    const Input& GetInput() const noexcept;
 
   private:
     friend class Canvas;

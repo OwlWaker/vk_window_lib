@@ -63,24 +63,24 @@ struct VulkanTexture;
 struct TextureVertex
 {
     // Horizontal coordinate in the framebuffer.
-    float x;
+    float x = 0.0f;
     // Vertical coordinate in the framebuffer.
-    float y;
+    float y = 0.0f;
     // Normalized horizontal texture coordinate.
-    float u;
+    float u = 0.0f;
     // Normalized vertical texture coordinate.
-    float v;
+    float v = 0.0f;
 };
 
 // Coverage mesh vertex already in target pixel space.
 struct CoverageVertex
 {
     // Horizontal coordinate in the framebuffer.
-    float x;
+    float x = 0.0f;
     // Vertical coordinate in the framebuffer.
-    float y;
+    float y = 0.0f;
     // Fraction of this pixel segment covered by the primitive, in [0, 1].
-    float coverage;
+    float coverage = 0.0f;
 };
 
 static_assert(std::is_standard_layout_v<TextureVertex> && sizeof(TextureVertex) == 4 * sizeof(float));
@@ -93,10 +93,10 @@ static_assert(offsetof(CoverageVertex, coverage) == 2 * sizeof(float));
 // Carries local coordinates for distance evaluation and target coordinates for rasterization.
 struct ShapeVertex
 {
-    float local_x;
-    float local_y;
-    float screen_x;
-    float screen_y;
+    float local_x = 0.0f;
+    float local_y = 0.0f;
+    float screen_x = 0.0f;
+    float screen_y = 0.0f;
 };
 
 static_assert(std::is_standard_layout_v<ShapeVertex> && sizeof(ShapeVertex) == 4 * sizeof(float));
@@ -104,10 +104,10 @@ static_assert(std::is_standard_layout_v<ShapeVertex> && sizeof(ShapeVertex) == 4
 // RGB is decoded to linear space. Premultiplication with opacity and coverage happens at rasterization time.
 struct LinearColor
 {
-    float r;
-    float g;
-    float b;
-    float a;
+    float r = 1.0f;
+    float g = 1.0f;
+    float b = 1.0f;
+    float a = 1.0f;
 };
 
 struct ClearCommand
@@ -121,8 +121,8 @@ struct RectCommand
     Rect rect;
     Canvas::CornerRadii radii;
     LinearColor color;
-    LinearColor border;
-    float border_width;
+    LinearColor border{0, 0, 0, 0};
+    float border_width = 0.0f;
 };
 
 struct ShadowCommand
@@ -131,7 +131,7 @@ struct ShadowCommand
     Rect rect;
     Canvas::CornerRadii radii;
     LinearColor color;
-    float spread;
+    float spread = 0.0f;
 };
 
 struct LineCommand
@@ -140,7 +140,7 @@ struct LineCommand
     Point from;
     Point to;
     LinearColor color;
-    float thickness;
+    float thickness = 1.0f;
 };
 
 struct TextCommand
@@ -161,14 +161,22 @@ struct TextureCommand
     std::shared_ptr<VulkanTexture> texture;
     std::array<TextureVertex, 6> vertices;
     LinearColor tint;
-    bool nearest;
+    bool nearest = false;
+};
+
+struct ShaderCommand
+{
+    std::shared_ptr<VulkanShader> shader;
+    std::shared_ptr<VulkanTexture> texture;
+    std::array<TextureVertex, 6> vertices;
+    Shader::Parameters parameters;
 };
 
 // Holds one operation with the target-pixel clipping captured during recording.
 struct DrawCommand
 {
     PixelRegion scissor;
-    std::variant<ClearCommand, RectCommand, ShadowCommand, LineCommand, TextCommand, MeshCommand, TextureCommand> payload;
+    std::variant<ClearCommand, RectCommand, ShadowCommand, LineCommand, TextCommand, MeshCommand, TextureCommand, ShaderCommand> payload;
 };
 
 // Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied.

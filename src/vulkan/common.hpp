@@ -168,18 +168,18 @@ enum class ShapeMode : int32_t
 // Push constant block laid out to match the shape fragment shader.
 struct ShapeUniform
 {
-    Vec2 resolution;
-    Vec2 rect_pos;
-    Vec2 rect_size;
+    Vec2 resolution{};
+    Vec2 rect_pos{};
+    Vec2 rect_size{};
     // Explicitly zeroed alignment padding so geometry batches can be compared byte by byte.
     Vec2 padding{};
-    Vec4 radius;
-    Vec4 color;
-    Vec4 border_color;
+    Vec4 radius{};
+    Vec4 color{};
+    Vec4 border_color{};
     float border_width = 0.0f;
     float shadow_spread = 0.0f;
-    Vec2 line_p0;
-    Vec2 line_p1;
+    Vec2 line_p0{};
+    Vec2 line_p1{};
     float thickness = 0.0f;
     ShapeMode mode = ShapeMode::Rect;
 };
@@ -187,20 +187,20 @@ struct ShapeUniform
 // Push constant block laid out to match the coverage vertex and fragment shaders.
 struct CoverageUniform
 {
-    Vec2 resolution;
+    Vec2 resolution{};
     // Keeps the color at byte 48 of the push constant block.
     std::array<Vec2, 5> padding{};
-    Vec4 color;
+    Vec4 color{};
 };
 
 // Push constant block laid out to match the text vertex and fragment shaders.
 struct TextUniform
 {
-    Vec2 resolution;
+    Vec2 resolution{};
     // When non-zero, the texture fragment shader uses the nearest-neighbor sampler.
     float use_nearest = 0.0f;
-    float padding = 0.0f;
-    Vec4 text_color;
+    float premultiplied = 0.0f;
+    Vec4 text_color{};
 };
 
 static_assert(sizeof(CoverageUniform) == 64, "CoverageUniform must match the coverage.* push_constant blocks");

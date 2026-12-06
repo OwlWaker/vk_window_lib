@@ -2,50 +2,11 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
+#include <optional>
 
 #include <vk_window_lib/errors.hpp>
 
 #include "platform.hpp"
-
-// Forwards GLFW application delegate messages and routes system termination into the library's event loop.
-@interface VKWindowLibApplicationObserver : NSObject <NSApplicationDelegate>
-@property(nonatomic, retain) id<NSApplicationDelegate> previous_delegate;
-@property(nonatomic) BOOL quit_requested;
-@property(nonatomic) void (*wake)();
-@end
-
-@implementation VKWindowLibApplicationObserver
-// Returns YES when this delegate or the wrapped GLFW delegate responds to the selector.
-- (BOOL)respondsToSelector:(SEL)selector
-{
-    return [super respondsToSelector:selector] || [self.previous_delegate respondsToSelector:selector];
-}
-
-- (id)forwardingTargetForSelector:(SEL)selector
-{
-    if ([self.previous_delegate respondsToSelector:selector]) return self.previous_delegate;
-
-    return [super forwardingTargetForSelector:selector];
-}
-
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender
-{
-    (void)sender;
-    self.quit_requested = YES;
-
-    if (self.wake) self.wake();
-
-    // Cancel AppKit's immediate termination so the main loop can release windows and GPU resources in dependency order.
-    return NSTerminateCancel;
-}
-
-- (void)dealloc
-{
-    self.previous_delegate = nil;
-    [super dealloc];
-}
-
-@end
 
 namespace vk_window_lib
 {
@@ -63,50 +24,55 @@ void BackdropRelease::operator()(void* view) const noexcept
     [(id)view release];
 }
 
-void* CreateApplicationObserver(void (*wake)())
+Color GetNativeWindowBackground(void* native_window)
 {
-    auto* observer = [[VKWindowLibApplicationObserver alloc] init];
-    observer.wake = wake;
-    observer.previous_delegate = NSApp.delegate;
-    NSApp.delegate = observer;
-    return observer;
+    @autoreleasepool
+    {
+        NSWindow* window = static_cast<NSWindow*>(native_window);
+        __block std::optional<Color> background;
+        [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
+          NSColor* rgb = [window.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+          if (rgb)
+          {
+              background = MakeColor(static_cast<float>(rgb.redComponent), static_cast<float>(rgb.greenComponent),
+                                     static_cast<float>(rgb.blueComponent), static_cast<float>(rgb.alphaComponent));
+          }
+        }];
+
+        if (!background) throw WindowError("Cannot convert the native window background to sRGB");
+
+        return *background;
+    }
 }
 
-void DestroyApplicationObserver(void* handle)
-{
-    auto* observer = static_cast<VKWindowLibApplicationObserver*>(handle);
-    NSApp.delegate = observer.previous_delegate;
-    [observer release];
-}
-
-bool IsApplicationQuitRequested(void* handle)
-{
-    return static_cast<VKWindowLibApplicationObserver*>(handle).quit_requested;
-}
-
-void ConfigureWindowStyle(void* native_window, const NativeWindowStyle& style, bool transparent_framebuffer)
+void ConfigureWindowStyle(void* native_window, const Window::Options& options)
 {
     NSWindow* window = static_cast<NSWindow*>(native_window);
-    const bool hidden_titlebar = transparent_framebuffer && style.decorated;
     auto mask = window.styleMask;
 
-    if (style.full_size_content || hidden_titlebar) mask |= NSWindowStyleMaskFullSizeContentView;
+    if (options.full_size_content) mask |= NSWindowStyleMaskFullSizeContentView;
 
     else mask &= ~NSWindowStyleMaskFullSizeContentView;
 
     window.styleMask = mask;
 
+    if (!options.transparent) window.backgroundColor = NSColor.windowBackgroundColor;
+
+    // Show the window background before the first drawable is presented.
+    [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
+      window.contentView.layer.backgroundColor = window.backgroundColor.CGColor;
+    }];
+
     NSWindowTitleVisibility title_visibility = NSWindowTitleHidden;
 
-    if (style.title_visible && !hidden_titlebar) title_visibility = NSWindowTitleVisible;
+    if (options.title_visible) title_visibility = NSWindowTitleVisible;
 
     window.titleVisibility = title_visibility;
-    window.titlebarAppearsTransparent = hidden_titlebar;
-    window.hasShadow = style.shadow;
+    window.titlebarAppearsTransparent = options.titlebar_transparent;
+    window.hasShadow = options.shadow;
 
     // Changing styleMask may recreate the standard buttons, so hidden state must be applied afterwards.
-    BOOL hide_controls = YES;
-    if (style.window_controls_visible) hide_controls = NO;
+    const BOOL hide_controls = !options.window_controls_visible;
 
     [[window standardWindowButton:NSWindowCloseButton] setHidden:hide_controls];
     [[window standardWindowButton:NSWindowMiniaturizeButton] setHidden:hide_controls];
@@ -115,42 +81,48 @@ void ConfigureWindowStyle(void* native_window, const NativeWindowStyle& style, b
     behavior &=
         ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorFullScreenNone);
 
-    if (style.allow_fullscreen) behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+    if (options.allow_fullscreen) behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
 
     else behavior |= NSWindowCollectionBehaviorFullScreenNone;
 
     window.collectionBehavior = behavior;
 }
 
-static NSVisualEffectMaterial ToNativeMaterial(NativeBackdropMaterial material)
+static NSVisualEffectMaterial ToNativeMaterial(Window::Backdrop::Material material)
 {
     switch (material)
     {
-    case NativeBackdropMaterial::Titlebar: return NSVisualEffectMaterialTitlebar;
-    case NativeBackdropMaterial::Selection: return NSVisualEffectMaterialSelection;
-    case NativeBackdropMaterial::Menu: return NSVisualEffectMaterialMenu;
-    case NativeBackdropMaterial::Popover: return NSVisualEffectMaterialPopover;
-    case NativeBackdropMaterial::Sidebar: return NSVisualEffectMaterialSidebar;
-    case NativeBackdropMaterial::HeaderView: return NSVisualEffectMaterialHeaderView;
-    case NativeBackdropMaterial::Sheet: return NSVisualEffectMaterialSheet;
-    case NativeBackdropMaterial::WindowBackground: return NSVisualEffectMaterialWindowBackground;
-    case NativeBackdropMaterial::HudWindow: return NSVisualEffectMaterialHUDWindow;
-    case NativeBackdropMaterial::FullScreenUI: return NSVisualEffectMaterialFullScreenUI;
-    case NativeBackdropMaterial::ToolTip: return NSVisualEffectMaterialToolTip;
-    case NativeBackdropMaterial::ContentBackground: return NSVisualEffectMaterialContentBackground;
-    case NativeBackdropMaterial::UnderPageBackground: return NSVisualEffectMaterialUnderPageBackground;
-    default: return NSVisualEffectMaterialUnderWindowBackground;
+    case Window::Backdrop::Material::Titlebar: return NSVisualEffectMaterialTitlebar;
+    case Window::Backdrop::Material::Selection: return NSVisualEffectMaterialSelection;
+    case Window::Backdrop::Material::Menu: return NSVisualEffectMaterialMenu;
+    case Window::Backdrop::Material::Popover: return NSVisualEffectMaterialPopover;
+    case Window::Backdrop::Material::Sidebar: return NSVisualEffectMaterialSidebar;
+    case Window::Backdrop::Material::HeaderView: return NSVisualEffectMaterialHeaderView;
+    case Window::Backdrop::Material::Sheet: return NSVisualEffectMaterialSheet;
+    case Window::Backdrop::Material::WindowBackground: return NSVisualEffectMaterialWindowBackground;
+    case Window::Backdrop::Material::HudWindow: return NSVisualEffectMaterialHUDWindow;
+    case Window::Backdrop::Material::FullScreenUI: return NSVisualEffectMaterialFullScreenUI;
+    case Window::Backdrop::Material::ToolTip: return NSVisualEffectMaterialToolTip;
+    case Window::Backdrop::Material::ContentBackground: return NSVisualEffectMaterialContentBackground;
+    case Window::Backdrop::Material::UnderPageBackground: return NSVisualEffectMaterialUnderPageBackground;
+    case Window::Backdrop::Material::Glass:
+    case Window::Backdrop::Material::UnderWindowBackground: return NSVisualEffectMaterialUnderWindowBackground;
+    case Window::Backdrop::Material::None:
+    case Window::Backdrop::Material::Count: break;
     }
+    throw ArgumentError("Expected a drawable backdrop material");
 }
 
-static NSVisualEffectState ToNativeState(NativeBackdropState state)
+static NSVisualEffectState ToNativeState(Window::Backdrop::State state)
 {
     switch (state)
     {
-    case NativeBackdropState::Active: return NSVisualEffectStateActive;
-    case NativeBackdropState::Inactive: return NSVisualEffectStateInactive;
-    default: return NSVisualEffectStateFollowsWindowActiveState;
+    case Window::Backdrop::State::Active: return NSVisualEffectStateActive;
+    case Window::Backdrop::State::Inactive: return NSVisualEffectStateInactive;
+    case Window::Backdrop::State::FollowsWindowActiveState: return NSVisualEffectStateFollowsWindowActiveState;
+    case Window::Backdrop::State::Count: break;
     }
+    throw ArgumentError("Invalid backdrop state");
 }
 
 static CGFloat ClampBackdropRadius(float radius)
@@ -172,9 +144,9 @@ static NSImage* CreateRoundedBackdropMask(CGFloat radius)
     return image;
 }
 
-void* CreateWindowBackdrop(void* native_window, const NativeBackdrop& backdrop)
+void* CreateWindowBackdrop(void* native_window, const Window::Backdrop& backdrop)
 {
-    if (backdrop.material == NativeBackdropMaterial::None) return nullptr;
+    if (backdrop.material == Window::Backdrop::Material::None) return nullptr;
 
     @autoreleasepool
     {
@@ -187,7 +159,7 @@ void* CreateWindowBackdrop(void* native_window, const NativeBackdrop& backdrop)
         NSView* view = nil;
 
 #if defined(MAC_OS_VERSION_26_0)
-        if (backdrop.material == NativeBackdropMaterial::Glass)
+        if (backdrop.material == Window::Backdrop::Material::Glass)
         {
             if (@available(macOS 26.0, *))
             {
@@ -217,13 +189,8 @@ void* CreateWindowBackdrop(void* native_window, const NativeBackdrop& backdrop)
         // Glass falls back to a window-wide background material on older systems or where the build SDK does not support it.
         if (!view)
         {
-            const bool glass_fallback = backdrop.material == NativeBackdropMaterial::Glass;
-            NativeBackdropMaterial material = backdrop.material;
-
-            if (glass_fallback) material = NativeBackdropMaterial::UnderWindowBackground;
-
             NSVisualEffectView* effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];
-            effect.material = ToNativeMaterial(material);
+            effect.material = ToNativeMaterial(backdrop.material);
 
             effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
 

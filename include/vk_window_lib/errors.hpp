@@ -102,7 +102,7 @@ class TextureUsageError : public UsageError
     explicit TextureUsageError(const char* message) : UsageError(message) {}
 };
 
-// The texture belongs to a different graphics device.
+// The texture or shader belongs to a different graphics device.
 class DeviceMismatchError : public TextureUsageError
 {
   public:
@@ -116,6 +116,13 @@ class GraphicsError : public Error
   public:
     explicit GraphicsError(const std::string& message) : Error(message) {}
     explicit GraphicsError(const char* message) : Error(message) {}
+};
+
+// GLSL compilation or shader interface error; the message identifies the stage.
+class ShaderError : public GraphicsError
+{
+  public:
+    explicit ShaderError(const std::string& message) : GraphicsError(message) {}
 };
 
 // The device or its configuration cannot support the requested graphics operation.

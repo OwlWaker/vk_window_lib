@@ -84,11 +84,11 @@ void main()
             out_color = vec4(pc.color.rgb * alpha, alpha);
             return;
         }
-        // Subtracts the inner coverage from the outer coverage so fill and border are not blended twice in one pixel.
+        // Composite the inward border over the fill within their shared outer coverage.
         float coverage_inner = 1.0 - smoothstep(-band, band, sd + pc.border_width);
         float coverage_border = max(coverage_body - coverage_inner, 0.0);
-        float fill_weight = pc.color.a * coverage_inner;
         float border_weight = pc.border_color.a * coverage_border;
+        float fill_weight = pc.color.a * (coverage_body - border_weight);
         vec3 rgb = pc.color.rgb * fill_weight + pc.border_color.rgb * border_weight;
         out_color = vec4(rgb, fill_weight + border_weight);
         return;

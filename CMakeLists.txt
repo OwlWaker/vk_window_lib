@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 0.3.0 LANGUAGES CXX)
+project(vk_window_lib VERSION 0.4.0 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(FATAL_ERROR "vk_window_lib supports macOS only.")
@@ -25,6 +25,9 @@ endif()
 find_path(VULKAN_INCLUDE_DIR vulkan/vulkan_core.h HINTS /opt/homebrew/include /usr/local/include REQUIRED)
 find_program(GLSLC_EXECUTABLE NAMES glslc HINTS /opt/homebrew/bin /usr/local/bin REQUIRED)
 include(cmake/MoltenVK.cmake)
+include(cmake/Shaderc.cmake)
+find_path(VK_WINDOW_LIB_SHADERC_INCLUDE_DIR shaderc/shaderc.hpp HINTS /opt/homebrew/include /usr/local/include REQUIRED)
+find_path(VK_WINDOW_LIB_SPIRV_INCLUDE_DIR spirv/unified1/spirv.hpp HINTS /opt/homebrew/include /usr/local/include REQUIRED)
 
 add_subdirectory(deps/glfw)
 
@@ -34,39 +37,37 @@ add_custom_target(vk_window_lib_spirv_header DEPENDS "${EMBED_HEADER}")
 set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/context.cpp
     src/vulkan/device.cpp
-    src/vulkan/frame.cpp
+    src/vulkan/presentation.cpp
     src/vulkan/pipelines.cpp
-    src/vulkan/resources.cpp
-    src/vulkan/swapchain.cpp
-    src/vulkan/upload.cpp)
+    src/vulkan/resources.cpp)
 
 add_library(vk_window_lib STATIC
+    src/application.cpp
     src/canvas.cpp
     src/geometry.cpp
     src/input.cpp
-    src/text.cpp
-    src/text_macos.cpp
-    src/texture.cpp
-    src/image_macos.mm
+    src/shader.cpp
     src/platform_macos.mm
-    src/application.cpp
+    src/text.cpp
+    src/texture.mm
     src/window.cpp
     ${VK_WINDOW_LIB_VULKAN_SOURCES})
 add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
 add_dependencies(vk_window_lib vk_window_lib_spirv_header)
 # The bridge code manages Objective-C references itself, so compile it with manual reference counting.
-set_source_files_properties(src/platform_macos.mm src/image_macos.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
+set_source_files_properties(src/platform_macos.mm src/texture.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
 target_compile_features(vk_window_lib PUBLIC cxx_std_20)
 target_compile_options(vk_window_lib PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
 set_property(SOURCE src/vulkan/pipelines.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${PROJECT_BINARY_DIR}")
-target_include_directories(vk_window_lib PRIVATE "${PROJECT_SOURCE_DIR}/src" "${VULKAN_INCLUDE_DIR}")
+target_include_directories(vk_window_lib PRIVATE "${PROJECT_SOURCE_DIR}/src" "${VULKAN_INCLUDE_DIR}"
+    "${VK_WINDOW_LIB_SHADERC_INCLUDE_DIR}" "${VK_WINDOW_LIB_SPIRV_INCLUDE_DIR}")
 target_include_directories(vk_window_lib PUBLIC
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(vk_window_lib PRIVATE glfw
     "-framework Cocoa" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreFoundation"
-    "-framework CoreText" "-framework ImageIO" MoltenVK::MoltenVK)
+    "-framework CoreText" "-framework ImageIO" MoltenVK::MoltenVK Shaderc::Shared)
 
 include(cmake/Install.cmake)
 

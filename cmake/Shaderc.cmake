@@ -1,0 +1,5 @@
+if(NOT TARGET Shaderc::Shared)
+    find_library(VK_WINDOW_LIB_SHADERC_LIBRARY NAMES shaderc_shared HINTS /opt/homebrew/lib /usr/local/lib REQUIRED)
+    add_library(Shaderc::Shared UNKNOWN IMPORTED)
+    set_target_properties(Shaderc::Shared PROPERTIES IMPORTED_LOCATION "${VK_WINDOW_LIB_SHADERC_LIBRARY}")
+endif()
