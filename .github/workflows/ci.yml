@@ -32,8 +32,8 @@ jobs:
 
       - name: Install the Vulkan toolchain
         run: |
-          brew install molten-vk vulkan-headers shaderc
-          brew list --versions molten-vk vulkan-headers shaderc
+          brew install molten-vk vulkan-headers shaderc spirv-headers
+          brew list --versions molten-vk vulkan-headers shaderc spirv-headers
 
       - name: Configure
         run: cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
