@@ -14,7 +14,6 @@ layout(push_constant, std430) uniform Push
     vec4 color;
     vec4 border_color;
     float border_width;
-    float shadow_spread;
     vec2 line_p0;
     vec2 line_p1;
     float thickness;
@@ -22,7 +21,6 @@ layout(push_constant, std430) uniform Push
 } pc;
 
 const int kRect = 0;
-const int kShadow = 1;
 
 // Selects the radius for the quadrant from the packed bottom-right, top-right, bottom-left, top-left order.
 float RoundedBoxDistance(vec2 point, vec2 half_size, vec4 radius)
@@ -58,7 +56,7 @@ void main()
     // Samples the distance field on both sides of the fragment center using the screen-space derivatives along each axis.
     vec2 step_x = 0.5 * dFdx(v_position);
     vec2 step_y = 0.5 * dFdy(v_position);
-    if (pc.mode == kRect || pc.mode == kShadow)
+    if (pc.mode == kRect)
     {
         vec2 half_size = pc.rect_size * 0.5;
         vec2 center = pc.rect_pos + half_size;
@@ -68,14 +66,6 @@ void main()
                                      RoundedBoxDistance(local - step_x, half_size, pc.radius),
                                      RoundedBoxDistance(local + step_y, half_size, pc.radius) -
                                      RoundedBoxDistance(local - step_y, half_size, pc.radius));
-        if (pc.mode == kShadow)
-        {
-            float fade_out = 1.0 - smoothstep(0.0, 1.0, sd / max(pc.shadow_spread, 1e-6));
-            float fade_in = smoothstep(-band, band, sd);
-            float alpha = clamp(fade_out * fade_in, 0.0, 1.0) * pc.color.a;
-            out_color = vec4(pc.color.rgb * alpha, alpha);
-            return;
-        }
 
         float coverage_body = 1.0 - smoothstep(-band, band, sd);
         if (pc.border_width <= 0.0)

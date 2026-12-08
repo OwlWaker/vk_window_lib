@@ -10,6 +10,8 @@
 
 #include "geometry.hpp"
 
+struct GLFWwindow;
+
 namespace vk_window_lib
 {
 class GraphicsDevice;
@@ -22,7 +24,7 @@ class VulkanContext
 {
   public:
     // Attaches the window, acquires shared device resources through the runtime, and initializes its frame slots.
-    VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& device, Runtime& runtime);
+    VulkanContext(GLFWwindow* window, bool transparent, bool vsync, const GraphicsDevice& device, Runtime& runtime);
     VulkanContext(const VulkanContext&) = delete;
     ~VulkanContext();
     VulkanContext& operator=(const VulkanContext&) = delete;

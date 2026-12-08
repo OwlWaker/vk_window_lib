@@ -5,57 +5,45 @@
 #include <vk_window_lib/types.hpp>
 #include <vk_window_lib/window.hpp>
 
+struct GLFWwindow;
+
 namespace vk_window_lib
 {
-// Determines fullscreen from the NSWindow style mask.
-bool IsNativeWindowFullscreen(void* native_window);
-// Determines whether AppKit is in an interactive resize loop.
-bool IsNativeWindowLiveResizing(void* native_window);
+void* GetNativeWindowHandle(GLFWwindow* window);
+// GLFW units per logical point in client coordinates and virtual desktop coordinates.
+float GetClientCoordinateScale(GLFWwindow* window);
+float GetScreenCoordinateScale();
+void SetNativeClientSize(GLFWwindow* window, int width, int height);
+void SetNativeClientPosition(GLFWwindow* window, int x, int y);
+void SetNativeSizeLimits(GLFWwindow* window, const Window::SizeLimits& limits);
 
-// Queries whether the current AppKit scroll event provides precise deltas.
-bool IsPreciseScrollEvent();
+// Queries the native fullscreen state.
+bool IsNativeWindowFullscreen(GLFWwindow* window);
+// Determines whether native interactive resizing is active.
+bool IsNativeWindowLiveResizing(GLFWwindow* window);
+
+// Converts the platform scroll event to logical points or wheel steps.
+Point GetNativeScrollDelta(double x, double y, bool& precise);
 // Reads the pointer position of the current mouse event within the window's content area.
-// `x` — On success, receives the logical x coordinate from left to right.
-// `y` — On success, receives the logical y coordinate from top to bottom.
+// `x` — On success, receives the GLFW x coordinate from left to right.
+// `y` — On success, receives the GLFW y coordinate from top to bottom.
 // Returns true when the current event belongs to the given window and has a valid pointer position.
-bool TryGetPointerEventPosition(void* native_window, double& x, double& y);
+bool TryGetPointerEventPosition(GLFWwindow* window, double& x, double& y);
 // Resolves the window background to straight sRGB under its effective appearance.
-Color GetNativeWindowBackground(void* native_window);
-// Reads the window's backingScaleFactor for logical point to pixel conversion.
-float GetNativeDisplayScale(void* native_window);
-// Lets AppKit drag the given window with the current left-button press. Returns false when fullscreen or when the event does not match.
-bool BeginNativeWindowDrag(void* native_window);
-// Queries whether the current AppKit left-button event is a double click.
-bool IsCurrentEventDoubleClick(void* native_window);
-// Performs maximize (zoom), minimize or nothing according to the system "double-click the title bar" preference.
-void PerformNativeTitlebarDoubleClick(void* native_window);
+Color GetNativeWindowBackground(GLFWwindow* window);
+// Reads the native display scale for logical point to pixel conversion.
+float GetNativeDisplayScale(GLFWwindow* window);
+// Processes a custom title bar press. Returns true when native dragging consumed the release.
+bool HandleNativeTitlebarPress(GLFWwindow* window);
 
-// Sends release to an Objective-C reference owned by a C++ owner.
-struct ObjcRelease
-{
-    void operator()(void* object) const noexcept;
-};
-
-// Removes the backdrop effect from the view hierarchy and releases the Objective-C reference.
+// Releases an owned native backdrop view on platforms that use one.
 struct BackdropRelease
 {
     void operator()(void* view) const noexcept;
 };
 
-typedef std::unique_ptr<void, ObjcRelease> MetalLayer;
-
-// Attaches a new CAMetalLayer to GLFW's existing content view and returns an owning reference.
-MetalLayer CreateWindowMetalLayer(void* native_window);
-// Sets the pixel format matching the Vulkan swapchain and the window transparency attributes.
-void ConfigureMetalLayer(void* layer, bool transparent);
-// Keeps the previous frame at its original size during window resize, pinned to the top-left corner.
-void PreserveMetalLayerContentsSize(void* layer);
-// Updates drawableSize from framebuffer pixels and contentsScale separately from the window scale.
-void SetMetalLayerSize(void* layer, int width, int height, void* native_window);
-
-// Applies creation-time appearance options to the NSWindow created by GLFW.
-void ConfigureWindowStyle(void* native_window, const Window::Options& options);
-// Creates and inserts a backdrop effect view below the content view.
-// Returns an owning reference released by BackdropRelease.
-void* CreateWindowBackdrop(void* native_window, const Window::Backdrop& backdrop);
+// Applies creation-time appearance options to the native window created by GLFW.
+void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options);
+// Installs or removes the native backdrop, preserving the previous effect on failure.
+void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, std::unique_ptr<void, BackdropRelease>& current);
 }

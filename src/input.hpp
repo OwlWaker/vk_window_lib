@@ -23,9 +23,6 @@ namespace vk_window_lib
 // Throws WindowError if GLFW reported an error. The exception contains the call name and original error code.
 void CheckWindowApi(const char* operation);
 
-// Returns the borrowed Cocoa window, checking for GLFW errors.
-void* GetCheckedCocoaWindow(GLFWwindow* window);
-
 // Calls a GLFW function and checks its thread error immediately, preserving the original return value.
 template <class Function, class... Args> auto CallWindowApi(const char* operation, Function function, Args&&... args)
 {
@@ -104,7 +101,7 @@ class InputState
 };
 
 // Converts GLFW's integer content-area size to a public floating-point logical size.
-Size ToLogicalSize(int width, int height);
+Size ToLogicalSize(GLFWwindow* window, int width, int height);
 
 // Handles native callbacks and queues input for one window.
 class WindowEvents
@@ -148,7 +145,7 @@ class WindowEvents
     void OnMouseButton(int button, int action, int mods);
     // Writes the Unicode codepoint submitted by GLFW to the input buffer and dispatches TextInput.
     void OnCharacter(unsigned int codepoint);
-    // Dispatches Scroll and accumulates the delta. Cocoa precise scrolling is restored to logical points, wheel steps are kept.
+    // Dispatches Scroll and accumulates the delta. Precise deltas use logical points and ordinary deltas use wheel steps.
     void OnScroll(double x, double y);
     // Dispatches focus gain or loss. Pending input is cleared when focus is lost.
     void OnFocus(int focused);
@@ -201,7 +198,7 @@ class WindowEvents
     // Stores the first pending exception for the event loop to report after publishing input snapshots.
     void DeferError(std::exception_ptr error) noexcept;
 
-    // Prefers the current AppKit event's logical position and falls back to GLFW's cursor position when needed.
+    // Prefers the current native event's position and falls back to GLFW's cursor position when needed.
     Point GetEventPosition() const;
     GLFWwindow* window_;
     void MaybeInvokeLiveResizeCallback();

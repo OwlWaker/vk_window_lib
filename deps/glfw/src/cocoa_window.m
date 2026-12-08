@@ -1109,9 +1109,10 @@ void _glfwSetWindowSizeLimitsCocoa(_GLFWwindow* window,
     else
         [window->ns.object setContentMinSize:NSMakeSize(minwidth, minheight)];
 
-    [window->ns.object setContentMaxSize:NSMakeSize(
-        maxwidth == GLFW_DONT_CARE ? DBL_MAX : maxwidth,
-        maxheight == GLFW_DONT_CARE ? DBL_MAX : maxheight)];
+    if (maxwidth == GLFW_DONT_CARE || maxheight == GLFW_DONT_CARE)
+        [window->ns.object setContentMaxSize:NSMakeSize(DBL_MAX, DBL_MAX)];
+    else
+        [window->ns.object setContentMaxSize:NSMakeSize(maxwidth, maxheight)];
 
     } // autoreleasepool
 }

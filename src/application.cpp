@@ -13,14 +13,13 @@
 #include <vector>
 
 #define GLFW_INCLUDE_NONE
-#define GLFW_EXPOSE_NATIVE_COCOA
 #include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
 
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/errors.hpp>
 
 #include "input.hpp"
+#include "platform.hpp"
 #include "runtime.hpp"
 
 namespace vk_window_lib
@@ -94,7 +93,8 @@ Rect Application::GetPrimaryWorkArea()
 
     if (width <= 0 || height <= 0) throw WindowError("Invalid primary monitor work area");
 
-    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height)};
+    const float scale = GetScreenCoordinateScale();
+    return {x / scale, y / scale, width / scale, height / scale};
 }
 
 std::optional<int> Application::GetPrimaryRefreshRate()
@@ -302,8 +302,4 @@ void CheckWindowApi(const char* operation)
     }
 }
 
-void* GetCheckedCocoaWindow(GLFWwindow* window)
-{
-    return CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window);
-}
 }

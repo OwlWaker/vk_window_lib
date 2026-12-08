@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <optional>
@@ -14,7 +13,18 @@
 class Demo
 {
   public:
-    explicit Demo(vk_window_lib::Window& window) : window_(window), layout_(window.GetSize()) {}
+    explicit Demo(vk_window_lib::Window& window) : window_(window), layout_(window.GetSize()), view_(window)
+    {
+        window_.SetLiveResizeCallback([this] { LiveResize(); });
+    }
+
+    ~Demo()
+    {
+        window_.SetLiveResizeCallback({});
+    }
+
+    Demo(const Demo&) = delete;
+    Demo& operator=(const Demo&) = delete;
 
     bool Frame(vk_window_lib::Application& application)
     {
@@ -28,7 +38,7 @@ class Demo
 
         if (input.IsMouseButtonUp(vk_window_lib::Input::MouseButton::Left)) EndGesture();
 
-        if (input.IsHovered()) MovePointer(input.GetMousePosition());
+        SyncPointer();
 
         if (!window_.IsVisible() || window_.IsMinimized())
         {
@@ -37,7 +47,7 @@ class Demo
         }
 
         const double now = vk_window_lib::Application::Now();
-        if (playing_ && now >= next_tick_)
+        if (controls_.playing && now >= next_tick_)
         {
             board_.Step();
             ScheduleTick(now);
@@ -48,7 +58,7 @@ class Demo
 
         if (dirty_) application.WaitEvents(1.0 / 60.0);
 
-        else if (playing_)
+        else if (controls_.playing)
         {
             const double remaining = next_tick_ - vk_window_lib::Application::Now();
 
@@ -60,6 +70,7 @@ class Demo
         return true;
     }
 
+  private:
     void LiveResize()
     {
         Resize(window_.GetSize());
@@ -67,40 +78,24 @@ class Demo
         if (window_.IsVisible() && !window_.IsMinimized()) Paint();
     }
 
-  private:
     void Resize(vk_window_lib::Size size)
     {
         if (size.width <= 0 || size.height <= 0) return;
 
         layout_ = Layout(size);
         EndGesture();
+        SyncPointer();
         dirty_ = true;
     }
 
     void Paint()
     {
-        auto& canvas = window_.GetCanvas();
-        const float scale = window_.GetDisplayScale();
-        if (scale != prepared_scale_)
-        {
-            PrepareText(canvas, layout_);
-            grid_background_.Reset();
-            prepared_scale_ = scale;
-        }
-        const vk_window_lib::PixelSize size{static_cast<int>(std::ceil(layout_.panel.w * scale)),
-                                            static_cast<int>(std::ceil(layout_.panel.h * scale))};
-        const auto cached = grid_background_.GetSize();
-        if (cached.width != size.width || cached.height != size.height)
-        {
-            grid_background_ = window_.GetDevice().CreateRenderTexture(size);
-            DrawGridBackground(canvas, layout_, grid_background_);
-        }
-        dirty_ = !Draw(canvas, layout_, grid_background_, board_, pattern_, playing_, speeds[speed_index_].label, pointer_, pressed_);
+        dirty_ = !view_.Draw(layout_, board_, controls_);
     }
 
     void ScheduleTick(double now)
     {
-        next_tick_ = now + 1.0 / speeds[speed_index_].generations_per_second;
+        next_tick_ = now + 1.0 / speeds[controls_.speed_index].generations_per_second;
     }
 
     void Activate(Control control)
@@ -111,32 +106,32 @@ class Demo
         dirty_ = true;
         if (const auto preset = PresetFor(control))
         {
-            pattern_ = *preset;
+            controls_.pattern = *preset;
             control = Control::Reset;
         }
         switch (control)
         {
         case Control::Play:
 
-            playing_ = !playing_;
+            controls_.playing = !controls_.playing;
             ScheduleTick(vk_window_lib::Application::Now());
             break;
 
         case Control::Step:
 
-            playing_ = false;
+            controls_.playing = false;
             board_.Step();
             break;
 
         case Control::Reset:
 
-            playing_ = false;
-            board_.Load(pattern_);
+            controls_.playing = false;
+            board_.Load(controls_.pattern);
             break;
 
         case Control::Speed:
 
-            speed_index_ = (speed_index_ + 1) % speeds.size();
+            controls_.speed_index = (controls_.speed_index + 1) % speeds.size();
             ScheduleTick(vk_window_lib::Application::Now());
             break;
 
@@ -146,9 +141,9 @@ class Demo
 
     void EndGesture()
     {
-        if (pressed_ != Control::None) dirty_ = true;
+        if (controls_.pressed != Control::None) dirty_ = true;
 
-        pressed_ = Control::None;
+        controls_.pressed = Control::None;
         painting_ = false;
         previous_cell_.reset();
     }
@@ -170,13 +165,24 @@ class Demo
         dirty_ = true;
     }
 
+    void SyncPointer()
+    {
+        const auto& input = window_.GetInput();
+
+        if (input.IsHovered()) MovePointer(input.GetMousePosition());
+
+        else MovePointer({-1, -1});
+    }
+
     void MovePointer(vk_window_lib::Point position)
     {
         const auto cell = layout_.HitCell(position);
+        const Control button = layout_.HitButton(position);
 
-        if (cell != layout_.HitCell(pointer_) || layout_.HitButton(position) != layout_.HitButton(pointer_)) dirty_ = true;
+        if (cell != controls_.hovered_cell || button != controls_.hovered_button) dirty_ = true;
 
-        pointer_ = position;
+        controls_.hovered_cell = cell;
+        controls_.hovered_button = button;
 
         if (!cell) previous_cell_.reset();
 
@@ -193,10 +199,10 @@ class Demo
 
             EndGesture();
             MovePointer(event.position);
-            pressed_ = layout_.HitButton(pointer_);
-            if (const auto cell = layout_.HitCell(pointer_))
+            controls_.pressed = controls_.hovered_button;
+            if (const auto cell = controls_.hovered_cell)
             {
-                playing_ = false;
+                controls_.playing = false;
                 painting_ = true;
                 brush_alive_ = !board_.Alive(*cell);
                 PaintTo(*cell);
@@ -209,10 +215,10 @@ class Demo
             if (event.button != vk_window_lib::Input::MouseButton::Left) break;
 
             MovePointer(event.position);
-            const auto control = pressed_;
+            const auto control = controls_.pressed;
             EndGesture();
 
-            if (control == layout_.HitButton(pointer_)) Activate(control);
+            if (control == controls_.hovered_button) Activate(control);
 
             break;
         }
@@ -235,10 +241,10 @@ class Demo
             break;
 
         case vk_window_lib::Input::Event::Type::Resized: Resize(event.size); break;
+        case vk_window_lib::Input::Event::Type::ContentScaleChanged: Resize(window_.GetSize()); break;
         case vk_window_lib::Input::Event::Type::Refresh:
         case vk_window_lib::Input::Event::Type::Restored:
-        case vk_window_lib::Input::Event::Type::FramebufferResized:
-        case vk_window_lib::Input::Event::Type::ContentScaleChanged: dirty_ = true; break;
+        case vk_window_lib::Input::Event::Type::FramebufferResized: dirty_ = true; break;
         default: break;
         }
     }
@@ -246,15 +252,10 @@ class Demo
     vk_window_lib::Window& window_;
     Layout layout_;
     Board board_;
-    Pattern pattern_ = Pattern::Pulsars;
-    std::size_t speed_index_ = 1;
-    float prepared_scale_ = 0;
-    vk_window_lib::Texture grid_background_;
-    bool playing_ = false;
+    DemoView view_;
+    Controls controls_;
     double next_tick_ = 0;
     bool dirty_ = true;
-    vk_window_lib::Point pointer_{-1, -1};
-    Control pressed_ = Control::None;
     bool painting_ = false;
     bool brush_alive_ = false;
     std::optional<Cell> previous_cell_;
@@ -265,11 +266,9 @@ int main()
     try
     {
         vk_window_lib::Application application;
-        vk_window_lib::Window window({.width = 960, .height = 620, .title = "生命游戏", .size_limits = {.min_width = 650, .min_height = 460}});
+        vk_window_lib::Window window({.width = 960, .height = 620, .title = "生命游戏", .size_limits = {.minimum = {{650, 460}}}});
         Demo demo(window);
-        window.SetLiveResizeCallback([&] { demo.LiveResize(); });
         application.Run([&] { return demo.Frame(application); });
-        window.SetLiveResizeCallback({});
     }
     catch (const std::exception& error)
     {

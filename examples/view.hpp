@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/texture.hpp>
+#include <vk_window_lib/window.hpp>
 
 #include "life.hpp"
 
@@ -41,14 +45,52 @@ struct Button
     std::string_view label;
 };
 
+constexpr vk_window_lib::Color Rgb(unsigned int hex, float alpha = 1.0f)
+{
+    return {static_cast<float>((hex >> 16) & 255) / 255, static_cast<float>((hex >> 8) & 255) / 255, static_cast<float>(hex & 255) / 255, alpha};
+}
+
+// Text drawn directly on the native background needs nearly full opacity to retain contrast on both black and white.
+inline constexpr auto ink = Rgb(0x5d7c6b, 0.995f), muted = Rgb(0x6f7773, 0.994f);
+inline constexpr auto field = Rgb(0x192e27), lattice = Rgb(0x85a58e, 0.12f), live = Rgb(0xc4f48a);
+inline constexpr auto rule = Rgb(0x819388, 0.40f);
+inline constexpr auto button_text = Rgb(0x162a20, 0.97f);
+inline constexpr unsigned int button_tint = 0xc0cfc4;
+inline constexpr auto button_fill = Rgb(button_tint, 0.53f);
+inline constexpr auto button_hover_fill = Rgb(button_tint, 0.70f);
+inline constexpr auto button_pressed_fill = Rgb(button_tint, 0.85f);
+inline constexpr auto preset_selected_fill = Rgb(0x9dca9e, 0.66f);
+inline constexpr auto play_text = Rgb(0xf4fff7, 0.96f);
+inline constexpr auto play_fill = Rgb(0x235845, 0.93f);
+inline constexpr auto play_hover_fill = Rgb(0x306b54, 0.95f);
+inline constexpr auto play_pressed_fill = Rgb(0x172f28, 0.95f);
+inline constexpr auto cell_hover_outline = Rgb(0xffffff, 0.78f);
+
+struct Caption
+{
+    vk_window_lib::Rect bounds;
+    std::string_view text;
+    float size;
+    vk_window_lib::Color color;
+    vk_window_lib::Canvas::Align align = vk_window_lib::Canvas::Align::Left;
+};
+
 struct Layout
 {
     explicit Layout(vk_window_lib::Size size)
     {
         constexpr float margin = 24;
+        constexpr float panel_top = 120;
         const float right = size.width - margin;
         const float footer = size.height - 58;
-        panel = {margin, 120, size.width - 2 * margin, footer - 136};
+        divider = {margin, 64, right - margin, 1};
+        panel = {margin, panel_top, right - margin, footer - 16 - panel_top};
+        generation = {right - 182, 24, 96, 36};
+        population = {right - 76, generation.y, 76, generation.h};
+        captions = {{{{margin, 12, 250, 50}, "康威生命游戏", 34, ink},
+                     {{generation.x, 8, generation.w, 19}, "代数", 13, muted},
+                     {{population.x, 8, population.w, 19}, "活细胞", 13, muted},
+                     {{right - 265, 74, 265, 32}, "点击或拖动格子以绘制和擦除", 15, muted, vk_window_lib::Canvas::Align::Right}}};
         cell_size = std::min((panel.w - 24) / Board::columns, (panel.h - 24) / Board::rows);
         const float width = Board::columns * cell_size;
         const float height = Board::rows * cell_size;
@@ -85,26 +127,10 @@ struct Layout
         return {grid.x + cell.x * cell_size, grid.y + cell.y * cell_size, cell_size, cell_size};
     }
 
-    vk_window_lib::Rect panel, grid;
+    vk_window_lib::Rect divider, panel, grid, generation, population;
     float cell_size;
+    std::array<Caption, 4> captions{};
     std::array<Button, 7> buttons{};
-};
-
-constexpr vk_window_lib::Color Rgb(unsigned int hex)
-{
-    return {static_cast<float>((hex >> 16) & 255) / 255, static_cast<float>((hex >> 8) & 255) / 255, static_cast<float>(hex & 255) / 255, 1};
-}
-
-inline constexpr auto paper = Rgb(0xf5f5ed), ink = Rgb(0x172f28), muted = Rgb(0x50645a), rule = Rgb(0xc9d1c5);
-inline constexpr auto field = Rgb(0x192e27), lattice = Rgb(0x32483e), live = Rgb(0xc4f48a), accent = Rgb(0x235845);
-
-struct Caption
-{
-    vk_window_lib::Rect bounds;
-    std::string_view text;
-    float size;
-    vk_window_lib::Color color;
-    vk_window_lib::Canvas::Align align = vk_window_lib::Canvas::Align::Left;
 };
 
 inline constexpr float counter_size = 26;
@@ -119,18 +145,19 @@ struct Speed
 
 inline constexpr std::array<Speed, 3> speeds{{{2, "2 代 / 秒"}, {6, "6 代 / 秒"}, {12, "12 代 / 秒"}}};
 
-inline std::array<Caption, 4> FixedCaptions(const Layout& layout)
+struct Controls
 {
-    const float right = layout.panel.GetRight();
-    return {{{{24, 12, 250, 50}, "康威生命游戏", 34, ink},
-             {{right - 182, 8, 96, 19}, "代数", 13, muted},
-             {{right - 76, 8, 76, 19}, "活细胞", 13, muted},
-             {{right - 265, 74, 265, 32}, "点击或拖动格子以绘制和擦除", 15, muted, vk_window_lib::Canvas::Align::Right}}};
-}
+    Pattern pattern = Pattern::Pulsars;
+    std::size_t speed_index = 1;
+    bool playing = false;
+    std::optional<Cell> hovered_cell;
+    Control hovered_button = Control::None;
+    Control pressed = Control::None;
+};
 
 inline void PrepareText(vk_window_lib::Canvas& canvas, const Layout& layout)
 {
-    for (const auto& caption : FixedCaptions(layout))
+    for (const auto& caption : layout.captions)
     {
         canvas.CacheText(caption.text, caption.size);
     }
@@ -181,64 +208,113 @@ inline void DrawCells(vk_window_lib::Canvas& canvas, const Layout& layout, const
         }
     }
 
-    if (hovered) canvas.DrawRoundedOutline(layout.CellBounds(*hovered), 2, vk_window_lib::color_white, 1);
+    if (hovered) canvas.DrawRoundedOutline(layout.CellBounds(*hovered), 2, cell_hover_outline, 1);
 }
 
-inline bool Draw(vk_window_lib::Canvas& canvas, const Layout& layout, const vk_window_lib::Texture& grid_background, const Board& board,
-                 Pattern pattern, bool playing, std::string_view speed_label, vk_window_lib::Point pointer, Control pressed)
+inline void DrawButton(vk_window_lib::Canvas& canvas, const Button& button, const Controls& controls)
 {
-    if (!canvas.Redraw(paper)) return false;
+    const bool hot = controls.hovered_button == button.control;
+    const bool pressed = hot && controls.pressed == button.control;
+    auto fill = button_fill;
+    Caption caption{button.bounds, button.label, button_text_size, button_text, vk_window_lib::Canvas::Align::Center};
 
-    canvas.DrawRect({24, 64, layout.panel.w, 1}, rule);
-    canvas.DrawTexture(layout.panel, grid_background);
-    DrawCells(canvas, layout, board, layout.HitCell(pointer));
-    for (const auto& caption : FixedCaptions(layout))
+    if (button.control == Control::Speed) caption.text = speeds[controls.speed_index].label;
+
+    if (button.control == Control::Play)
     {
-        DrawCaption(canvas, caption);
+        fill = play_fill;
+
+        if (pressed) fill = play_pressed_fill;
+
+        else if (hot) fill = play_hover_fill;
+
+        caption.bounds.x += 13;
+        caption.bounds.w -= 13;
+        caption.color = play_text;
+
+        if (controls.playing) caption.text = pause_label;
     }
-    const float right = layout.panel.GetRight();
-    DrawCaption(canvas, {{right - 182, 24, 96, 36}, std::to_string(board.Generation()), counter_size, ink});
-    DrawCaption(canvas, {{right - 76, 24, 76, 36}, std::to_string(board.Population()), counter_size, ink});
-    for (const auto& button : layout.buttons)
+
+    else if (pressed) fill = button_pressed_fill;
+
+    else if (hot) fill = button_hover_fill;
+
+    else if (PresetFor(button.control) == controls.pattern) fill = preset_selected_fill;
+
+    canvas.DrawRoundedRect(button.bounds, 8, fill, {.color = rule});
+    if (button.control == Control::Play)
     {
-        const bool hot = button.bounds.Contains(pointer);
-        auto fill = paper;
-
-        if (PresetFor(button.control) == pattern) fill = Rgb(0xdae9cf);
-
-        if (hot) fill = Rgb(0xe1e7d9);
-
-        if (hot && pressed == button.control) fill = Rgb(0xcbd9c1);
-
-        if (button.control == Control::Play)
+        const float x = button.bounds.x + 23, y = button.bounds.GetCenterY();
+        if (controls.playing)
         {
-            fill = accent;
-
-            if (hot) fill = Rgb(0x306b54);
-
-            if (hot && pressed == button.control) fill = ink;
+            canvas.DrawRect({x, y - 5, 3, 10}, play_text);
+            canvas.DrawRect({x + 5, y - 5, 3, 10}, play_text);
         }
-        canvas.DrawRoundedRect(button.bounds, 8, fill, {.color = rule});
-        Caption caption{button.bounds, button.label, button_text_size, ink, vk_window_lib::Canvas::Align::Center};
 
-        if (button.control == Control::Speed) caption.text = speed_label;
-
-        if (button.control == Control::Play)
-        {
-            const float x = button.bounds.x + 23, y = button.bounds.GetCenterY();
-            caption.bounds.x += 13;
-            caption.bounds.w -= 13;
-            caption.color = vk_window_lib::color_white;
-            if (playing)
-            {
-                caption.text = pause_label;
-                canvas.DrawRect({x, y - 5, 3, 10}, live);
-                canvas.DrawRect({x + 5, y - 5, 3, 10}, live);
-            }
-
-            else canvas.DrawTriangle({x, y - 6}, {x + 9, y}, {x, y + 6}, live);
-        }
-        DrawCaption(canvas, caption);
+        else canvas.DrawTriangle({x, y - 6}, {x + 9, y}, {x, y + 6}, play_text);
     }
-    return canvas.Present() == vk_window_lib::Canvas::PresentResult::Presented;
+    DrawCaption(canvas, caption);
 }
+
+class DemoView
+{
+  public:
+    explicit DemoView(vk_window_lib::Window& window) : window_(window) {}
+
+    bool Draw(const Layout& layout, const Board& board, const Controls& controls)
+    {
+        if (layout.panel.w <= 0 || layout.panel.h <= 0) return false;
+
+        auto& canvas = window_.GetCanvas();
+        try
+        {
+            PrepareResources(canvas, layout);
+
+            if (!canvas.Redraw()) return false;
+
+            canvas.DrawRect(layout.divider, rule);
+            canvas.DrawTexture(layout.panel, grid_background_, {.source_pixels = grid_source_pixels_});
+            DrawCells(canvas, layout, board, controls.hovered_cell);
+            for (const auto& caption : layout.captions)
+            {
+                DrawCaption(canvas, caption);
+            }
+            DrawCaption(canvas, {layout.generation, std::to_string(board.Generation()), counter_size, ink});
+            DrawCaption(canvas, {layout.population, std::to_string(board.Population()), counter_size, ink});
+            for (const auto& button : layout.buttons)
+            {
+                DrawButton(canvas, button, controls);
+            }
+            return canvas.Present() == vk_window_lib::Canvas::PresentResult::Presented;
+        }
+        catch (...)
+        {
+            canvas.CancelDrawing();
+            throw;
+        }
+    }
+
+  private:
+    void PrepareResources(vk_window_lib::Canvas& canvas, const Layout& layout)
+    {
+        const float scale = window_.GetDisplayScale();
+        const auto source = vk_window_lib::Rect::FromSize(layout.panel.w * scale, layout.panel.h * scale);
+
+        if (scale != prepared_scale_) PrepareText(canvas, layout);
+
+        else if (source.w == grid_source_pixels_.w && source.h == grid_source_pixels_.h) return;
+
+        // Round up the allocation, but sample only the panel's exact extent at fractional display scales.
+        const vk_window_lib::PixelSize pixels{static_cast<int>(std::ceil(source.w)), static_cast<int>(std::ceil(source.h))};
+        auto texture = window_.GetDevice().CreateRenderTexture(pixels);
+        DrawGridBackground(canvas, layout, texture);
+        grid_background_ = std::move(texture);
+        grid_source_pixels_ = source;
+        prepared_scale_ = scale;
+    }
+
+    vk_window_lib::Window& window_;
+    vk_window_lib::Texture grid_background_;
+    vk_window_lib::Rect grid_source_pixels_;
+    float prepared_scale_ = 0;
+};

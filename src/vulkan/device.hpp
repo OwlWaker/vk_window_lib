@@ -18,7 +18,7 @@ struct DeviceResources
     DeviceResources() = default;
     DeviceResources(const DeviceResources&) = delete;
     DeviceResources& operator=(const DeviceResources&) = delete;
-    // Creates a Vulkan instance that supports Metal surfaces and requests the available portability extensions.
+    // Creates a Vulkan instance that supports native window surfaces and requests the available portability extensions.
     void CreateInstance();
     // Creates a logical device and acquires the queue chosen during surface validation.
     void CreateDevice(VkPhysicalDevice physical, uint32_t queue_family);

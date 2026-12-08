@@ -2,125 +2,186 @@
 
 English · [中文](#中文)
 
-Use `Application` to dispatch macOS events, `Window` to own a drawing surface, and `Canvas` and `Input` to draw and receive input. The tree links to each operation. C++ types and functions belong to `vk_window_lib`. Each table shows member signatures in the scope of its class. Link the CMake target `vk_window_lib::vk_window_lib`. [Build and installation](../README.md#install-and-link)
+A `Window` owns the `Canvas` you draw on and the `Input` you read. `Application` dispatches events for all open windows. Link your C++20 application to the CMake target `vk_window_lib::vk_window_lib`.
+
+C++ types and functions belong to the `vk_window_lib` namespace. Tables show member signatures in the scope of their class. [Build and installation](../README.md#install-and-link)
 
 `vk_window_lib`<br>
-`├──` [Runtime and screens](#runtime-and-screens)<br>
-`│   ├──` [Ownership and threads](#ownership-and-threads) · `Application`, `Window`<br>
-`│   ├──` [Run the event loop](#run-the-event-loop) · `Run`, `PumpEvents`, `WaitEvents`<br>
-`│   └──` [Clock and primary display](#clock-and-primary-display) · `Now`, `GetPrimaryWorkArea`, `GetPrimaryRefreshRate`<br>
-`├──` [Window management](#window-management)<br>
-`│   ├──` [Create and configure a window](#create-and-configure-a-window) · `Window::Options`, `GetCanvas`, `GetInput`<br>
-`│   ├──` [Visibility and focus](#visibility-and-focus) · `Show`, `Focus`, `RequestClose`<br>
-`│   ├──` [Position, size and scale](#position-size-and-scale) · `Move`, `Resize`, `GetDisplayScale`<br>
-`│   └──` [Title bar and native backdrop](#title-bar-and-native-backdrop) · `SetTitlebarRegion`, `SetBackdrop`<br>
-`├──` [Input and events](#input-and-events)<br>
-`│   ├──` [Read the event queue](#read-the-event-queue) · `NextEvent`, `Input::Event`<br>
-`│   ├──` [Keys and mouse buttons](#keys-and-mouse-buttons) · `GetState`, `IsKeyPressed`, `IsMouseButtonDown`<br>
-`│   ├──` [Pointer and scrolling](#pointer-and-scrolling) · `GetMousePosition`, `GetScrollDelta`<br>
-`│   └──` [Read committed text](#read-committed-text) · `GetTextInput`<br>
+`├──` [Version and error conventions](#version-and-error-conventions)<br>
+`│   ├──` [Query the library version](#query-the-library-version) · `kVersion`, `kVersionString`<br>
+`│   └──` [Recognize library exceptions](#recognize-library-exceptions) · `Error`, `ArgumentError`, `StateError`<br>
 `├──` [Geometry and colors](#geometry-and-colors)<br>
 `│   ├──` [Points, rectangles and pixels](#points-rectangles-and-pixels) · `Point`, `Rect`, `PixelRegion`<br>
-`│   ├──` [Build and apply transforms](#build-and-apply-transforms) · `Transform2D`<br>
-`│   └──` [Colors and palette](#colors-and-palette) · `Color`, `MakeColor`<br>
-`├──` [Frames and render targets](#frames-and-render-targets)<br>
-`│   ├──` [Start and finish window frames](#start-and-finish-window-frames) · `Redraw`, `RedrawRegion`, `Present`<br>
-`│   ├──` [Render to a texture](#render-to-a-texture) · `CreateRenderTexture`, `RedrawTexture`<br>
-`│   └──` [Read pixels and draw counters](#read-pixels-and-draw-counters) · `ReadPixels`, `GetStats`<br>
-`├──` [Drawing shapes](#drawing-shapes)<br>
-`│   ├──` [Fills, outlines and shadows](#fills-outlines-and-shadows) · `DrawRect`, `DrawCircle`, `DrawShadow`<br>
-`│   └──` [Transform and clip the canvas](#transform-and-clip-the-canvas) · `PushTransform`, `SetScissor`, `ClearRect`<br>
+`│   ├──` [Colors and palette](#colors-and-palette) · `Color`, `MakeColor`<br>
+`│   └──` [Build and apply transforms](#build-and-apply-transforms) · `Transform2D`<br>
+`├──` [Runtime and windows](#runtime-and-windows)<br>
+`│   ├──` [Ownership and threads](#ownership-and-threads) · `Application`, `Window`<br>
+`│   ├──` [Clock and primary display](#clock-and-primary-display) · `Now`, `GetPrimaryWorkArea`, `GetPrimaryRefreshRate`<br>
+`│   ├──` [Create and configure a window](#create-and-configure-a-window) · `Window::Options`, `GetCanvas`, `GetInput`<br>
+`│   ├──` [Position, size and scale](#position-size-and-scale) · `Move`, `Resize`, `GetDisplayScale`<br>
+`│   ├──` [Visibility and focus](#visibility-and-focus) · `Show`, `Focus`, `Minimize`<br>
+`│   └──` [Title bar and native backdrop](#title-bar-and-native-backdrop) · `SetTitlebarRegion`, `SetBackdrop`<br>
+`├──` [Event loop and input](#event-loop-and-input)<br>
+`│   ├──` [Run the event loop](#run-the-event-loop) · `Run`, `PumpEvents`, `WaitEvents`<br>
+`│   ├──` [Read the event queue](#read-the-event-queue) · `NextEvent`, `RequestClose`, `GetDroppedEventCount`<br>
+`│   ├──` [Keys and mouse buttons](#keys-and-mouse-buttons) · `IsKeyDown`, `GetState`<br>
+`│   ├──` [Pointer and scrolling](#pointer-and-scrolling) · `GetMousePosition`, `GetScrollDelta`<br>
+`│   └──` [Read committed text](#read-committed-text) · `GetTextInput`, `TextInput`<br>
+`├──` [Window frames and shapes](#window-frames-and-shapes)<br>
+`│   ├──` [Start and finish window frames](#start-and-finish-window-frames) · `Redraw`, `Present`, `RedrawRegion`<br>
+`│   ├──` [Fills and outlines](#fills-and-outlines) · `DrawRect`, `DrawRoundedOutline`, `DrawCircle`<br>
+`│   ├──` [Transform and clip the canvas](#transform-and-clip-the-canvas) · `PushTransform`, `SetScissor`, `ClearRect`<br>
+`│   └──` [Draw at the pointer](#draw-at-the-pointer) · `GetMousePosition`, `DrawCircle`<br>
 `├──` [Text rendering](#text-rendering)<br>
 `│   ├──` [Choose a font and prepare glyphs](#choose-a-font-and-prepare-glyphs) · `CacheText`, `IsFontCached`, `RemoveTextCache`<br>
-`│   └──` [Measure and draw text](#measure-and-draw-text) · `MeasureText`, `DrawText`<br>
-`├──` [Devices, textures and shaders](#devices-textures-and-shaders)<br>
-`│   ├──` [Device identity, health and uploads](#device-identity-health-and-uploads) · `GetDevice`, `CanUse`, `GetUploadStats`<br>
+`│   └──` [Measure and draw text](#measure-and-draw-text) · `DrawText`, `MeasureText`<br>
+`├──` [Graphics devices and textures](#graphics-devices-and-textures)<br>
+`│   ├──` [Obtain and share a device](#obtain-and-share-a-device) · `GetDevice`, `IsSameDevice`, `GetStatus`<br>
 `│   ├──` [Create, load and update textures](#create-load-and-update-textures) · `CreateTexture`, `LoadTexture`, `Update`<br>
-`│   ├──` [Decode images in the background](#decode-images-in-the-background) · `Texture::LoadTask`<br>
-`│   ├──` [Sample a texture](#sample-a-texture) · `DrawTexture`<br>
+`│   ├──` [Sample a texture](#sample-a-texture) · `DrawTexture`, `TextureOptions`<br>
+`│   └──` [Decode images in the background](#decode-images-in-the-background) · `Texture::LoadTask`<br>
+`├──` [Render targets and shaders](#render-targets-and-shaders)<br>
+`│   ├──` [Render to a texture](#render-to-a-texture) · `CreateRenderTexture`, `RedrawTexture`<br>
 `│   └──` [Compile and draw with a shader](#compile-and-draw-with-a-shader) · `CreateShader`, `DrawShader`<br>
-`└──` [Errors and version](#errors-and-version)<br>
-`    ├──` [Exception types and recovery](#exception-types-and-recovery) · `Error`, `UsageError`, `GraphicsError`<br>
-`    ├──` [Read diagnostics and native codes](#read-diagnostics-and-native-codes) · `what`, `GetCode`, `GetResult`<br>
-`    └──` [Query the library version](#query-the-library-version) · `kVersion`, `kVersionString`
+`└──` [Inspect frames and diagnose failures](#inspect-frames-and-diagnose-failures)<br>
+`    ├──` [Read pixels and draw counters](#read-pixels-and-draw-counters) · `ReadPixels`, `GetStats`<br>
+`    ├──` [Check resource ownership and uploads](#check-resource-ownership-and-uploads) · `CanUse`, `GetUploadStats`<br>
+`    ├──` [Identify failures and recover from device loss](#identify-failures-and-recover-from-device-loss) · `FontError`, `ImageError`, `DeviceLostError`<br>
+`    └──` [Read diagnostics and native codes](#read-diagnostics-and-native-codes) · `what`, `GetCode`, `GetResult`
 
-### Runtime and screens
+### Version and error conventions
+
+The headers identify the version you are compiling against. Library exceptions share the `Error` base class, so one handler can report failures from different calls.
+
+[version.hpp](../include/vk_window_lib/version.hpp) · [errors.hpp](../include/vk_window_lib/errors.hpp)
+
+#### Query the library version
+
+Use `kVersionString` in an About dialog or a log. For a compile-time check, compare `kVersion` or use the individual version macros in a preprocessor condition.
+
+| Symbol | Meaning |
+| --- | --- |
+| `kVersionString` | Compile-time `std::string_view` in `major.minor.patch` form. |
+| `VK_WINDOW_LIB_VERSION_MAJOR`, `VK_WINDOW_LIB_VERSION_MINOR`, `VK_WINDOW_LIB_VERSION_PATCH` | Compile-time integer version components for preprocessor checks. |
+| `kVersion` | Compile-time `std::uint32_t` encoded as `major * 10000 + minor * 100 + patch`. |
+
+#### Recognize library exceptions
+
+Catch `const vk_window_lib::Error&` for a library failure and read its `what()` message. Standard exceptions such as allocation failures can also propagate. The arrow points from an exception to its direct base.
+
+| Error type and direct base | Description |
+| --- | --- |
+| `Error` → `std::runtime_error` | Common library exception base. |
+| `UsageError` → `Error` | Invalid API arguments, state or calling order. |
+| `ArgumentError` → `UsageError` | A parameter is invalid or outside its accepted range. |
+| `StateError` → `UsageError` | The operation is unavailable in the current object or frame state. |
+| `ThreadError` → `UsageError` | The caller is on a thread other than the required owner. |
+
+### Geometry and colors
+
+Points, rectangles, colors and transforms are values you can prepare before opening a window. For example, a button can use the same rectangle for layout and pointer hit testing.
+
+[types.hpp](../include/vk_window_lib/types.hpp) · [color_palette.hpp](../include/vk_window_lib/color_palette.hpp)
+
+#### Points, rectangles and pixels
+
+Content coordinates start at the top left, with X increasing rightward and Y downward. Layout, text and drawing geometry use logical points. The top left of a window uses screen logical coordinates, which can be negative.
+
+The drawing surface converts logical points to physical pixels using the display scale. Framebuffer dimensions, texture regions and pixel readback use physical pixels.
+
+| Value type | Coordinates and defaults |
+| --- | --- |
+| `Point` | `float x` and `y`. The receiving API determines their units. |
+| `Size` | `float width` and `height` in logical points. Both default to zero. |
+| `Rect` | Float rectangle with top-left `x`, `y` and spans `w`, `h`. |
+| `PixelSize` | `int width` and `height` in physical pixels. Both default to zero. |
+| `PixelRegion` | Integer rectangle with `x`, `y`, `width`, `height`, all defaulting to zero. The left and top edges are included and the right and bottom edges are excluded. |
+
+| `Point` member | Behavior |
+| --- | --- |
+| `Point()` | Creates the origin `(0, 0)`. |
+| `Point(float x, float y)` | Sets the two coordinates. |
+| `Point operator+(Point o) const` | Returns the component-wise sum. |
+
+| `Rect` member | Behavior |
+| --- | --- |
+| `Rect()` | Creates a zero-sized rectangle at the origin. |
+| `Rect(float x, float y, float w, float h)` | Stores the inputs as supplied, including negative spans. Each receiving API defines which spans it accepts. |
+| `bool Contains(Point point) const`<br>`bool Contains(float px, float py) const` | Tests a point against `[x, x + w) × [y, y + h)` in the rectangle’s coordinate space. |
+| `Point GetTopLeft() const` | Returns `Point{x, y}`. |
+| `float GetRight() const` | Returns `x + w`. |
+| `float GetBottom() const` | Returns `y + h`. |
+| `float GetCenterX() const` | Returns `x + w / 2`. |
+| `float GetCenterY() const` | Returns `y + h / 2`. |
+| `static Rect FromSize(float w, float h)` | Returns `Rect{0, 0, w, h}`. |
+
+#### Colors and palette
+
+Pass a named color for a basic fill, or use `MakeColor` to set the RGB components and opacity yourself. For example, `MakeColor(0.0f, 0.0f, 1.0f, 0.5f)` gives you blue at half opacity.
+
+| Type or function | Behavior |
+| --- | --- |
+| `Color` | `r`, `g`, `b` are straight sRGB components and `a` is linear opacity. Normalized values are in [0, 1]. All four components default to 1 (opaque white). For transparent black, use `color_transparent`. |
+| `constexpr Color MakeColor(float r, float g, float b, float a)` | Constructs a `Color` from four components as supplied. Normalize byte color values before passing them in. |
+
+| Symbol | Description |
+| --- | --- |
+| `color_black`, `color_white`, `color_transparent` | Black, white and transparent black as compile-time `Color` values. |
+| `color_red`, `color_green`, `color_blue`, `color_yellow`, `color_cyan`, `color_magenta` | Basic opaque sRGB colors. |
+
+`color_primary` is `color_blue_500`, `color_success` is `color_green_500`, `color_warning` is `color_amber_500`, `color_danger` is `color_red_500` and `color_info` is `color_sky_500`. The following opaque sRGB shades run from light to dark within each family.
+
+| Family | Shades 50–400 | Shades 500–900 |
+| --- | --- | --- |
+| `blue` | `color_blue_50`, `color_blue_100`, `color_blue_200`, `color_blue_300`, `color_blue_400` | `color_blue_500`, `color_blue_600`, `color_blue_700`, `color_blue_800`, `color_blue_900` |
+| `sky` | `color_sky_50`, `color_sky_100`, `color_sky_200`, `color_sky_300`, `color_sky_400` | `color_sky_500`, `color_sky_600`, `color_sky_700`, `color_sky_800`, `color_sky_900` |
+| `green` | `color_green_50`, `color_green_100`, `color_green_200`, `color_green_300`, `color_green_400` | `color_green_500`, `color_green_600`, `color_green_700`, `color_green_800`, `color_green_900` |
+| `amber` | `color_amber_50`, `color_amber_100`, `color_amber_200`, `color_amber_300`, `color_amber_400` | `color_amber_500`, `color_amber_600`, `color_amber_700`, `color_amber_800`, `color_amber_900` |
+| `orange` | `color_orange_50`, `color_orange_100`, `color_orange_200`, `color_orange_300`, `color_orange_400` | `color_orange_500`, `color_orange_600`, `color_orange_700`, `color_orange_800`, `color_orange_900` |
+| `red` | `color_red_50`, `color_red_100`, `color_red_200`, `color_red_300`, `color_red_400` | `color_red_500`, `color_red_600`, `color_red_700`, `color_red_800`, `color_red_900` |
+| `pink` | `color_pink_50`, `color_pink_100`, `color_pink_200`, `color_pink_300`, `color_pink_400` | `color_pink_500`, `color_pink_600`, `color_pink_700`, `color_pink_800`, `color_pink_900` |
+| `purple` | `color_purple_50`, `color_purple_100`, `color_purple_200`, `color_purple_300`, `color_purple_400` | `color_purple_500`, `color_purple_600`, `color_purple_700`, `color_purple_800`, `color_purple_900` |
+| `brown` | `color_brown_50`, `color_brown_100`, `color_brown_200`, `color_brown_300`, `color_brown_400` | `color_brown_500`, `color_brown_600`, `color_brown_700`, `color_brown_800`, `color_brown_900` |
+| `gray` | `color_gray_50`, `color_gray_100`, `color_gray_200`, `color_gray_300`, `color_gray_400` | `color_gray_500`, `color_gray_600`, `color_gray_700`, `color_gray_800`, `color_gray_900` |
+
+#### Build and apply transforms
+
+`Transform2D` defaults to the identity transform. `m00`, `m01`, `m10`, `m11` form the linear matrix and `tx`, `ty` are translations. For a column vector the output is `(m00*x + m01*y + tx, m10*x + m11*y + ty)`.
+
+In `translation * scale`, the point is scaled first and translated second. Given a transform from local to canvas coordinates, its inverse maps a point on the canvas back to local coordinates.
+
+| `Transform2D` member | Behavior |
+| --- | --- |
+| `static Transform2D Translation(float x, float y)` | Creates a horizontal and vertical translation. |
+| `static Transform2D Rotation(float degrees)` | Rotates around the origin in degrees. Positive angles are clockwise in Y-down coordinates. |
+| `static Transform2D Scale(float x, float y)` | Scales each axis independently. Zero makes the transform singular and a negative factor reflects that axis. |
+| `Point ToTransformed(Point point) const` | Maps a point through the matrix. Throws `UsageError` if the result cannot be represented by finite floats. |
+| `Transform2D operator*(const Transform2D& other) const` | Composes transforms. The right-hand operand acts on the point first. Throws `UsageError` if the product cannot be represented by finite floats. |
+| `bool TryInvert(Transform2D& inverse) const noexcept` | Returns true and writes the inverse when it can be represented with finite floats. On failure, returns false and leaves `inverse` unchanged. |
+| `bool IsIdentity() const noexcept` | Compares all six components with identity exactly. |
+
+### Runtime and windows
+
+A default `Window` opens a native window. Choose its initial size and appearance at construction. Once it is open, you can move, resize, show or hide it through the same object.
 
 [application.hpp](../include/vk_window_lib/application.hpp) · [window.hpp](../include/vk_window_lib/window.hpp)
 
 #### Ownership and threads
 
-Create and use `Application` and `Window` on the main thread. Destroy them on that thread after returning from native event dispatch. The shared runtime starts with its first owner and ends with its last. A `Window` can acquire the runtime on its own. Both classes disable copying and moving.
+`Application` and `Window` each hold a reference to the native runtime. Constructing the first owner initializes it, and destroying the last owner releases it. A window can start the runtime on its own.
+
+Create, use and destroy these objects on the main thread. Both classes disable copying and moving. If a native callback requests closure, destroy the window after event dispatch returns.
 
 | `Application` member | Behavior |
 | --- | --- |
 | `Application()` | Acquires the runtime on the main thread, initializing it if needed. |
 | `~Application()` | Releases its runtime reference. Destruction on another thread or during native dispatch terminates the process. |
 
-| Relationship | Description |
-| --- | --- |
-| `Application` / `Window` | Each holds the shared native runtime. `Window` can acquire it independently. `Application::PumpEvents()` pumps events and publishes snapshots for all registered windows. The runtime shuts down after the last such owner releases it. |
-| `Window` → `Canvas`, `Input` | The window owns both objects. References returned by `GetCanvas()` and `GetInput()` expire with that window. Each window has its own event queue, drawing target and glyph cache. |
-| `Window` → `GraphicsDevice` → `Texture`, `Shader` | Windows, textures and shaders expose a shared device handle through `GetDevice()`. Textures and shaders retain their creating device. Pass the device in another window’s options to use its resources across both windows. |
-| `Texture::LoadTask` → `GraphicsDevice` | Background decoding needs only a file path. Taking the result requires a usable device on its owning thread and uploads the decoded pixels there. |
-
-Pump or wait between frames. Upload textures and compile shaders on the device’s owning thread. The default macOS build links MoltenVK directly. Configuring with `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` selects the Vulkan loader and requires an installed MoltenVK ICD at runtime. [Build dependencies](../README.md#run-game-of-life)
-
-#### Run the event loop
-
-| `Application` member | Behavior |
-| --- | --- |
-| `void Run(const std::function<bool()>& frame)` | Runs a frame callback on the main thread after each `PumpEvents()` call. The callback decides when to stop by returning false. An empty callback raises `ArgumentError`. Use one callback for all windows. Drawing, skipping a redraw or presenting another window leaves the current input snapshot available until the next `PumpEvents()` call. |
-| `void PumpEvents()` | Pumps native events, publishes snapshots for all windows and synchronizes drawing sizes. Callback exceptions are rethrown after publication. Recursive dispatch raises `UsageError`. |
-| `void WaitEvents() const` | Blocks until native events arrive. Call outside dispatch. A subsequent `PumpEvents()` publishes the snapshot. |
-| `void WaitEvents(double seconds) const` | Timed wait with the same publication behavior. The timeout must be finite and positive, in seconds. |
-| `static void Wake() noexcept` | Static, nonthrowing wake-up for a running event loop. May be called from a worker thread. |
-
-In a manual loop, call `application.PumpEvents();` once per iteration. `Input::NextEvent()` takes `CloseRequested` from the target window’s queue. The application then decides whether to close that window or end its loop. The close button targets one window. The macOS Quit command (⌘Q) targets all open windows. With zero windows, the caller supplies its own stop condition.
-
-A complete event loop can draw at the current pointer while the left button is held. Escape, the close button and macOS Quit all end this example.
-
-```cpp
-#include <vk_window_lib/application.hpp>
-#include <vk_window_lib/window.hpp>
-
-int main()
-{
-    vk_window_lib::Application application;
-    vk_window_lib::Window window;
-
-    application.Run([&] {
-        auto& input = window.GetInput();
-
-        if (input.IsKeyPressed(vk_window_lib::Input::Key::Escape)) return false;
-
-        while (const auto event = input.NextEvent())
-        {
-            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
-        }
-
-        auto& canvas = window.GetCanvas();
-        constexpr double retry_delay = 1.0 / 60.0;
-
-        if (!canvas.Redraw())
-        {
-            application.WaitEvents(retry_delay);
-            return true;
-        }
-
-        if (input.IsMouseButtonDown(vk_window_lib::Input::MouseButton::Left))
-        {
-            canvas.DrawCircle(input.GetMousePosition(), 10, vk_window_lib::color_blue);
-        }
-
-        if (canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry) application.WaitEvents(retry_delay);
-
-        return true;
-    });
-}
-```
+The default macOS build links MoltenVK directly. Configuring with `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` selects the Vulkan loader and requires an installed MoltenVK ICD at runtime. Windows uses the Vulkan loader and the installed GPU driver. [Build dependencies](../README.md#run-game-of-life)
 
 #### Clock and primary display
+
+Once the runtime is initialized, subtract two `Now()` readings to measure elapsed seconds. `GetPrimaryWorkArea()` gives you the usable rectangle for placing a window on the primary display.
 
 | `Application` member | Behavior |
 | --- | --- |
@@ -128,13 +189,11 @@ int main()
 | `static Rect GetPrimaryWorkArea()` | Static query of the primary screen’s usable rectangle in screen logical points. Throws `WindowError` if unavailable or invalid. |
 | `static std::optional<int> GetPrimaryRefreshRate()` | Returns the primary display mode’s refresh rate in hertz. An absent monitor or mode yields an empty value when the backend reports no error. A native query error throws `WindowError`. |
 
-### Window management
-
-[window.hpp](../include/vk_window_lib/window.hpp)
-
 #### Create and configure a window
 
-`Window` owns a native macOS window, an `Input` and a `Canvas`. It is neither copyable nor movable. An ordinary window uses the macOS window background color for its effective appearance before the first frame. Setting `transparent = true` gives it a clear native background.
+Construct `Window` with no arguments for the defaults, or pass `Window::Options` to choose the initial settings. The window owns its `Canvas` and `Input`. References borrowed from the window expire when it is destroyed.
+
+A frame is the interval during which the canvas records drawing commands. The canvas is idle immediately after window creation and between frames.
 
 | `Window` member | Behavior |
 | --- | --- |
@@ -143,10 +202,12 @@ int main()
 | `~Window()` | Releases drawing resources before the native window. Destruction during native dispatch or on a different thread terminates the process. |
 | `Canvas& GetCanvas() noexcept`<br>`const Canvas& GetCanvas() const noexcept` | Borrows the window’s drawing interface. The const overload returns `const Canvas&`. |
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | Borrows the window’s input interface. The const overload returns `const Input&`. |
-| `GraphicsDevice GetDevice() const` | Returns a shared handle to the device used by this window. |
-| `void* GetNativeHandle() const` | Returns a borrowed `NSWindow*` as `void*`. Its lifetime is bounded by this window. |
+| `GraphicsDevice GetDevice() const` | Returns a shared handle to the graphics device that owns this window’s GPU resources. |
+| `void* GetNativeHandle() const` | Returns a borrowed `NSWindow*` on macOS or `HWND` on Windows as `void*`. Its lifetime is bounded by this window. |
 
 **`Window::Options` at construction**
+
+An ordinary window shows its native background before the first frame. Setting `transparent = true` gives it a clear native background.
 
 | Field and default | Description |
 | --- | --- |
@@ -164,18 +225,58 @@ int main()
 | `bool decorated = true` | Enables the system title bar and borders. |
 | `bool title_visible = true` | Shows the title text on a decorated window. |
 | `bool titlebar_transparent = false` | Makes the system title bar background transparent on a decorated window. |
-| `bool window_controls_visible = true` | Shows the macOS window buttons on decorated windows. |
+| `bool window_controls_visible = true` | Shows the native window buttons on decorated windows. |
 | `bool full_size_content = false` | Extends content into the title bar. Requires `decorated = true`. |
 | `Rect titlebar_region{}` | Initial custom title bar hit region in content coordinates. All components must be finite. A nonpositive width or height disables it. |
 | `bool shadow = true` | Enables the native outer window shadow. |
 | `bool transparent = false` | Lets transparent framebuffer pixels reveal what is behind the content. |
 | `Backdrop backdrop{}` | Initial native backdrop configuration. The default material is `None`. Any other material requires `transparent = true` or construction raises `ArgumentError`. |
 | `bool vsync = true` | Uses FIFO presentation. When false, prefers immediate presentation with FIFO as fallback. |
-| `Canvas::Font font{}` | Initial `Canvas::Font` configuration. |
+| `Canvas::Font font{}` | Per-window font settings. An empty path selects the system UI font. The font fields and defaults follow the options table. |
 | `GraphicsDevice device{}` | Explicit shared device. An empty handle lets the runtime reuse a usable device or create one. |
-| `std::size_t event_queue_capacity = 4096` | Positive capacity for the per-window event queue. See [input](#read-the-event-queue) for overflow behavior. |
+| `std::size_t event_queue_capacity = 4096` | Maximum number of pending events for this window. Must be positive. The default holds 4096 events. |
+
+**`Window::SizeLimits`**
+
+| Field | Description |
+| --- | --- |
+| `std::optional<Extent> minimum` | Optional minimum content size, specified as a width and height in whole logical points. |
+| `std::optional<Extent> maximum` | Optional maximum content size in the same units. |
+
+Each optional `Window::SizeLimits::Extent` specifies both width and height as positive integers in logical points. With both bounds set, each maximum must be at least its corresponding minimum. Invalid bounds raise `ArgumentError`.
+
+| `Canvas::Font` field and default | Description |
+| --- | --- |
+| `std::string path` | Optional font file path. An empty path selects the system UI font. An explicit path that fails to load raises `FontLoadError` when the font is loaded. NUL is invalid. |
+| `int atlas_size = 1024` | Edge length of one square, single-channel atlas page in pixels. Minimum 16. |
+| `bool eager = false` | Set true to load the font when constructing the window. Otherwise the font loads when first needed. |
+
+#### Position, size and scale
+
+`Move` positions the top left of the content area on the screen. `Resize` sets its width and height in logical points. Use `GetFramebufferSize()` when you need physical pixel dimensions.
+
+| `Window` member | Behavior |
+| --- | --- |
+| `void Move(int x, int y)` | Moves the content area’s top left to integer screen logical coordinates in windowed mode. |
+| `void Move(Point position)` | Moves to finite screen logical coordinates within the integer range, truncating toward zero as for `Options::position`. |
+| `Point GetPosition() const` | Returns the content area’s top left in screen logical coordinates. |
+| `void Resize(int width, int height)` | While idle and windowed, sets the logical content size. Both inputs must be positive and satisfy the current limits. |
+| `void Resize(Size size)` | Truncates finite logical dimensions within the integer range toward zero, then applies the same positive-size and limit checks. |
+| `Size GetSize() const` | Returns the current logical content size. |
+| `PixelSize GetFramebufferSize() const` | Returns the native framebuffer dimensions in physical pixels. |
+| `float GetDisplayScale() const` | Returns the current native scale from logical points to physical pixels. |
+| `void SetResizable(bool enabled)` | While idle and windowed, changes whether edges can be dragged to resize. Disabling restores a maximized window first. |
+| `bool IsResizable() const` | Reports whether edge dragging can resize the window. |
+| `void SetSizeLimits(const SizeLimits& limits)` | While idle, validates and applies `SizeLimits`. In windowed mode it also clamps the current size. |
+| `SizeLimits GetSizeLimits() const` | Returns the currently configured logical bounds. |
+
+On Windows, client coordinates use the current window DPI divided by 96. For example, 800 logical points correspond to 1200 framebuffer pixels at 150%. Screen coordinates use the primary monitor scale across the virtual desktop so that `Move`, `GetPosition` and move notifications use one continuous coordinate system. A maximized Win32 window remains windowed. Its standard caption has no system fullscreen action.
+
+For example, `window.SetSizeLimits({.minimum = {{640, 480}}, .maximum = {{1600, 900}}});` sets both bounds. Passing `{}` clears them.
 
 #### Visibility and focus
+
+Call `Show(false)` to show a tool window without taking keyboard focus. A later `Focus()` can activate it while it is visible.
 
 | `Window` member | Behavior |
 | --- | --- |
@@ -195,44 +296,21 @@ int main()
 | `bool IsFloating() const` | Reports whether the window is at the floating level. |
 | `void SetMousePassthrough(bool enabled)` | Chooses whether pointer input reaches the windows below. |
 | `bool IsMousePassthrough() const` | Reports whether pointer input passes through the window. |
-| `void RequestClose()` | Requests closure and wakes the event loop. If the queue already ends in `CloseRequested`, that event covers both requests. The caller decides whether to hide or destroy the window. |
-
-#### Position, size and scale
-
-| `Window` member | Behavior |
-| --- | --- |
-| `void Move(int x, int y)` | Moves the content area’s top left to integer screen logical coordinates in windowed mode. |
-| `void Move(Point position)` | Moves to finite screen logical coordinates within the integer range, truncating toward zero as for `Options::position`. |
-| `Point GetPosition() const` | Returns the content area’s top left in screen logical coordinates. |
-| `void Resize(int width, int height)` | While idle and windowed, sets the logical content size. Both inputs must be positive and satisfy the current limits. |
-| `void Resize(Size size)` | Truncates finite logical dimensions within the integer range toward zero, then applies the same positive-size and limit checks. |
-| `Size GetSize() const` | Returns the current logical content size. |
-| `PixelSize GetFramebufferSize() const` | Queries the native framebuffer size in pixels. Use `Canvas::GetCanvasSize()` to bound canvas readback. |
-| `float GetDisplayScale() const` | Returns the current native scale from logical points to physical pixels. |
-| `void SetResizable(bool enabled)` | While idle and windowed, changes whether edges can be dragged to resize. Disabling restores a maximized window first. |
-| `bool IsResizable() const` | Reports whether edge dragging can resize the window. |
-| `void SetSizeLimits(const SizeLimits& limits)` | While idle, validates and applies `SizeLimits`. In windowed mode it also clamps the current size. |
-| `SizeLimits GetSizeLimits() const` | Returns the currently configured logical bounds. |
-| `void SetLiveResizeCallback(std::function<void()> callback)` | Sets a synchronous AppKit interactive-resize callback. Pass an empty function to clear it. Finish or cancel any frame before returning. Exceptions cancel the frame and are rethrown by a later `Application::PumpEvents()`. Replacing a running callback affects subsequent events. |
-
-**`Window::SizeLimits`**
-
-| Field | Description |
-| --- | --- |
-| `min_width` | Optional positive minimum width in logical points. |
-| `min_height` | Optional positive minimum height in logical points. |
-| `max_width` | Optional maximum width in logical points. When set, it must be positive and at least the corresponding minimum. Leave empty for no upper bound. |
-| `max_height` | Optional maximum height in logical points, with the same rules as `max_width`. |
-
-All four fields are `std::optional<int>` and default to empty. Window dimensions must be positive. Invalid bounds raise `ArgumentError`.
 
 #### Title bar and native backdrop
+
+For a custom title bar, pass the draggable part of the content area to `SetTitlebarRegion`. The system handles native dragging and title-bar double clicks inside that rectangle.
 
 | `Window` member | Behavior |
 | --- | --- |
 | `void SetTitle(std::string_view title)` | Copies the system title. Raises `ArgumentError` on embedded NUL. |
 | `void SetTitlebarRegion(Rect region)` | Updates the custom title bar hit region in logical content coordinates for native dragging and title bar double-click actions. A nonpositive extent disables it. All components must be finite. |
 | `Rect GetTitlebarRegion() const` | Returns the current custom title bar hit region. |
+
+At window construction, set `transparent = true` to allow a native material behind the content. `Window::Options::backdrop` sets the initial material. The methods below change it on an existing window.
+
+| `Window` member | Behavior |
+| --- | --- |
 | `void SetBackdrop(const Backdrop& options)` | While idle, changes the native backdrop. Non-`None` requires a transparent framebuffer enabled when the window was created. Failed native creation keeps the previous effect. |
 | `Backdrop GetBackdrop() const` | Returns the current requested backdrop configuration. |
 
@@ -251,6 +329,8 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 
 **`Window::Backdrop::Material`**
 
+On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request. Transparent presentation requires desktop composition and compatible swapchain alpha support. Missing support raises `SurfaceError` during window creation or frame acquisition.
+
 | Material | Description |
 | --- | --- |
 | `None` | Disables the effect. |
@@ -258,7 +338,7 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | Native header/footer, sheet, window background and HUD materials. |
 | `FullScreenUI`, `ToolTip`, `ContentBackground` | Native fullscreen UI, tooltip and content area materials. |
 | `UnderWindowBackground`, `UnderPageBackground` | Native materials beneath a window background and document page, respectively. |
-| `Glass` | Uses `NSGlassEffectView` on macOS 26 and later when built with a supporting SDK. Otherwise uses `UnderWindowBackground`. |
+| `Glass` | On macOS, uses `NSGlassEffectView` on version 26 and later when built with a supporting SDK. Otherwise uses `UnderWindowBackground`. |
 | `Count` | Enum range sentinel. Passing it as a material raises `ArgumentError`. |
 
 **`Window::Backdrop::State`**
@@ -270,9 +350,25 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | `Inactive` | Forces inactive appearance. |
 | `Count` | Enum range sentinel. Passing it as a state raises `ArgumentError`. |
 
-### Input and events
+### Event loop and input
 
-[input.hpp](../include/vk_window_lib/input.hpp)
+Each window has an event queue and an input snapshot. Read the queue when the order of clicks, keystrokes or close requests matters. Read the snapshot to find out which controls are held during the current iteration.
+
+[application.hpp](../include/vk_window_lib/application.hpp) · [input.hpp](../include/vk_window_lib/input.hpp)
+
+#### Run the event loop
+
+`Application::Run` publishes input for all windows, then calls your frame callback. Return `false` to end the loop. In a loop you write yourself, call `PumpEvents()` once per iteration. With no windows, the caller supplies the stop condition.
+
+| `Application` member | Behavior |
+| --- | --- |
+| `void Run(const std::function<bool()>& frame)` | Runs a frame callback on the main thread after each `PumpEvents()` call. The callback decides when to stop by returning false. An empty callback raises `ArgumentError`. Use one callback for all windows. Drawing, skipping a redraw or presenting another window leaves the current input snapshot available until the next `PumpEvents()` call. |
+| `void PumpEvents()` | Pumps native events, publishes snapshots for all windows and synchronizes drawing sizes. Callback exceptions are rethrown after publication. Recursive dispatch raises `UsageError`. |
+| `void WaitEvents() const` | Blocks until native events arrive. Call outside dispatch. A subsequent `PumpEvents()` publishes the snapshot. |
+| `void WaitEvents(double seconds) const` | Timed wait with the same publication behavior. The timeout must be finite and positive, in seconds. |
+| `static void Wake() noexcept` | Static, nonthrowing wake-up for a running event loop. May be called from a worker thread. |
+
+Pump or wait between frames. A wait can enqueue native events. Pump again to publish the next input snapshot.
 
 #### Read the event queue
 
@@ -300,12 +396,12 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | Type | Description |
 | --- | --- |
 | `PointerMove` | `position` is the pointer location in content-area logical coordinates at the event. |
-| `MousePress`, `MouseRelease` | `button` identifies the button and `position` gives the location at the event. `shift`, `control`, `alt` and `super` record the modifiers at that event. After a native drag in the custom title bar, the snapshot can report left-button release even if AppKit consumed the `MouseRelease` event. |
+| `MousePress`, `MouseRelease` | `button` identifies the button and `position` gives the location at the event. `shift`, `control`, `alt` and `super` record the modifiers at that event. Win32 routes caption clicks to the system. After a native drag in the custom title bar, the snapshot can report left-button release even if AppKit consumed the `MouseRelease` event. |
 | `Scroll` | `position` gives the event location. `scroll` holds the native-direction delta. `precise` true means logical points, false means wheel steps. |
 | `KeyPress`, `KeyRelease` | `key` identifies the physical key, `position` is the pointer location sampled when the key callback runs, and `shift`, `control`, `alt`, `super` hold the modifier flags. `repeat` marks a system auto-repeat press. |
 | `TextInput` | `codepoint` holds one committed Unicode code point. IME pre-edit text does not emit this event. |
 | `FocusGained`, `FocusLost` | The window gains or loses keyboard focus. Focus loss clears pending input state. |
-| `PointerEnter`, `PointerLeave` | The pointer crosses the content area boundary. Query `GetMousePosition()` if the current location is needed. |
+| `PointerEnter`, `PointerLeave` | The pointer crosses the content area boundary. |
 | `Refresh` | A redraw is requested. |
 | `Minimized`, `Restored` | The window is minimized or leaves the minimized state. |
 | `Maximized`, `Unmaximized` | The window enters or leaves the maximized state. |
@@ -315,7 +411,15 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | `FramebufferResized` | `pixel_size` holds the physical framebuffer dimensions. |
 | `ContentScaleChanged` | `content_scale` holds horizontal and vertical logical-to-pixel scale factors. |
 
+Handle `CloseRequested` in the target window’s event loop. The close button targets one window. The macOS Quit command (⌘Q) requests closure of every open window. The application decides which windows to close and whether its loop should end.
+
+| `Window` member | Behavior |
+| --- | --- |
+| `void RequestClose()` | Requests closure and wakes the event loop. If the queue already ends in `CloseRequested`, that event covers both requests. The caller decides whether to hide or destroy the window. |
+
 #### Keys and mouse buttons
+
+To trigger a shortcut once, check `IsKeyPressed`. For movement that continues while a key is held, check `IsKeyDown` each iteration. `GetState` returns the held, pressed and released flags together when you need all three.
 
 | Type | Description |
 | --- | --- |
@@ -324,6 +428,19 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | `Input::State` | `down` reports whether the control is held at publication. `pressed` and `released` report edges since the prior publication and can both be true in the same snapshot. All three default to false. |
 
 `Input::Key::None` and `Input::MouseButton::None` mark absent event payloads. Both `None` and `Count` are invalid for state queries.
+
+| `Input` member | Behavior |
+| --- | --- |
+| `bool IsKeyPressed(Key key) const` | A press occurred during the snapshot interval. |
+| `bool IsKeyReleased(Key key) const` | A release occurred during the snapshot interval. |
+| `bool IsKeyDown(Key key) const` | Held at publication. |
+| `bool IsKeyUp(Key key) const` | Released at publication (`down == false`). |
+| `bool IsMouseButtonPressed(MouseButton button) const` | A press occurred during the snapshot interval. |
+| `bool IsMouseButtonReleased(MouseButton button) const` | A release occurred during the snapshot interval. |
+| `bool IsMouseButtonDown(MouseButton button) const` | Held at publication. |
+| `bool IsMouseButtonUp(MouseButton button) const` | Released at publication (`down == false`). |
+| `State GetState(Key key) const` | Returns the key’s held and edge flags from the latest snapshot. |
+| `State GetState(MouseButton button) const` | Returns the corresponding mouse button flags. |
 
 | Key group | Identifiers |
 | --- | --- |
@@ -334,20 +451,9 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 | Modifiers | `LeftShift`, `RightShift`, `LeftControl`, `RightControl`, `LeftAlt`, `RightAlt`, `LeftSuper`, `RightSuper` |
 | Punctuation | `Apostrophe`, `Comma`, `Minus`, `Period`, `Slash`, `Semicolon`, `Equal`, `LeftBracket`, `Backslash`, `RightBracket`, `Grave` |
 
-| `Input` member | Behavior |
-| --- | --- |
-| `State GetState(Key key) const` | Returns the key’s held and edge flags from the latest snapshot. |
-| `State GetState(MouseButton button) const` | Returns the corresponding mouse button flags. |
-| `bool IsKeyPressed(Key key) const` | A press occurred during the snapshot interval. |
-| `bool IsKeyReleased(Key key) const` | A release occurred during the snapshot interval. |
-| `bool IsKeyDown(Key key) const` | Held at publication. |
-| `bool IsKeyUp(Key key) const` | Released at publication (`down == false`). |
-| `bool IsMouseButtonPressed(MouseButton button) const` | A press occurred during the snapshot interval. |
-| `bool IsMouseButtonReleased(MouseButton button) const` | A release occurred during the snapshot interval. |
-| `bool IsMouseButtonDown(MouseButton button) const` | Held at publication. |
-| `bool IsMouseButtonUp(MouseButton button) const` | Released at publication (`down == false`). |
-
 #### Pointer and scrolling
+
+`GetMousePosition()` uses the same logical coordinates as the canvas. For a position in physical pixels, use `GetMousePixelPosition()`. Both positions are relative to the top left of the content area.
 
 | `Input` member | Behavior |
 | --- | --- |
@@ -360,112 +466,33 @@ All four fields are `std::optional<int>` and default to empty. Window dimensions
 
 #### Read committed text
 
+Read `GetTextInput()` to collect committed UTF-8 text, including characters entered through an input method. A text field can keep a `std::string value` between iterations and call `value.append(window.GetInput().GetTextInput());` in the frame callback.
+
 | `Input` member | Behavior |
 | --- | --- |
 | `std::string_view GetTextInput() const` | Borrows committed UTF-8 text from the last published snapshot, including repeated input. `size()` counts bytes. Copy or append the text before the next `PumpEvents()` or window destruction. Individual `TextInput` events carry one `char32_t` code point. |
 
-After pumping events, an editor can append committed text to its UTF-8 string and prepare the resulting run while the canvas is idle.
+In the `NextEvent()` loop that handles keys and clicks, read `event->codepoint` when `event->type` is `Input::Event::Type::TextInput`. A committed character can reach the application through either interface. Choose one source for appending text so that a character is inserted once.
 
-```cpp
-if (const auto typed = input.GetTextInput(); !typed.empty())
-{
-    value.append(typed);
-    canvas.CacheText(value, font_size);
-}
-```
+### Window frames and shapes
 
-### Geometry and colors
+Draw on the canvas borrowed from the window. `Redraw` starts a new frame, drawing calls record its contents, and `Present` submits it. When only part of a previously presented window needs updating, you can redraw just that rectangle.
 
-[types.hpp](../include/vk_window_lib/types.hpp) · [color_palette.hpp](../include/vk_window_lib/color_palette.hpp)
-
-#### Points, rectangles and pixels
-
-Canvas coordinates start at the content area’s top left. X increases rightward and Y downward. Window placement uses screen logical coordinates, which may be negative. Canvas geometry and text use logical points. Framebuffer dimensions, texture regions and readback use physical pixels. The canvas applies display scale to logical coordinates.
-
-| Value type | Coordinates and defaults |
-| --- | --- |
-| `Point` | `float x` and `y`. The receiving API determines their units. |
-| `Size` | `float width` and `height` in logical points. Both default to zero. |
-| `PixelSize` | `int width` and `height` in physical pixels. Both default to zero. |
-| `PixelRegion` | Integer rectangle with `x`, `y`, `width`, `height`, all defaulting to zero. The left and top edges are included and the right and bottom edges are excluded. |
-| `Rect` | Float rectangle with top-left `x`, `y` and spans `w`, `h`. |
-
-| `Point` member | Behavior |
-| --- | --- |
-| `Point()` | Creates the origin `(0, 0)`. |
-| `Point(float x, float y)` | Sets the two coordinates. |
-| `Point operator+(Point o) const` | Returns the component-wise sum. |
-
-| `Rect` member | Behavior |
-| --- | --- |
-| `Rect()` | Creates a zero-sized rectangle at the origin. |
-| `Rect(float x, float y, float w, float h)` | Stores the inputs as supplied, including negative spans. Each receiving API defines which spans it accepts. |
-| `bool Contains(Point point) const`<br>`bool Contains(float px, float py) const` | Tests a point against `[x, x + w) × [y, y + h)` in the rectangle’s coordinate space. |
-| `Point GetTopLeft() const` | Returns `Point{x, y}`. |
-| `float GetRight() const` | Returns `x + w`. |
-| `float GetBottom() const` | Returns `y + h`. |
-| `float GetCenterX() const` | Returns `x + w / 2`. |
-| `float GetCenterY() const` | Returns `y + h / 2`. |
-| `static Rect FromSize(float w, float h)` | Returns `Rect{0, 0, w, h}`. |
-
-#### Build and apply transforms
-
-`Transform2D` defaults to the identity transform. `m00`, `m01`, `m10`, `m11` form the linear matrix and `tx`, `ty` are translations. For a column vector the output is `(m00*x + m01*y + tx, m10*x + m11*y + ty)`.
-
-| `Transform2D` member | Behavior |
-| --- | --- |
-| `static Transform2D Translation(float x, float y)` | Creates a horizontal and vertical translation. |
-| `static Transform2D Rotation(float degrees)` | Rotates around the origin in degrees. Positive angles are clockwise in Y-down coordinates. |
-| `static Transform2D Scale(float x, float y)` | Scales each axis independently. Zero makes the transform singular and a negative factor reflects that axis. |
-| `Transform2D operator*(const Transform2D& other) const` | Composes transforms. The right-hand operand acts on the point first. Throws `UsageError` if the product cannot be represented by finite floats. |
-| `Point ToTransformed(Point point) const` | Maps a point through the matrix. Throws `UsageError` if the result cannot be represented by finite floats. |
-| `bool TryInvert(Transform2D& inverse) const noexcept` | Returns true and writes the inverse when it can be represented with finite floats. On failure, returns false and leaves `inverse` unchanged. |
-| `bool IsIdentity() const noexcept` | Compares all six components with identity exactly. |
-
-#### Colors and palette
-
-| Type or function | Behavior |
-| --- | --- |
-| `Color` | `r`, `g`, `b` are straight sRGB components and `a` is linear opacity. Normalized values are in [0, 1]. All four components default to 1 (opaque white). For transparent black, use `color_transparent`. |
-| `constexpr Color MakeColor(float r, float g, float b, float a)` | Constructs a `Color` from four components as supplied. Normalize byte color values before passing them in. |
-
-| Symbol | Description |
-| --- | --- |
-| `color_black`, `color_white`, `color_transparent` | Black, white and transparent black as compile-time `Color` values. |
-| `color_red`, `color_green`, `color_blue`, `color_yellow`, `color_cyan`, `color_magenta` | Basic opaque sRGB colors. |
-
-`color_primary` is `color_blue_500`, `color_success` is `color_green_500`, `color_warning` is `color_amber_500`, `color_danger` is `color_red_500` and `color_info` is `color_sky_500`. The following opaque sRGB shades run from light to dark within each family.
-
-| Family | Shades 50–400 | Shades 500–900 |
-| --- | --- | --- |
-| `blue` | `color_blue_50`, `color_blue_100`, `color_blue_200`, `color_blue_300`, `color_blue_400` | `color_blue_500`, `color_blue_600`, `color_blue_700`, `color_blue_800`, `color_blue_900` |
-| `sky` | `color_sky_50`, `color_sky_100`, `color_sky_200`, `color_sky_300`, `color_sky_400` | `color_sky_500`, `color_sky_600`, `color_sky_700`, `color_sky_800`, `color_sky_900` |
-| `green` | `color_green_50`, `color_green_100`, `color_green_200`, `color_green_300`, `color_green_400` | `color_green_500`, `color_green_600`, `color_green_700`, `color_green_800`, `color_green_900` |
-| `amber` | `color_amber_50`, `color_amber_100`, `color_amber_200`, `color_amber_300`, `color_amber_400` | `color_amber_500`, `color_amber_600`, `color_amber_700`, `color_amber_800`, `color_amber_900` |
-| `orange` | `color_orange_50`, `color_orange_100`, `color_orange_200`, `color_orange_300`, `color_orange_400` | `color_orange_500`, `color_orange_600`, `color_orange_700`, `color_orange_800`, `color_orange_900` |
-| `red` | `color_red_50`, `color_red_100`, `color_red_200`, `color_red_300`, `color_red_400` | `color_red_500`, `color_red_600`, `color_red_700`, `color_red_800`, `color_red_900` |
-| `pink` | `color_pink_50`, `color_pink_100`, `color_pink_200`, `color_pink_300`, `color_pink_400` | `color_pink_500`, `color_pink_600`, `color_pink_700`, `color_pink_800`, `color_pink_900` |
-| `purple` | `color_purple_50`, `color_purple_100`, `color_purple_200`, `color_purple_300`, `color_purple_400` | `color_purple_500`, `color_purple_600`, `color_purple_700`, `color_purple_800`, `color_purple_900` |
-| `brown` | `color_brown_50`, `color_brown_100`, `color_brown_200`, `color_brown_300`, `color_brown_400` | `color_brown_500`, `color_brown_600`, `color_brown_700`, `color_brown_800`, `color_brown_900` |
-| `gray` | `color_gray_50`, `color_gray_100`, `color_gray_200`, `color_gray_300`, `color_gray_400` | `color_gray_500`, `color_gray_600`, `color_gray_700`, `color_gray_800`, `color_gray_900` |
-
-### Frames and render targets
-
-[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp)
+[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [window.hpp](../include/vk_window_lib/window.hpp)
 
 #### Start and finish window frames
 
-`Canvas` records drawing into its window or a render texture on the same device. Borrow it from `Window::GetCanvas()`. It is neither copyable nor movable. Shapes and text are recorded in paint order, and blending uses linear premultiplied color.
-
-An idle canvas has no active frame. A successful `Redraw`, `RedrawRegion` or `RedrawTexture` must be followed by `Present` or `CancelDrawing`. Geometry, drawing, transform and clipping commands below require an active frame. A drawing argument error rolls back that call. Other recording failures can cancel the frame.
+Borrow the window’s `Canvas` with `GetCanvas()`. It is neither copyable nor movable. During an active frame, drawing commands take effect in paint order and colors blend in linear space with premultiplied alpha. An invalid drawing argument rolls back that call. Other recording failures can cancel the whole frame.
 
 | `Canvas` member | Behavior |
 | --- | --- |
 | `bool Redraw()`<br>`bool Redraw(Color background)` | Begins a full frame, resets transform and clipping, and fills with the supplied background. Omitting the color reads the native window’s background in its current appearance on each redraw. A transparent window has a clear native background. Returns false when temporarily unavailable. |
 | `RegionRedrawResult RedrawRegion(Rect region)`<br>`RegionRedrawResult RedrawRegion(Rect region, Color background)` | Starts a partial redraw in logical coordinates, preserving pixels outside the region. Omitting the color uses the current native background. See the results below. |
-| `PresentResult Present()` | `Presented` means the queue accepted the frame for window presentation or offscreen sampling. `Retry` means the swapchain was out of date and the caller should schedule a full `Redraw()`. Other submission or presentation errors throw. The frame ends in all cases. |
+| `PresentResult Present()` | `Presented` means the queue accepted the window frame. `Retry` means the swapchain was out of date and a full `Redraw()` should be scheduled. Other submission or presentation failures throw. The frame ends in all cases. |
 | `void CancelDrawing() noexcept` | Discards unsubmitted work. Safe to call while idle and safe to repeat. The next partial redraw may require a new full frame first. |
 | `bool IsDrawingUsable() const noexcept` | Nonthrowing query of drawing backend health. |
+
+When `Redraw()` returns true, the frame is open. End it with `Present()` or `CancelDrawing()`. For a partial redraw, check the result of `RedrawRegion` before recording any drawing, transform or clipping commands.
 
 | `Canvas::RegionRedrawResult` | Caller action |
 | --- | --- |
@@ -474,69 +501,15 @@ An idle canvas has no active frame. A successful `Redraw`, `RedrawRegion` or `Re
 | `NeedsFullRedraw` | Schedule a full `Redraw()`. The region has pixels but there is no valid frame to preserve, for example after a resize. |
 | `Retry` | Keep the request and try again when the window can draw. |
 
-`Canvas::PresentResult::Presented` completes a successful window or texture submission. `Canvas::PresentResult::Retry` applies to window presentation only. Keep the window dirty until a full frame is presented.
+If `Present()` returns `Retry`, keep the request pending until a full frame is presented. During an interactive resize, the window can call back synchronously so you can paint at the new size.
 
-#### Render to a texture
-
-| `GraphicsDevice` member | Behavior |
+| `Window` member | Behavior |
 | --- | --- |
-| `Texture CreateRenderTexture(PixelSize size) const` | Creates a single-level GPU render target on the usable device’s owning thread. Both dimensions are positive physical pixel counts within device limits. Submit its first offscreen frame before sampling it. |
+| `void SetLiveResizeCallback(std::function<void()> callback)` | Sets a synchronous native interactive-resize callback. Pass an empty function to clear it. Finish or cancel any frame before returning. Exceptions cancel the frame and are rethrown by a later `Application::PumpEvents()`. Replacing a running callback affects subsequent events. |
 
-| `Canvas` member | Behavior |
-| --- | --- |
-| `void RedrawTexture(const Texture& target, Color background = color_transparent)` | Begins a full offscreen frame on an idle canvas, even when its window is hidden. Clears the texture, resets transforms and clipping, and uses the window’s current logical point scale and glyph cache. |
+#### Fills and outlines
 
-Include `<vk_window_lib/texture.hpp>`. Draw into the texture with the usual canvas calls, then submit it. Later frames can sample the same texture from any canvas sharing the device. Each offscreen submission replaces the previous contents. Cancelling preserves the last submitted contents and the window canvas.
-
-```cpp
-auto layer = window.GetDevice().CreateRenderTexture({256, 256});
-auto& canvas = window.GetCanvas();
-canvas.RedrawTexture(layer);
-canvas.DrawCircle({32, 32}, 16, vk_window_lib::color_white);
-(void)canvas.Present();
-bool dirty = true;
-```
-
-In the frame callback, keep `dirty` across iterations. Set it when the window needs repainting and clear it only after successful presentation.
-
-```cpp
-if (dirty && canvas.Redraw())
-{
-    canvas.DrawTexture({0, 0, 128, 128}, layer);
-    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
-}
-```
-
-Only a render texture can be a `RedrawTexture` target. A different device raises `DeviceMismatchError`. Until the first submission, or while any canvas is recording to that texture, `DrawTexture` raises `TextureUsageError`. A second writer and CPU `Texture::Update` on a render texture also raise `TextureUsageError`. Sampling observes updates in queue submission order.
-
-#### Read pixels and draw counters
-
-| `Canvas` member | Behavior |
-| --- | --- |
-| `PixelSize GetCanvasSize() const` | Returns the active render texture’s physical extent during offscreen drawing, and the window canvas extent otherwise. |
-| `std::vector<std::uint8_t> ReadPixels(PixelRegion region) const` | While idle after window presentation, reads a nonempty `PixelRegion` fully contained in the window canvas. Returns tightly packed straight sRGB RGBA8 from top left. Invalid state or region raises `UsageError`. |
-| `Stats GetStats() const` | Returns this window’s cumulative drawing and presentation counters. |
-
-**`Canvas::Stats`**
-
-These counters start at zero for each window. Subtract two readings from the same canvas to measure an interval.
-
-| Field | Description |
-| --- | --- |
-| `uint64_t recorded_draws = 0` | Window and offscreen draw commands recorded after batching. |
-| `uint64_t presentation_copy_pixels = 0` | Pixels covered by recorded canvas-to-swapchain conversions. The current Vulkan backend copies the full canvas on presentation, including after `RedrawRegion`. |
-
-### Drawing shapes
-
-[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [types.hpp](../include/vk_window_lib/types.hpp)
-
-#### Fills, outlines and shadows
-
-`Canvas::CornerRadii` stores `top_left`, `top_right`, `bottom_right` and `bottom_left` in clockwise order, in logical points. Each defaults to zero. Geometry and transformed coordinates must be finite and representable.
-
-With an identity transform, rectangles, rounded outlines and shadow bounds snap each edge to the nearest physical pixel. Other transforms retain subpixel coordinates. Rectangle fills extend through the inward border. A translucent border blends over the fill, and a fully transparent border shows the fill up to the outer edge.
-
-`Canvas::Border` contains `color` (default `color_transparent`) and inward `width` in logical points (default 1). Omit the border for fill only. Passing `{.color = outline}` draws a one-point border.
+A rectangle can have a fill, an inward border or both. For a rounded rectangle, pass one radius to use at all four corners, or specify each corner separately.
 
 | `Canvas` member | Behavior |
 | --- | --- |
@@ -545,23 +518,27 @@ With an identity transform, rectangles, rounded outlines and shadow bounds snap 
 | `void DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Border border = {color_transparent, 0})` | Takes a `CornerRadii` so each corner has its own radius. |
 | `void DrawRoundedOutline(Rect rect, float radius, Color color, float thickness = 1)` | Draws only the inward outline with a uniform corner radius. The default width is one logical point. |
 | `void DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness = 1)` | Draws the inward outline with four independent corner radii. |
-| `void DrawShadow(Rect rect, float radius, Color color, float spread)` | Draws a fading shadow outside a rectangle with uniform corner radius. `spread` is the outward distance in logical points. |
-| `void DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)` | Draws the same outward shadow with four independent corner radii. |
 | `void DrawCircle(Point center, float radius, Color color)` | Draws a filled circle. The center and radius retain logical subpixel precision. |
 | `void DrawCircleOutline(Point center, float radius, Color color, float thickness = 1)` | Draws an inward stroke. Zero thickness skips drawing and a thickness reaching the radius fills the circle. |
 | `void DrawLine(Point from, Point to, Color color, float thickness = 1)` | Draws a round-capped segment. `thickness` is the full width. Identical endpoints produce a round dot. |
 | `void DrawTriangle(Point a, Point b, Point c, Color color)` | Draws an antialiased filled triangle. Collinear vertices produce no coverage. |
 
+`Canvas::CornerRadii` stores `top_left`, `top_right`, `bottom_right` and `bottom_left` in clockwise order, in logical points. Each defaults to zero. Geometry and transformed coordinates must be finite and representable.
+
+`Canvas::Border` contains `color` (default `color_transparent`) and inward `width` in logical points (default 1). Omit the border for fill only. Passing `{.color = outline}` draws a one-point border.
+
+With an identity transform, rectangles and rounded outlines snap each edge to the nearest physical pixel. Other transforms retain subpixel coordinates. Rectangle fills extend through the inward border. A translucent border blends over the fill, and a fully transparent border shows the fill up to the outer edge.
+
 | Parameter (other arguments valid) | Zero | Negative |
 | --- | --- | --- |
-| Width or height for `DrawRect`, `DrawRoundedRect`, `DrawRoundedOutline`, `DrawShadow` | Skips drawing | Skips drawing |
-| Width or height for `ClearRect` / `RedrawRegion` | Clears no pixels / returns `Empty` | Throws `ArgumentError` |
-| Width or height for `SetScissor` / `PushScissor` | Sets an empty clip | Throws `ArgumentError` |
+| Width or height for `DrawRect`, `DrawRoundedRect` and `DrawRoundedOutline` | Skips drawing | Skips drawing |
 | Rectangle border width / corner radius | Omits the border / makes the corner square | Treated as zero |
-| Line thickness / shadow spread | Skips drawing | Skips drawing |
+| Line thickness | Skips drawing | Skips drawing |
 | Circle radius / circle outline thickness | Skips drawing | Throws `ArgumentError` |
 
 #### Transform and clip the canvas
+
+A transform maps subsequent drawing from local coordinates onto the canvas. The clip rectangle always uses the drawing target’s logical coordinates. For example, you can keep a list’s clip fixed while translating its rows as the list scrolls.
 
 | `Canvas` member | Behavior |
 | --- | --- |
@@ -575,330 +552,14 @@ With an identity transform, rectangles, rounded outlines and shadow bounds snap 
 | `void ClearScissor()` | Restores the frame’s redraw region as the current clip and retains saved clips on the stack. |
 | `void ClearRect(Rect rect)` | Writes transparent black to the intersection of the rectangle and the redraw region. The rectangle uses target coordinates and ignores the transform and user clip. |
 
-### Text rendering
+| Parameter (other arguments valid) | Zero | Negative |
+| --- | --- | --- |
+| Width or height for `ClearRect` / `RedrawRegion` | Clears no pixels / returns `Empty` | Throws `ArgumentError` |
+| Width or height for `SetScissor` / `PushScissor` | Sets an empty clip | Throws `ArgumentError` |
 
-[drawing.hpp](../include/vk_window_lib/drawing.hpp)
+#### Draw at the pointer
 
-#### Choose a font and prepare glyphs
-
-Glyph preparation is per window and explicit. Drawing requires all codepoint and shaped glyph keys for the run at its pixel size, including the line-break marker for multiline text. Caching the entire edited run handles contextual shaping, ligatures and fallback faces. Runs that use only previously prepared keys can reuse them, as the demo does with decimal digits. Font size is checked even for empty text. The cache uses `floor(font_size × display_scale + 0.5)` in the range 1–16384 pixels. After a scale change, check or prepare the run again if it maps to a different pixel size.
-
-For `CacheText`, `IsFontCached`, `RemoveTextCache` and `DrawText`, LF (`\n`) and CRLF (`\r\n`) each count as one line break and share a cache key. A standalone `\r` stays in the line. Invalid UTF-8 decodes to `U+FFFD`, which has the same explicit caching requirement as other characters. `MeasureText` measures one line.
-
-| `Canvas::Font` field and default | Description |
-| --- | --- |
-| `std::string path` | Optional font file path. An empty path selects the macOS system UI font. An explicit path that fails to load raises `FontLoadError` when the font is loaded. NUL is invalid. |
-| `int atlas_size = 1024` | Edge length of one square, single-channel atlas page in pixels. Minimum 16. |
-| `bool eager = false` | Set true to load the font when constructing the window. Otherwise the font loads when first needed. |
-
-Atlas pages are allocated as needed. Caching another run or pixel font size preserves all existing glyphs. Each size keeps its atlas until all its cached keys are explicitly removed or the window is destroyed.
-
-| `Canvas` member | Behavior |
-| --- | --- |
-| `void CacheText(std::string_view text, float font_size)` | While idle, prepares codepoint glyphs, shaped glyphs and subpixel phases for the whole UTF-8 run. Throws `FontCapacityError` if a glyph bitmap cannot fit on a single page or the font face limit is reached. Failed preparation preserves the previously published cache. |
-| `bool IsFontCached(std::string_view text, float font_size)` | While idle, checks that all glyphs are prepared for the run. Empty text returns true with a valid size. |
-| `void RemoveTextCache(std::string_view text, float font_size)` | While idle, removes the run’s glyph keys at that pixel size. Other runs sharing those keys are affected. Removing all keys for the size releases its atlas pages. Partial removal leaves the page packing intact. |
-
-#### Measure and draw text
-
-| `Canvas` member | Behavior |
-| --- | --- |
-| `TextMetrics MeasureText(std::string_view text, float font_size, bool include_ink = false)` | While idle, measures one line in logical points. Set `include_ink` to request ink bounds after caching the glyphs. |
-| `void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Align align = Align::Left, float line_spacing = 1)` | Draws prepared UTF-8 in the active frame. Checks every line before recording any part of the run and raises `FontUsageError` for missing glyphs, even for transparent or clipped text. Drawing never rasterizes or caches missing glyphs. `top_left` is the origin of the first line’s alignment span. Each line aligns within `alignment_width` logical points. Only explicit newlines start a new line. Use the scissor to clip text. Newlines advance by `(ascent + descent + line_gap) × line_spacing`. Spacing must be finite and positive. |
-
-| `Canvas::TextMetrics` field | Description |
-| --- | --- |
-| `float width = 0.0f` | Advance width of the line in logical points. |
-| `float ascent = 0.0f` | Ascender distance above the baseline. |
-| `float descent = 0.0f` | Descender distance below the baseline. |
-| `float line_gap = 0.0f` | Additional spacing between lines. |
-| `float ink_top = 0.0f` | Top of visible ink relative to the baseline, positive downward. |
-| `float ink_bottom = 0.0f` | Bottom of visible ink in the same coordinates. Both ink fields are zero when ink bounds are omitted or the line has no ink. |
-
-`Canvas::Align` sets horizontal placement for each line independently. `Left` aligns to the left boundary, `Center` centers the line and `Right` aligns to the right boundary.
-
-### Devices, textures and shaders
-
-[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [shader.hpp](../include/vk_window_lib/shader.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
-
-#### Device identity, health and uploads
-
-`GraphicsDevice` is a copyable and movable shared device handle. Obtain a usable handle from `Window::GetDevice()`. Include `texture.hpp` when constructing or receiving the `Texture` values returned by the device.
-
-| `GraphicsDevice` member | Behavior |
-| --- | --- |
-| `GraphicsDevice() noexcept` | Creates an empty handle. |
-| `bool IsValid() const noexcept` | Checks whether the handle references device resources. A lost device can still have a valid handle. |
-| `bool IsUsable() const noexcept` | Returns true when `GetStatus()` is `Ready`. |
-| `Status GetStatus() const noexcept` | Reports the underlying device’s current status. |
-| `std::uint64_t GetGeneration() const noexcept` | Returns the device generation identifier, or zero for an empty handle. |
-| `bool IsSameDevice(const GraphicsDevice& other) const noexcept` | Checks whether both handles reference the same device. Two empty handles compare false. |
-| `bool CanUse(const Texture& texture) const noexcept`<br>`bool CanUse(const Shader& shader) const noexcept` | Checks that the device is usable, the resource is valid and its device matches. Render texture sampling additionally requires a submitted image and no active writer. |
-| `UploadStats GetUploadStats() const` | Reads cumulative uploads on the device’s owning thread, including after device loss. An empty handle raises `StateError`. |
-
-| `GraphicsDevice::Status` | Description |
-| --- | --- |
-| `Unavailable` | The handle is empty or the device resources cannot currently submit work. |
-| `Ready` | The device, shared pipelines and upload context are usable. |
-| `Lost` | Vulkan reported device loss. Recreate affected windows and GPU resources on a new device. |
-
-**`GraphicsDevice::UploadStats`**
-
-Handles for the same device share these counters. Subtract two readings to measure uploads across its windows, glyph atlases and textures.
-
-| Field | Description |
-| --- | --- |
-| `std::uint64_t texture_upload_bytes = 0` | Bytes written to upload staging, including alignment padding. |
-| `std::uint64_t upload_submissions = 0` | Submitted upload batches. |
-| `double upload_wait_ms = 0` | Time waiting for upload fences, in milliseconds. |
-
-#### Create, load and update textures
-
-| `GraphicsDevice` member | Behavior |
-| --- | --- |
-| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Creates an sRGB texture and uploads tightly packed straight RGBA8 from top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set the last argument to generate mipmaps. Requires a usable device and its owning thread. |
-| `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | Decodes an image file synchronously and uploads it. The decoder takes the first image, applies its orientation metadata and converts to straight sRGB RGBA8. Requires a usable device and its owning thread. |
-
-`Texture` is a shared handle to GPU pixels and their creating device. Copying shares both the pixels and later updates. Moving transfers the handle. `Reset()` and destruction release that handle’s references. Pending drawing work can retain the resources until it completes.
-
-| `Texture` member | Behavior |
-| --- | --- |
-| `Texture() noexcept` | Creates an empty handle. |
-| `bool IsValid() const noexcept` | Checks whether the handle holds a texture resource. Use `GraphicsDevice::CanUse()` to also check the device. |
-| `explicit operator bool() const noexcept` | Equivalent to `IsValid()`. |
-| `PixelSize GetSize() const` | Returns texture dimensions in pixels. Returns a zero size for an empty handle. |
-| `GraphicsDevice GetDevice() const noexcept` | Returns a shared device handle by value. An empty texture yields an empty device. The returned handle can outlive the texture. |
-| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | Replaces a nonempty `PixelRegion` within the texture with exactly `region.width × region.height × 4` tightly packed RGBA8 bytes from its top left. Rebuilds mipmaps when present. Requires the owning thread and waits for the device to become idle before uploading. Draws of this texture in any frame awaiting submission will sample the updated pixels. An invalid handle, region or byte count raises `UsageError`. |
-| `void Reset() noexcept` | Releases this handle’s texture and device references and leaves it empty. |
-
-#### Decode images in the background
-
-This move-only task runs CPU image decoding in the background. GPU upload occurs only when the caller takes a result.
-
-| `Texture::LoadTask` member | Behavior |
-| --- | --- |
-| `LoadTask() noexcept` | Creates an empty task. |
-| `LoadTask(LoadTask&& other) noexcept` | Transfers ownership from `other` and leaves it empty. |
-| `LoadTask& operator=(LoadTask&& other) noexcept` | Replaces the current task by transferring ownership from `other`. Releasing an unfinished current task can block. |
-| `~LoadTask()` | Releases the task. Destroying the last owner of an unfinished background decode can block until that decode finishes. |
-| `static LoadTask Start(std::string path, bool generate_mipmaps = false)` | Static factory that starts background decoding and stores the requested mipmap policy for upload. |
-| `bool IsValid() const noexcept` | Reports whether the task still holds a decode result that can be taken, including a pending decode. |
-| `bool IsReady() const` | Returns true when decoding has completed, including failed decoding. An empty or consumed task raises `StateError`. The query does not wait or rethrow decode errors. |
-| `Texture Wait(const GraphicsDevice& device)` | Validates the task and device, waits for decoding and uploads on the calling thread. Invalid task or device raises `StateError`. A valid but unusable device raises `DeviceUnavailableError`. Once the decode result is taken, the task is consumed even if decoding or upload throws. |
-| `std::optional<Texture> TryTake(const GraphicsDevice& device)` | Returns empty only while decoding is in progress. An empty or consumed task raises `StateError`. Once ready, device validation and upload follow `Wait(device)`. |
-
-#### Sample a texture
-
-| `Canvas` member | Behavior |
-| --- | --- |
-| `void DrawTexture(Rect destination, const Texture& texture)` | Draws the whole texture with default options. |
-| `void DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options)` | Pass named fields, for example `{.filter = vk_window_lib::Canvas::Filter::Nearest}`. |
-
-Both overloads draw into a logical destination rectangle. The texture must belong to the window’s device. `Canvas::TextureOptions` has the following fields.
-
-| Field | Meaning |
-| --- | --- |
-| `std::optional<Rect> source_pixels{}` | Optional floating-point source rectangle in texture pixels. Empty selects the whole texture. A positive rectangle must fit inside the texture. A nonpositive span skips drawing. |
-| `float rotation_degrees = 0.0f` | Clockwise rotation around the destination center. Defaults to zero. |
-| `Filter filter = Filter::Linear` | Defaults to `Canvas::Filter::Linear`. Use `Canvas::Filter::Nearest` for nearest-neighbor sampling. Other enum values raise `ArgumentError`. |
-| `Color tint = color_white` | Straight sRGB multiplier for color and opacity. Defaults to `color_white`. |
-
-Both overloads retain a reference to the texture. An `Update()` before `Present()` affects earlier draws of that texture in the same frame. To show two versions in one frame, create two independent textures. Copied handles share their pixels.
-
-#### Compile and draw with a shader
-
-| `GraphicsDevice` member | Behavior |
-| --- | --- |
-| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | Compiles the supplied GLSL functions on the usable device’s owning thread. The fragment function is required. An empty vertex source selects the standard vertex transformation. |
-
-| `Shader` member | Behavior |
-| --- | --- |
-| `Shader() noexcept` | Creates an empty shader handle. Copying a compiled handle shares its pipeline. |
-| `bool IsValid() const noexcept` | Reports whether the handle holds a compiled pipeline. |
-| `GraphicsDevice GetDevice() const noexcept` | Returns the creating device by value, or an empty device for an empty shader. |
-
-| `Canvas` member | Behavior |
-| --- | --- |
-| `void DrawShader(Rect destination, const Shader& shader, const Texture* source = nullptr, const Shader::Parameters& parameters = {})` | Shades the destination rectangle in the active frame, respecting the current transform and clip. The draw copies its parameters and retains the shader and optional source until GPU completion. An empty shader raises `ArgumentError`. A foreign device raises `DeviceMismatchError`. Source textures obey the sampling rules of `DrawTexture`. Nonpositive spans skip drawing after handle validation. |
-
-`Shader::Parameters` is `std::array<std::array<float, 4>, 4>`. An omitted parameter block is zero-initialized.
-
-| GLSL interface | Meaning |
-| --- | --- |
-| `vec4 shade(vec2 uv)` | Required fragment function. UV runs from `(0, 0)` at top left to `(1, 1)` at bottom right. Return straight linear RGBA. The canvas premultiplies before blending. |
-| `vec4 sampleSource(vec2 uv)` | Fragment helper for linear-filtered sampling in straight linear RGBA. Accepts an uploaded texture or a submitted render texture. An omitted source samples as opaque white. |
-| `vec2 vertex(vec2 position, vec2 uv)` | Optional vertex function. Receives the transformed position in target pixels, with Y increasing downward. Return the new position in the same space. Omitting the function preserves the position. |
-| `canvas.targetSize`, `canvas.params[0..3]` | Both stages receive the target dimensions in physical pixels and four `vec4` parameter values. In C++, `Shader::Parameters` is a 4 × 4 array of floats. Omitted parameters are zero. |
-
-Supply function definitions and any helper functions. The library supplies GLSL 450, `main`, stage inputs and outputs, texture bindings and the push constant block. The supported SPIR-V capabilities are `Shader`, `Matrix`, `ImageQuery` and `DerivativeControl`. Source or interface errors and unsupported capabilities raise `ShaderError` with stage diagnostics.
-
-This example draws a previously submitted render texture named `layer` with a grayscale effect.
-
-```cpp
-auto grayscale = window.GetDevice().CreateShader(R"(
-vec4 shade(vec2 uv)
-{
-    vec4 color = sampleSource(uv);
-    float gray = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
-    return vec4(mix(color.rgb, vec3(gray), canvas.params[0].x), color.a);
-}
-)");
-vk_window_lib::Shader::Parameters parameters{};
-parameters[0][0] = 0.75f;
-```
-
-Use the same frame callback and persistent `dirty` flag as in the render texture example.
-
-```cpp
-if (dirty && canvas.Redraw())
-{
-    canvas.DrawShader({0, 0, 200, 120}, grayscale, &layer, parameters);
-    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
-}
-```
-
-### Errors and version
-
-[errors.hpp](../include/vk_window_lib/errors.hpp) · [version.hpp](../include/vk_window_lib/version.hpp)
-
-#### Exception types and recovery
-
-Catch `Error` for library diagnostics, or catch a subtype to handle a particular failure. Standard exceptions such as allocation failures may also propagate. Each row gives the direct base class.
-
-| Error type and direct base | Description |
-| --- | --- |
-| `Error` → `std::runtime_error` | Common library exception base. |
-| `UsageError` → `Error` | Invalid API arguments, state or calling order. |
-| `ArgumentError` → `UsageError` | A parameter is invalid or outside its accepted range. |
-| `StateError` → `UsageError` | The operation is unavailable in the current object or frame state. |
-| `ThreadError` → `UsageError` | The caller is on a thread other than the required owner. |
-| `FontUsageError` → `UsageError` | Invalid font configuration or unmet glyph precondition. |
-| `FontConfigurationError` → `FontUsageError` | Invalid font size, layout option, alignment or atlas configuration. |
-| `GlyphCacheMissError` → `FontUsageError` | A required glyph was not cached before drawing or measuring ink. |
-| `GlyphUnavailableError` → `FontUsageError` | The font source cannot supply a required glyph. |
-| `TextureUsageError` → `UsageError` | Invalid texture handle, pixel region or pixel buffer. |
-| `DeviceMismatchError` → `TextureUsageError` | The texture or shader belongs to a different device. |
-| `WindowError` → `Error` | A native window operation failed. |
-| `GraphicsError` → `Error` | The renderer could not complete a graphics operation. |
-| `ShaderError` → `GraphicsError` | GLSL compilation or shader interface validation failed. |
-| `DeviceUnavailableError` → `GraphicsError` | The device or its configuration cannot perform the requested operation. |
-| `SurfaceError` → `GraphicsError` | The native surface or required presentation support is unavailable. |
-| `UploadError` → `GraphicsError` | The shared upload context could not continue after a failure. |
-| `GraphicsMemoryError` → `GraphicsError` | Compatible graphics memory could not be allocated. |
-| `VulkanError` → `GraphicsError` | A Vulkan operation failed with a raw result code. |
-| `DeviceLostError` → `VulkanError` | Vulkan reported device loss. Destroy affected windows, create a window with an empty device option, then recreate textures and prepare glyphs on the new canvases. |
-| `FontError` → `Error` | The system font engine or glyph atlas could not complete the requested work. |
-| `FontLoadError` → `FontError` | The font or a font instance could not be loaded. |
-| `FontLayoutError` → `FontError` | Text shaping failed. |
-| `FontRasterizationError` → `FontError` | Glyph bitmap creation failed. |
-| `FontCapacityError` → `FontError` | A glyph bitmap exceeds the atlas page size or the font source cannot register another face. |
-| `ImageError` → `Error` | An image could not be read or decoded. |
-| `ImageOpenError` → `ImageError` | The image source could not be opened. |
-| `ImageDecodeError` → `ImageError` | Image decoding or conversion failed. |
-| `ImageFormatError` → `ImageError` | The image dimensions cannot be represented within the supported range. |
-
-#### Read diagnostics and native codes
-
-The message-only exception classes accept `explicit T(const std::string& message)` and `explicit T(const char* message)`, where `T` is the exception type. `ShaderError` declares only `explicit ShaderError(const std::string& message)`. Native-code constructors and diagnostic accessors are listed below.
-
-| Interface | Behavior |
-| --- | --- |
-| `const char* Error::what() const noexcept` | Returns the diagnostic message. It includes cleanup context when available. |
-| `WindowError(const std::string& message, int code = 0)` | Constructs an error with an optional raw GLFW code stored as `int`. |
-| `int WindowError::GetCode() const noexcept` | Returns the stored GLFW code. Zero means no GLFW result was supplied. |
-| `VulkanError(const std::string& message, std::int32_t result)` | Constructs an error with a raw `VkResult` stored as `std::int32_t`. |
-| `std::int32_t VulkanError::GetResult() const noexcept` | Returns the stored Vulkan result. `DeviceLostError` exposes the same accessor through inheritance. |
-| `DeviceLostError(const std::string& message, std::int32_t result)` | Constructs a device-loss error with the supplied message and Vulkan result. |
-
-#### Query the library version
-
-| Symbol | Meaning |
-| --- | --- |
-| `VK_WINDOW_LIB_VERSION_MAJOR`, `VK_WINDOW_LIB_VERSION_MINOR`, `VK_WINDOW_LIB_VERSION_PATCH` | Compile-time integer version components for preprocessor checks. |
-| `kVersion` | Compile-time `std::uint32_t` encoded as `major * 10000 + minor * 100 + patch`. |
-| `kVersionString` | Compile-time `std::string_view` in `major.minor.patch` form. |
-
-## 中文
-
-[English](#vk_window_lib-api) · 中文
-
-用 `Application` 分发 macOS 事件，用 `Window` 创建窗口，从窗口取得 `Canvas` 绘制内容、取得 `Input` 读取输入。点击功能树可跳转到相应接口。C++ 类型和函数均位于 `vk_window_lib` 命名空间，成员签名按所属类型书写。CMake 链接目标为 `vk_window_lib::vk_window_lib`。[构建与安装](../README.md#安装与链接)
-
-`vk_window_lib`<br>
-`├──` [运行环境与屏幕](#运行环境与屏幕)<br>
-`│   ├──` [对象寿命与线程](#对象寿命与线程) · `Application`, `Window`<br>
-`│   ├──` [运行事件循环](#运行事件循环) · `Run`, `PumpEvents`, `WaitEvents`<br>
-`│   └──` [时钟与主屏幕](#时钟与主屏幕) · `Now`, `GetPrimaryWorkArea`, `GetPrimaryRefreshRate`<br>
-`├──` [窗口管理](#窗口管理)<br>
-`│   ├──` [创建与配置窗口](#创建与配置窗口) · `Window::Options`, `GetCanvas`, `GetInput`<br>
-`│   ├──` [显示与焦点](#显示与焦点) · `Show`, `Focus`, `RequestClose`<br>
-`│   ├──` [位置、尺寸与缩放](#位置尺寸与缩放) · `Move`, `Resize`, `GetDisplayScale`<br>
-`│   └──` [标题栏与原生背景效果](#标题栏与原生背景效果) · `SetTitlebarRegion`, `SetBackdrop`<br>
-`├──` [输入与事件](#输入与事件)<br>
-`│   ├──` [读取事件队列](#读取事件队列) · `NextEvent`, `Input::Event`<br>
-`│   ├──` [键盘与鼠标按键](#键盘与鼠标按键) · `GetState`, `IsKeyPressed`, `IsMouseButtonDown`<br>
-`│   ├──` [指针与滚动](#指针与滚动) · `GetMousePosition`, `GetScrollDelta`<br>
-`│   └──` [读取已提交文字](#读取已提交文字) · `GetTextInput`<br>
-`├──` [几何与颜色](#几何与颜色)<br>
-`│   ├──` [点、矩形与像素](#点矩形与像素) · `Point`, `Rect`, `PixelRegion`<br>
-`│   ├──` [构造与应用变换](#构造与应用变换) · `Transform2D`<br>
-`│   └──` [颜色与调色板](#颜色与调色板) · `Color`, `MakeColor`<br>
-`├──` [帧与渲染目标](#帧与渲染目标)<br>
-`│   ├──` [开始与结束窗口帧](#开始与结束窗口帧) · `Redraw`, `RedrawRegion`, `Present`<br>
-`│   ├──` [绘制到纹理](#绘制到纹理) · `CreateRenderTexture`, `RedrawTexture`<br>
-`│   └──` [读回像素与绘制统计](#读回像素与绘制统计) · `ReadPixels`, `GetStats`<br>
-`├──` [绘制图形](#绘制图形)<br>
-`│   ├──` [填充、轮廓与阴影](#填充轮廓与阴影) · `DrawRect`, `DrawCircle`, `DrawShadow`<br>
-`│   └──` [画布变换与裁剪](#画布变换与裁剪) · `PushTransform`, `SetScissor`, `ClearRect`<br>
-`├──` [文字绘制](#文字绘制)<br>
-`│   ├──` [选择字体与准备字形](#选择字体与准备字形) · `CacheText`, `IsFontCached`, `RemoveTextCache`<br>
-`│   └──` [测量与绘制文字](#测量与绘制文字) · `MeasureText`, `DrawText`<br>
-`├──` [设备、纹理与着色器](#设备纹理与着色器)<br>
-`│   ├──` [设备归属、状态与上传统计](#设备归属状态与上传统计) · `GetDevice`, `CanUse`, `GetUploadStats`<br>
-`│   ├──` [创建、加载与更新纹理](#创建加载与更新纹理) · `CreateTexture`, `LoadTexture`, `Update`<br>
-`│   ├──` [在后台解码图像](#在后台解码图像) · `Texture::LoadTask`<br>
-`│   ├──` [采样纹理](#采样纹理) · `DrawTexture`<br>
-`│   └──` [编译与使用着色器](#编译与使用着色器) · `CreateShader`, `DrawShader`<br>
-`└──` [错误与版本](#错误与版本)<br>
-`    ├──` [异常类型与恢复](#异常类型与恢复) · `Error`, `UsageError`, `GraphicsError`<br>
-`    ├──` [读取诊断与原生错误码](#读取诊断与原生错误码) · `what`, `GetCode`, `GetResult`<br>
-`    └──` [查询库版本](#查询库版本) · `kVersion`, `kVersionString`
-
-### 运行环境与屏幕
-
-[application.hpp](../include/vk_window_lib/application.hpp) · [window.hpp](../include/vk_window_lib/window.hpp)
-
-#### 对象寿命与线程
-
-在主线程创建和使用 `Application` 与 `Window`，并在原生事件分发返回后于主线程销毁它们。首个所有者初始化共享运行环境，最后一个所有者销毁时释放。`Window` 可独立取得运行环境。这两个类都禁止复制和移动。
-
-| `Application` 成员 | 调用说明 |
-| --- | --- |
-| `Application()` | 在主线程取得运行环境，必要时初始化。 |
-| `~Application()` | 释放运行环境引用。在其他线程或原生事件分发期间销毁会终止进程。 |
-
-| 对象关系 | 说明 |
-| --- | --- |
-| `Application` / `Window` | 两者都持有共享原生运行环境。`Window` 可以独立取得该环境。`Application::PumpEvents()` 处理所有已注册窗口的事件并发布输入快照。最后一个持有者释放后，运行环境关闭。 |
-| `Window` → `Canvas`, `Input` | 窗口拥有这两个对象，`GetCanvas()` 和 `GetInput()` 返回的引用随窗口销毁而失效。每个窗口分别持有事件队列、绘制目标和字形缓存。 |
-| `Window` → `GraphicsDevice` → `Texture`、`Shader` | 窗口、纹理和着色器都通过 `GetDevice()` 返回共享设备句柄。纹理与着色器持有其创建设备。将设备传入另一窗口的选项，即可跨窗口复用这些资源。 |
-| `Texture::LoadTask` → `GraphicsDevice` | 后台解码只需要文件路径。取出结果时，需在可用设备的所属线程上完成像素上传。 |
-
-在帧与帧之间分发或等待事件，在设备所属线程上传纹理和编译着色器。macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。[构建依赖](../README.md#运行生命游戏)
-
-#### 运行事件循环
-
-| `Application` 成员 | 调用说明 |
-| --- | --- |
-| `void Run(const std::function<bool()>& frame)` | 每次 `PumpEvents()` 返回后，在主线程调用帧回调。由回调决定何时返回 false 结束循环。空回调会抛出 `ArgumentError`。所有窗口共用一次帧回调。绘制、跳过重绘或提交另一个窗口后，仍可读取同一份输入快照，直到下一次 `PumpEvents()`。 |
-| `void PumpEvents()` | 处理原生事件，发布所有窗口的输入快照并同步绘制尺寸。回调异常在快照发布后重新抛出。递归分发会抛出 `UsageError`。 |
-| `void WaitEvents() const` | 阻塞等待原生事件。在事件分发之外调用，之后由 `PumpEvents()` 发布快照。 |
-| `void WaitEvents(double seconds) const` | 带超时的等待，快照发布时机相同。超时以秒计，须为有限正数。 |
-| `static void Wake() noexcept` | 静态方法，向仍在运行的事件循环发送唤醒事件，可从工作线程调用且不抛异常。 |
-
-手写主循环时，每轮调用一次 `application.PumpEvents();`。`Input::NextEvent()` 从目标窗口的队列取出 `CloseRequested`，应用随后决定是否关闭该窗口或结束循环。关闭按钮针对一个窗口，macOS 的“退出”（⌘Q）针对所有已打开的窗口。没有窗口时，由调用方提供循环结束条件。
-
-下面的完整示例在按住鼠标左键时于指针处绘制圆形。按 Escape、点击关闭按钮或选择 macOS 的“退出”均可结束示例。
+Hold the left mouse button to draw a circle at the pointer. The position from `GetMousePosition()` goes straight into `DrawCircle` because both use logical points. Escape or a close request exits the program. If drawing is temporarily unavailable, the loop waits briefly before retrying.
 
 ```cpp
 #include <vk_window_lib/application.hpp>
@@ -940,7 +601,524 @@ int main()
 }
 ```
 
+### Text rendering
+
+Text rendering has two steps. Prepare the glyphs on an idle canvas with `CacheText`, then draw the text in an active frame with `DrawText`. Each window keeps its own glyph cache.
+
+[drawing.hpp](../include/vk_window_lib/drawing.hpp)
+
+#### Choose a font and prepare glyphs
+
+Set `Window::Options::font` before constructing the window. Its `path` selects a font file or the system UI font, `atlas_size` sets the page size and `eager` chooses when to load the font. Once the window exists, prepare the text on its own canvas while idle.
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `void CacheText(std::string_view text, float font_size)` | While idle, prepares codepoint glyphs, shaped glyphs and subpixel phases for the whole UTF-8 run. Throws `FontCapacityError` if a glyph bitmap cannot fit on a single page or the font face limit is reached. Failed preparation preserves the previously published cache. |
+| `bool IsFontCached(std::string_view text, float font_size)` | While idle, checks that all glyphs are prepared for the run. Empty text returns true with a valid size. |
+| `void RemoveTextCache(std::string_view text, float font_size)` | While idle, removes the run’s glyph keys at that pixel size. Other runs sharing those keys are affected. Removing all keys for the size releases its atlas pages. Partial removal leaves the page packing intact. |
+
+Cache the complete text at its intended size. The required keys include code points, shaped glyphs and the line-break marker for multiline text. Preparing the whole run also covers ligatures, contextual forms and fallback faces. Text that uses only cached keys can reuse them, as the demo does for decimal digits.
+
+The cache uses a pixel size of `floor(font_size × display_scale + 0.5)`, from 1 through 16384. This size is checked even for empty text. When the display scale changes, check or prepare the run again if its pixel size has changed.
+
+Atlas pages are allocated as needed. Caching another run or pixel font size preserves all existing glyphs. Each size keeps its atlas until all its cached keys are explicitly removed or the window is destroyed.
+
+For an editable field, keep `std::string value` and the logical `font_size` between frames. With `input` and `canvas` borrowed from the window, append the committed text and cache the edited run before starting the next draw.
+
+```cpp
+if (const auto typed = input.GetTextInput(); !typed.empty())
+{
+    value.append(typed);
+    canvas.CacheText(value, font_size);
+}
+```
+
+#### Measure and draw text
+
+Measure text while the canvas is idle and draw the prepared run during a frame. Use the advance width to position the next label. When alignment depends on the visible glyphs, cache them first and pass `include_ink = true` to `MeasureText`.
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `TextMetrics MeasureText(std::string_view text, float font_size, bool include_ink = false)` | While idle, measures one line in logical points. Set `include_ink` to request ink bounds after caching the glyphs. |
+| `void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Align align = Align::Left, float line_spacing = 1)` | Draws prepared UTF-8 in the active frame. Checks every line before recording any part of the run and raises `FontUsageError` for missing glyphs, even for transparent or clipped text. Drawing never rasterizes or caches missing glyphs. `top_left` is the origin of the first line’s alignment span. Each line aligns within `alignment_width` logical points. Only explicit newlines start a new line. Use the scissor to clip text. Newlines advance by `(ascent + descent + line_gap) × line_spacing`. Spacing must be finite and positive. |
+
+`Canvas::Align` sets horizontal placement for each line independently. `Left` aligns to the left boundary, `Center` centers the line and `Right` aligns to the right boundary.
+
+| `Canvas::TextMetrics` field | Description |
+| --- | --- |
+| `float width = 0.0f` | Advance width of the line in logical points. |
+| `float ascent = 0.0f` | Ascender distance above the baseline. |
+| `float descent = 0.0f` | Descender distance below the baseline. |
+| `float line_gap = 0.0f` | Additional spacing between lines. |
+| `float ink_top = 0.0f` | Top of visible ink relative to the baseline, positive downward. |
+| `float ink_bottom = 0.0f` | Bottom of visible ink in the same coordinates. Both ink fields are zero when ink bounds are omitted or the line has no ink. |
+
+For `CacheText`, `IsFontCached`, `RemoveTextCache` and `DrawText`, LF (`\n`) and CRLF (`\r\n`) each count as one line break and share a cache key. A standalone `\r` stays in the line. Invalid UTF-8 decodes to `U+FFFD`, which has the same explicit caching requirement as other characters. `MeasureText` measures one line.
+
+If Windows GDI headers define the `DrawText` macro, place `#undef DrawText` after those headers to call `Canvas::DrawText`. GDI remains available through `DrawTextW` and `DrawTextA`.
+
+### Graphics devices and textures
+
+An image can be uploaded once and drawn in many frames. The graphics device owns its pixels. Each call on the canvas chooses where and how to draw them.
+
+[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
+
+#### Obtain and share a device
+
+`GraphicsDevice` is a copyable and movable shared handle. A default-constructed handle is empty. A window that has finished construction gives you its device by value through `GetDevice()`. A valid handle can outlive its window.
+
+| `GraphicsDevice` member | Behavior |
+| --- | --- |
+| `GraphicsDevice() noexcept` | Creates an empty handle. |
+| `bool IsValid() const noexcept` | Checks whether the handle references device resources. A lost device can still have a valid handle. |
+| `bool IsUsable() const noexcept` | Returns true when `GetStatus()` is `Ready`. |
+| `Status GetStatus() const noexcept` | Reports the underlying device’s current status. |
+| `std::uint64_t GetGeneration() const noexcept` | Returns the device generation identifier, or zero for an empty handle. |
+| `bool IsSameDevice(const GraphicsDevice& other) const noexcept` | Checks whether both handles reference the same device. Two empty handles compare false. |
+
+| `GraphicsDevice::Status` | Description |
+| --- | --- |
+| `Unavailable` | The handle is empty or the device resources cannot currently submit work. |
+| `Ready` | The device, shared pipelines and upload context are usable. |
+| `Lost` | Vulkan reported device loss. Recreate affected windows and GPU resources on a new device. |
+
+To share textures or shaders with a second window, set `options.device = first.GetDevice();` before constructing it with `options`. Leaving the option empty lets the runtime reuse a usable device or create one.
+
+#### Create, load and update textures
+
+Use `CreateTexture` for pixels already in memory and `LoadTexture` for an image file. Include `<vk_window_lib/texture.hpp>` when creating or receiving a `Texture`. Uploads run on the device’s owning thread. Texture dimensions and update regions use physical pixels.
+
+| `GraphicsDevice` member | Behavior |
+| --- | --- |
+| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Creates an sRGB texture and uploads tightly packed straight RGBA8 from top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set the last argument to generate mipmaps. Requires a usable device and its owning thread. |
+| `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | Decodes an image file synchronously and uploads it. The decoder takes the first image, applies its orientation metadata and converts to straight sRGB RGBA8. Requires a usable device and its owning thread. |
+
+`Texture` is a shared handle to GPU pixels and their creating device. Copying shares both the pixels and later updates. Moving transfers the handle. `Reset()` and destruction release that handle’s references. Pending drawing work can retain the resources until it completes.
+
+| `Texture` member | Behavior |
+| --- | --- |
+| `Texture() noexcept` | Creates an empty handle. |
+| `bool IsValid() const noexcept` | Checks whether this handle holds a texture resource. To inspect its device, call `GetDevice()` and query the device status. |
+| `explicit operator bool() const noexcept` | Equivalent to `IsValid()`. |
+| `PixelSize GetSize() const` | Returns texture dimensions in pixels. Returns a zero size for an empty handle. |
+| `GraphicsDevice GetDevice() const noexcept` | Returns a shared device handle by value. An empty texture yields an empty device. The returned handle can outlive the texture. |
+| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | Replaces a nonempty `PixelRegion` within the texture with exactly `region.width × region.height × 4` tightly packed RGBA8 bytes from its top left. Rebuilds mipmaps when present. Requires the owning thread and waits for the device to become idle before uploading. Draws of this texture in any frame awaiting submission will sample the updated pixels. An invalid handle, region or byte count raises `UsageError`. |
+| `void Reset() noexcept` | Releases this handle’s texture and device references and leaves it empty. |
+
+#### Sample a texture
+
+In an active frame, `DrawTexture(destination, texture)` draws the whole image into a rectangle in logical points. The texture must belong to the window’s device. By default the canvas uses linear filtering and a white tint.
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `void DrawTexture(Rect destination, const Texture& texture)` | Draws the whole texture with default options. |
+| `void DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options)` | Pass named fields, for example `{.filter = vk_window_lib::Canvas::Filter::Nearest}`. |
+
+For a sprite sheet, set `source_pixels` to the frame you want in texture pixels. For pixel art, choose `Canvas::Filter::Nearest` to keep the edges sharp when scaling up.
+
+| Field | Meaning |
+| --- | --- |
+| `std::optional<Rect> source_pixels{}` | Optional floating-point source rectangle in texture pixels. Empty selects the whole texture. A positive rectangle must fit inside the texture. A nonpositive span skips drawing. |
+| `float rotation_degrees = 0.0f` | Clockwise rotation around the destination center. Defaults to zero. |
+| `Filter filter = Filter::Linear` | Defaults to `Canvas::Filter::Linear`. Use `Canvas::Filter::Nearest` for nearest-neighbor sampling. Other enum values raise `ArgumentError`. |
+| `Color tint = color_white` | Straight sRGB multiplier for color and opacity. Defaults to `color_white`. |
+
+Both overloads retain a reference to the texture. An `Update()` before `Present()` affects earlier draws of that texture in the same frame. To show two versions in one frame, create two independent textures. Copied handles share their pixels.
+
+#### Decode images in the background
+
+Start a `Texture::LoadTask` to decode an image in the background. The task is move-only. When you take the result on the device’s owning thread, the pixels are uploaded to the GPU. Use `Wait` when you need the texture immediately, or poll `TryTake` from the event loop while other work continues.
+
+| `Texture::LoadTask` member | Behavior |
+| --- | --- |
+| `LoadTask() noexcept` | Creates an empty task. |
+| `LoadTask(LoadTask&& other) noexcept` | Transfers ownership from `other` and leaves it empty. |
+| `LoadTask& operator=(LoadTask&& other) noexcept` | Replaces the current task by transferring ownership from `other`. Releasing an unfinished current task can block. |
+| `~LoadTask()` | Releases the task. Destroying the last owner of an unfinished background decode can block until that decode finishes. |
+| `static LoadTask Start(std::string path, bool generate_mipmaps = false)` | Static factory that starts background decoding and stores the requested mipmap policy for upload. |
+| `bool IsValid() const noexcept` | Reports whether the task still holds a decode result that can be taken, including a pending decode. |
+| `bool IsReady() const` | Returns true when decoding has completed, including failed decoding. An empty or consumed task raises `StateError`. The query does not wait or rethrow decode errors. |
+| `Texture Wait(const GraphicsDevice& device)` | Validates the task and device, waits for decoding and uploads on the calling thread. Invalid task or device raises `StateError`. A valid but unusable device raises `DeviceUnavailableError`. Once the decode result is taken, the task is consumed even if decoding or upload throws. |
+| `std::optional<Texture> TryTake(const GraphicsDevice& device)` | Returns empty only while decoding is in progress. An empty or consumed task raises `StateError`. Once ready, device validation and upload follow `Wait(device)`. |
+
+### Render targets and shaders
+
+To reuse a static grid or background, draw it into a texture and sample it in later frames. The same texture can serve as the input to a shader when you want to adjust its colors.
+
+[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [shader.hpp](../include/vk_window_lib/shader.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
+
+#### Render to a texture
+
+A render texture is an image the canvas can draw into. Allocate it in physical pixels on the window’s device. Draw into it using the same logical coordinates as for the window.
+
+| `GraphicsDevice` member | Behavior |
+| --- | --- |
+| `Texture CreateRenderTexture(PixelSize size) const` | Creates a single-level GPU render target on the usable device’s owning thread. Both dimensions are positive physical pixel counts within device limits. Submit its first offscreen frame before sampling it. |
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `void RedrawTexture(const Texture& target, Color background = color_transparent)` | Begins a full offscreen frame on an idle canvas, even when its window is hidden. Clears the texture, resets transforms and clipping, and uses the window’s current logical point scale and glyph cache. |
+
+Include `<vk_window_lib/texture.hpp>`. Before starting the window’s frame callback, draw the circle into `layer` once. A successful `Present()` returns `Presented` and makes the result available for sampling. Cancelling leaves the previously submitted texture and the window canvas intact.
+
+```cpp
+auto layer = window.GetDevice().CreateRenderTexture({256, 256});
+auto& canvas = window.GetCanvas();
+canvas.RedrawTexture(layer);
+canvas.DrawCircle({32, 32}, 16, vk_window_lib::color_white);
+(void)canvas.Present();
+bool dirty = true;
+```
+
+Each offscreen submission replaces the layer’s contents. To repaint the window with the same layer, draw the texture in the window callback. Keep `dirty` between iterations, set it when a repaint is requested and clear it after successful presentation.
+
+```cpp
+if (dirty && canvas.Redraw())
+{
+    canvas.DrawTexture({0, 0, 128, 128}, layer);
+    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
+}
+```
+
+Only a render texture can be a `RedrawTexture` target. A different device raises `DeviceMismatchError`. Until the first submission, or while any canvas is recording to that texture, `DrawTexture` raises `TextureUsageError`. A second writer and CPU `Texture::Update` on a render texture also raise `TextureUsageError`. Sampling observes updates in queue submission order.
+
+#### Compile and draw with a shader
+
+Implement `shade(vec2 uv)` to choose the color of each pixel in a rectangle. Compile it with `CreateShader` on the device’s owning thread and call `DrawShader` during a frame. Copies of the resulting `Shader` share the compiled pipeline on that device.
+
+| `GraphicsDevice` member | Behavior |
+| --- | --- |
+| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | Compiles the supplied GLSL functions on the usable device’s owning thread. The fragment function is required. An empty vertex source selects the standard vertex transformation. |
+
+| `Shader` member | Behavior |
+| --- | --- |
+| `Shader() noexcept` | Creates an empty shader handle. Copying a compiled handle shares its pipeline. |
+| `bool IsValid() const noexcept` | Reports whether the handle holds a compiled pipeline. |
+| `GraphicsDevice GetDevice() const noexcept` | Returns the creating device by value, or an empty device for an empty shader. |
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `void DrawShader(Rect destination, const Shader& shader, const Texture* source = nullptr, const Shader::Parameters& parameters = {})` | Shades the destination rectangle in the active frame, respecting the current transform and clip. The draw copies its parameters and retains the shader and optional source until GPU completion. An empty shader raises `ArgumentError`. A foreign device raises `DeviceMismatchError`. Source textures obey the sampling rules of `DrawTexture`. Nonpositive spans skip drawing after handle validation. |
+
+`Shader::Parameters` is `std::array<std::array<float, 4>, 4>`. An omitted parameter block is zero-initialized.
+
+| GLSL interface | Meaning |
+| --- | --- |
+| `vec4 shade(vec2 uv)` | Required fragment function. UV runs from `(0, 0)` at top left to `(1, 1)` at bottom right. Return straight linear RGBA. The canvas premultiplies before blending. |
+| `vec4 sampleSource(vec2 uv)` | Fragment helper for linear-filtered sampling in straight linear RGBA. Accepts an uploaded texture or a submitted render texture. An omitted source samples as opaque white. |
+| `vec2 vertex(vec2 position, vec2 uv)` | Optional vertex function. Receives the transformed position in target pixels, with Y increasing downward. Return the new position in the same space. Omitting the function preserves the position. |
+| `canvas.targetSize`, `canvas.params[0..3]` | Both stages receive the target dimensions in physical pixels and four `vec4` parameter values. In C++, `Shader::Parameters` is a 4 × 4 array of floats. Omitted parameters are zero. |
+
+Supply function definitions and any helper functions. The library supplies GLSL 450, `main`, stage inputs and outputs, texture bindings and the push constant block. The supported SPIR-V capabilities are `Shader`, `Matrix`, `ImageQuery` and `DerivativeControl`. Source or interface errors and unsupported capabilities raise `ShaderError` with stage diagnostics.
+
+This shader samples `layer` from the preceding example. `canvas.params[0].x` controls the mix between the sampled color and its grayscale value. Compile the shader once, before the frame callback.
+
+```cpp
+auto grayscale = window.GetDevice().CreateShader(R"(
+vec4 shade(vec2 uv)
+{
+    vec4 color = sampleSource(uv);
+    float gray = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+    return vec4(mix(color.rgb, vec3(gray), canvas.params[0].x), color.a);
+}
+)");
+vk_window_lib::Shader::Parameters parameters{};
+parameters[0][0] = 0.75f;
+```
+
+In the window callback, substitute `DrawShader` for `DrawTexture`. The canvas, submitted layer and persistent `dirty` flag are the same as in the render texture example.
+
+```cpp
+if (dirty && canvas.Redraw())
+{
+    canvas.DrawShader({0, 0, 200, 120}, grayscale, &layer, parameters);
+    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
+}
+```
+
+### Inspect frames and diagnose failures
+
+Pixel readback shows what reached the window canvas. To inspect the work behind that image, use draw counters for one window and upload counters for the device shared by its windows.
+
+[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [errors.hpp](../include/vk_window_lib/errors.hpp)
+
+#### Read pixels and draw counters
+
+Read window pixels after presenting a frame, while the canvas is idle. Bound the region by `Canvas::GetCanvasSize()`. `Window::GetFramebufferSize()` reports the native framebuffer extent, which can differ from the canvas.
+
+| `Canvas` member | Behavior |
+| --- | --- |
+| `PixelSize GetCanvasSize() const` | Returns the active render texture’s physical extent during offscreen drawing, and the window canvas extent otherwise. |
+| `std::vector<std::uint8_t> ReadPixels(PixelRegion region) const` | While idle after window presentation, reads a nonempty `PixelRegion` fully contained in the window canvas. Returns tightly packed straight sRGB RGBA8 from top left. Invalid state or region raises `UsageError`. |
+| `Stats GetStats() const` | Returns this window’s cumulative drawing and presentation counters. |
+
+**`Canvas::Stats`**
+
+These counters start at zero for each window. Subtract two readings from the same canvas to measure an interval.
+
+| Field | Description |
+| --- | --- |
+| `uint64_t recorded_draws = 0` | Window and offscreen draw commands recorded after batching. |
+| `uint64_t presentation_copy_pixels = 0` | Pixels covered by recorded canvas-to-swapchain conversions. The current Vulkan backend copies the full canvas on presentation, including after `RedrawRegion`. |
+
+#### Check resource ownership and uploads
+
+Before reusing a texture or shader in another window, call `CanUse` on that window’s device. A render texture must also have a submitted image and no active writer before you sample it.
+
+| `GraphicsDevice` member | Behavior |
+| --- | --- |
+| `bool CanUse(const Texture& texture) const noexcept`<br>`bool CanUse(const Shader& shader) const noexcept` | Checks that the device is usable, the resource is valid and its device matches. Render texture sampling additionally requires a submitted image and no active writer. |
+| `UploadStats GetUploadStats() const` | Reads cumulative uploads on the device’s owning thread, including after device loss. An empty handle raises `StateError`. |
+
+| Relationship | Description |
+| --- | --- |
+| `Application` / `Window` | Each holds the shared native runtime. `Window` can acquire it independently. `Application::PumpEvents()` pumps events and publishes snapshots for all registered windows. The runtime shuts down after the last such owner releases it. |
+| `Window` → `Canvas`, `Input` | The window owns both objects. References returned by `GetCanvas()` and `GetInput()` expire with that window. Each window has its own event queue, drawing target and glyph cache. |
+| `Window` → `GraphicsDevice` → `Texture`, `Shader` | Windows, textures and shaders expose a shared device handle through `GetDevice()`. Textures and shaders retain their creating device. Pass the device in another window’s options to use its resources across both windows. |
+| `Texture::LoadTask` → `GraphicsDevice` | Background decoding needs only a file path. Taking the result requires a usable device on its owning thread and uploads the decoded pixels there. |
+
+**`GraphicsDevice::UploadStats`**
+
+Handles for the same device share these counters. Subtract two readings to measure uploads across its windows, glyph atlases and textures.
+
+| Field | Description |
+| --- | --- |
+| `std::uint64_t texture_upload_bytes = 0` | Bytes written to upload staging, including alignment padding. |
+| `std::uint64_t upload_submissions = 0` | Submitted upload batches. |
+| `double upload_wait_ms = 0` | Time waiting for upload fences, in milliseconds. |
+
+#### Identify failures and recover from device loss
+
+A call’s description gives the condition that raises each exception. To handle several failures together, catch their common base. The arrow points to the direct base class.
+
+| Error type and direct base | Description |
+| --- | --- |
+| `FontUsageError` → `UsageError` | Invalid font configuration or unmet glyph precondition. |
+| `FontConfigurationError` → `FontUsageError` | Invalid font size, layout option, alignment or atlas configuration. |
+| `GlyphCacheMissError` → `FontUsageError` | A required glyph was not cached before drawing or measuring ink. |
+| `GlyphUnavailableError` → `FontUsageError` | The font source cannot supply a required glyph. |
+| `TextureUsageError` → `UsageError` | Invalid texture handle, pixel region or pixel buffer. |
+| `DeviceMismatchError` → `TextureUsageError` | The texture or shader belongs to a different device. |
+| `WindowError` → `Error` | A native window operation failed. |
+| `GraphicsError` → `Error` | The renderer could not complete a graphics operation. |
+| `ShaderError` → `GraphicsError` | GLSL compilation or shader interface validation failed. |
+| `DeviceUnavailableError` → `GraphicsError` | The device or its configuration cannot perform the requested operation. |
+| `SurfaceError` → `GraphicsError` | The native surface or required presentation support is unavailable. |
+| `UploadError` → `GraphicsError` | The shared upload context could not continue after a failure. |
+| `GraphicsMemoryError` → `GraphicsError` | Compatible graphics memory could not be allocated. |
+| `FontError` → `Error` | The system font engine or glyph atlas could not complete the requested work. |
+| `FontLoadError` → `FontError` | The font or a font instance could not be loaded. |
+| `FontLayoutError` → `FontError` | Text shaping failed. |
+| `FontRasterizationError` → `FontError` | Glyph bitmap creation failed. |
+| `FontCapacityError` → `FontError` | A glyph bitmap exceeds the atlas page size or the font source cannot register another face. |
+| `ImageError` → `Error` | An image could not be read or decoded. |
+| `ImageOpenError` → `ImageError` | The image source could not be opened. |
+| `ImageDecodeError` → `ImageError` | Image decoding or conversion failed. |
+| `ImageFormatError` → `ImageError` | The image dimensions cannot be represented within the supported range. |
+| `VulkanError` → `GraphicsError` | A Vulkan operation failed with a raw result code. |
+| `DeviceLostError` → `VulkanError` | Vulkan reported that the graphics device was lost. Its resources can no longer submit work. |
+
+After `DeviceLostError`, destroy the affected windows and create a window with an empty device option. Recreate textures and shaders on the new device and prepare glyphs again on each new canvas.
+
+#### Read diagnostics and native codes
+
+For a log entry, start with the message from `what()`. When tracing a native failure, `WindowError::GetCode()` supplies the GLFW code and `VulkanError::GetResult()` supplies the Vulkan result.
+
+| Interface | Behavior |
+| --- | --- |
+| `const char* Error::what() const noexcept` | Returns the diagnostic message. It includes cleanup context when available. |
+| `WindowError(const std::string& message, int code = 0)` | Constructs an error with an optional raw GLFW code stored as `int`. |
+| `int WindowError::GetCode() const noexcept` | Returns the stored GLFW code. Zero means no GLFW result was supplied. |
+| `VulkanError(const std::string& message, std::int32_t result)` | Constructs an error with a raw `VkResult` stored as `std::int32_t`. |
+| `std::int32_t VulkanError::GetResult() const noexcept` | Returns the stored Vulkan result. `DeviceLostError` exposes the same accessor through inheritance. |
+| `DeviceLostError(const std::string& message, std::int32_t result)` | Constructs a device-loss error with the supplied message and Vulkan result. |
+
+The message-only exception classes accept `explicit T(const std::string& message)` and `explicit T(const char* message)`, where `T` is the exception type. `ShaderError` declares only `explicit ShaderError(const std::string& message)`.
+
+## 中文
+
+[English](#vk_window_lib-api) · 中文
+
+每个 `Window` 都有自己的画布（`Canvas`）和输入接口（`Input`）。多个窗口可以共用一个 `Application` 来分发事件。接入 C++20 项目时，链接 CMake 目标 `vk_window_lib::vk_window_lib`。
+
+C++ 类型和函数均属于 `vk_window_lib` 命名空间，表中成员签名按所属类型书写。[构建与安装](../README.md#安装与链接)
+
+`vk_window_lib`<br>
+`├──` [版本与错误约定](#版本与错误约定)<br>
+`│   ├──` [查询库版本](#查询库版本) · `kVersion`, `kVersionString`<br>
+`│   └──` [识别库异常](#识别库异常) · `Error`, `ArgumentError`, `StateError`<br>
+`├──` [几何与颜色](#几何与颜色)<br>
+`│   ├──` [点、矩形与像素](#点矩形与像素) · `Point`, `Rect`, `PixelRegion`<br>
+`│   ├──` [颜色与调色板](#颜色与调色板) · `Color`, `MakeColor`<br>
+`│   └──` [构造与应用变换](#构造与应用变换) · `Transform2D`<br>
+`├──` [运行环境与窗口](#运行环境与窗口)<br>
+`│   ├──` [对象寿命与线程](#对象寿命与线程) · `Application`, `Window`<br>
+`│   ├──` [时钟与主屏幕](#时钟与主屏幕) · `Now`, `GetPrimaryWorkArea`, `GetPrimaryRefreshRate`<br>
+`│   ├──` [创建与配置窗口](#创建与配置窗口) · `Window::Options`, `GetCanvas`, `GetInput`<br>
+`│   ├──` [位置、尺寸与缩放](#位置尺寸与缩放) · `Move`, `Resize`, `GetDisplayScale`<br>
+`│   ├──` [显示与焦点](#显示与焦点) · `Show`, `Focus`, `Minimize`<br>
+`│   └──` [标题栏与原生背景效果](#标题栏与原生背景效果) · `SetTitlebarRegion`, `SetBackdrop`<br>
+`├──` [事件循环与输入](#事件循环与输入)<br>
+`│   ├──` [运行事件循环](#运行事件循环) · `Run`, `PumpEvents`, `WaitEvents`<br>
+`│   ├──` [读取事件队列](#读取事件队列) · `NextEvent`, `RequestClose`, `GetDroppedEventCount`<br>
+`│   ├──` [键盘与鼠标按键](#键盘与鼠标按键) · `IsKeyDown`, `GetState`<br>
+`│   ├──` [指针与滚动](#指针与滚动) · `GetMousePosition`, `GetScrollDelta`<br>
+`│   └──` [读取已提交文字](#读取已提交文字) · `GetTextInput`, `TextInput`<br>
+`├──` [窗口帧与图形绘制](#窗口帧与图形绘制)<br>
+`│   ├──` [开始与结束窗口帧](#开始与结束窗口帧) · `Redraw`, `Present`, `RedrawRegion`<br>
+`│   ├──` [填充与轮廓](#填充与轮廓) · `DrawRect`, `DrawRoundedOutline`, `DrawCircle`<br>
+`│   ├──` [画布变换与裁剪](#画布变换与裁剪) · `PushTransform`, `SetScissor`, `ClearRect`<br>
+`│   └──` [在指针位置画圆](#在指针位置画圆) · `GetMousePosition`, `DrawCircle`<br>
+`├──` [文字绘制](#文字绘制)<br>
+`│   ├──` [选择字体与准备字形](#选择字体与准备字形) · `CacheText`, `IsFontCached`, `RemoveTextCache`<br>
+`│   └──` [测量与绘制文字](#测量与绘制文字) · `DrawText`, `MeasureText`<br>
+`├──` [图形设备与纹理](#图形设备与纹理)<br>
+`│   ├──` [取得与共享设备](#取得与共享设备) · `GetDevice`, `IsSameDevice`, `GetStatus`<br>
+`│   ├──` [创建、加载与更新纹理](#创建加载与更新纹理) · `CreateTexture`, `LoadTexture`, `Update`<br>
+`│   ├──` [采样纹理](#采样纹理) · `DrawTexture`, `TextureOptions`<br>
+`│   └──` [在后台解码图像](#在后台解码图像) · `Texture::LoadTask`<br>
+`├──` [离屏绘制与着色器](#离屏绘制与着色器)<br>
+`│   ├──` [绘制到纹理](#绘制到纹理) · `CreateRenderTexture`, `RedrawTexture`<br>
+`│   └──` [编译与使用着色器](#编译与使用着色器) · `CreateShader`, `DrawShader`<br>
+`└──` [检查绘制结果与诊断故障](#检查绘制结果与诊断故障)<br>
+`    ├──` [读回像素与绘制统计](#读回像素与绘制统计) · `ReadPixels`, `GetStats`<br>
+`    ├──` [检查资源归属与上传量](#检查资源归属与上传量) · `CanUse`, `GetUploadStats`<br>
+`    ├──` [区分故障与处理设备丢失](#区分故障与处理设备丢失) · `FontError`, `ImageError`, `DeviceLostError`<br>
+`    └──` [读取诊断与原生错误码](#读取诊断与原生错误码) · `what`, `GetCode`, `GetResult`
+
+### 版本与错误约定
+
+头文件给出编译时使用的库版本。库抛出的异常都派生自 `Error`，可以在同一处记录来自不同接口的错误。
+
+[version.hpp](../include/vk_window_lib/version.hpp) · [errors.hpp](../include/vk_window_lib/errors.hpp)
+
+#### 查询库版本
+
+在“关于”窗口或日志里可以直接显示 `kVersionString`。编译时判断版本用整数 `kVersion`，写预处理条件则可用主、次、补丁版本宏。
+
+| 标识符 | 含义 |
+| --- | --- |
+| `kVersionString` | 采用 `major.minor.patch` 格式的编译期 `std::string_view`。 |
+| `VK_WINDOW_LIB_VERSION_MAJOR`, `VK_WINDOW_LIB_VERSION_MINOR`, `VK_WINDOW_LIB_VERSION_PATCH` | 编译期整数版本分量，可用于预处理条件。 |
+| `kVersion` | 编译期 `std::uint32_t`，编码方式为 `major * 10000 + minor * 100 + patch`。 |
+
+#### 识别库异常
+
+库报告的异常可以用 `const vk_window_lib::Error&` 捕获，用 `what()` 读取消息。内存分配失败等标准异常也可能向上传播。表中箭头由异常指向它的直接基类。
+
+| 异常类型与直接基类 | 说明 |
+| --- | --- |
+| `Error` → `std::runtime_error` | 库异常的共同基类。 |
+| `UsageError` → `Error` | API 参数、状态或调用顺序无效。 |
+| `ArgumentError` → `UsageError` | 参数无效或超出允许范围。 |
+| `StateError` → `UsageError` | 当前对象或帧状态无法执行此操作。 |
+| `ThreadError` → `UsageError` | 调用线程不是所要求的所属线程。 |
+
+### 几何与颜色
+
+点、矩形、颜色和变换都可以在打开窗口之前准备好。例如，布局时用一个矩形指定按钮的范围，处理输入时可以用同一个矩形判断点击是否命中。
+
+[types.hpp](../include/vk_window_lib/types.hpp) · [color_palette.hpp](../include/vk_window_lib/color_palette.hpp)
+
+#### 点、矩形与像素
+
+内容区的左上角为原点，X 向右、Y 向下。布局、文字和绘制几何使用逻辑点。窗口左上角使用屏幕逻辑坐标，坐标可以为负。
+
+绘图表面按显示缩放比将逻辑点换算成物理像素。帧缓冲尺寸、纹理区域和像素读回均使用物理像素。
+
+| 值类型 | 坐标与默认值 |
+| --- | --- |
+| `Point` | `float x` 和 `y`，单位由接收它的接口决定。 |
+| `Size` | 以逻辑点计的 `float width` 和 `height`，均默认为零。 |
+| `Rect` | 浮点矩形，`x`、`y` 表示左上角，`w`、`h` 表示宽和高。 |
+| `PixelSize` | 以物理像素计的 `int width` 和 `height`，均默认为零。 |
+| `PixelRegion` | 整数像素矩形，`x`、`y`、`width`、`height` 均默认为零。左、上边界包含在内，右、下边界排除在外。 |
+
+| `Point` 成员 | 调用说明 |
+| --- | --- |
+| `Point()` | 构造原点 `(0, 0)`。 |
+| `Point(float x, float y)` | 使用给定值设置两个坐标。 |
+| `Point operator+(Point o) const` | 返回逐分量相加的结果。 |
+
+| `Rect` 成员 | 调用说明 |
+| --- | --- |
+| `Rect()` | 构造位于原点且尺寸为零的矩形。 |
+| `Rect(float x, float y, float w, float h)` | 原样保存参数，包括负宽高。接受哪些宽高由各接口决定。 |
+| `bool Contains(Point point) const`<br>`bool Contains(float px, float py) const` | 在矩形所用坐标系中，检查点是否位于 `[x, x + w) × [y, y + h)`。 |
+| `Point GetTopLeft() const` | 返回 `Point{x, y}`。 |
+| `float GetRight() const` | 返回 `x + w`。 |
+| `float GetBottom() const` | 返回 `y + h`。 |
+| `float GetCenterX() const` | 返回 `x + w / 2`。 |
+| `float GetCenterY() const` | 返回 `y + h / 2`。 |
+| `static Rect FromSize(float w, float h)` | 返回 `Rect{0, 0, w, h}`。 |
+
+#### 颜色与调色板
+
+填色时可以直接传入 `color_blue` 等命名颜色。需要自己设定透明度时，`MakeColor(0.0f, 0.0f, 1.0f, 0.5f)` 表示半透明的蓝色。
+
+| 类型或函数 | 调用说明 |
+| --- | --- |
+| `Color` | `r`、`g`、`b` 为非预乘 sRGB 分量，`a` 为线性不透明度。归一化取值范围为 [0, 1]。四个分量默认均为 1（不透明白）。透明黑使用 `color_transparent`。 |
+| `constexpr Color MakeColor(float r, float g, float b, float a)` | 用传入的四个分量构造 `Color`。字节颜色需先归一化。 |
+
+| 符号 | 说明 |
+| --- | --- |
+| `color_black`, `color_white`, `color_transparent` | 编译期 `Color` 常量，分别为黑、白和透明黑。 |
+| `color_red`, `color_green`, `color_blue`, `color_yellow`, `color_cyan`, `color_magenta` | 基础不透明 sRGB 颜色。 |
+
+`color_primary` 对应 `color_blue_500`，`color_success` 对应 `color_green_500`，`color_warning` 对应 `color_amber_500`，`color_danger` 对应 `color_red_500`，`color_info` 对应 `color_sky_500`。下表列出所有不透明 sRGB 色阶，每个色系由浅至深。
+
+| 色系 | 色阶 50–400 | 色阶 500–900 |
+| --- | --- | --- |
+| `blue` | `color_blue_50`, `color_blue_100`, `color_blue_200`, `color_blue_300`, `color_blue_400` | `color_blue_500`, `color_blue_600`, `color_blue_700`, `color_blue_800`, `color_blue_900` |
+| `sky` | `color_sky_50`, `color_sky_100`, `color_sky_200`, `color_sky_300`, `color_sky_400` | `color_sky_500`, `color_sky_600`, `color_sky_700`, `color_sky_800`, `color_sky_900` |
+| `green` | `color_green_50`, `color_green_100`, `color_green_200`, `color_green_300`, `color_green_400` | `color_green_500`, `color_green_600`, `color_green_700`, `color_green_800`, `color_green_900` |
+| `amber` | `color_amber_50`, `color_amber_100`, `color_amber_200`, `color_amber_300`, `color_amber_400` | `color_amber_500`, `color_amber_600`, `color_amber_700`, `color_amber_800`, `color_amber_900` |
+| `orange` | `color_orange_50`, `color_orange_100`, `color_orange_200`, `color_orange_300`, `color_orange_400` | `color_orange_500`, `color_orange_600`, `color_orange_700`, `color_orange_800`, `color_orange_900` |
+| `red` | `color_red_50`, `color_red_100`, `color_red_200`, `color_red_300`, `color_red_400` | `color_red_500`, `color_red_600`, `color_red_700`, `color_red_800`, `color_red_900` |
+| `pink` | `color_pink_50`, `color_pink_100`, `color_pink_200`, `color_pink_300`, `color_pink_400` | `color_pink_500`, `color_pink_600`, `color_pink_700`, `color_pink_800`, `color_pink_900` |
+| `purple` | `color_purple_50`, `color_purple_100`, `color_purple_200`, `color_purple_300`, `color_purple_400` | `color_purple_500`, `color_purple_600`, `color_purple_700`, `color_purple_800`, `color_purple_900` |
+| `brown` | `color_brown_50`, `color_brown_100`, `color_brown_200`, `color_brown_300`, `color_brown_400` | `color_brown_500`, `color_brown_600`, `color_brown_700`, `color_brown_800`, `color_brown_900` |
+| `gray` | `color_gray_50`, `color_gray_100`, `color_gray_200`, `color_gray_300`, `color_gray_400` | `color_gray_500`, `color_gray_600`, `color_gray_700`, `color_gray_800`, `color_gray_900` |
+
+#### 构造与应用变换
+
+`Transform2D` 默认为单位变换。`m00`、`m01`、`m10`、`m11` 构成线性矩阵，`tx`、`ty` 为平移。对列向量的作用为 `(m00*x + m01*y + tx, m10*x + m11*y + ty)`。
+
+组合变换时，`translation * scale` 会先缩放点，再平移。已知从局部坐标到画布坐标的变换时，用它的逆变换就能把画布上的点映回局部坐标。
+
+| `Transform2D` 成员 | 调用说明 |
+| --- | --- |
+| `static Transform2D Translation(float x, float y)` | 构造分别沿 X、Y 轴平移的矩阵。 |
+| `static Transform2D Rotation(float degrees)` | 围绕原点旋转，单位为度。Y 向下时，正角度为顺时针。 |
+| `static Transform2D Scale(float x, float y)` | 分别缩放两个轴。零值使矩阵不可逆，负值使对应轴翻转。 |
+| `Point ToTransformed(Point point) const` | 对点应用变换。结果无法用有限浮点数表示时抛出 `UsageError`。 |
+| `Transform2D operator*(const Transform2D& other) const` | 组合变换，先对点应用右操作数。乘积无法用有限浮点数表示时抛出 `UsageError`。 |
+| `bool TryInvert(Transform2D& inverse) const noexcept` | 逆矩阵可表示为有限浮点数时，写入 `inverse` 并返回 true。失败时返回 false，保留原输出值。 |
+| `bool IsIdentity() const noexcept` | 对六个分量逐一做精确比较。 |
+
+### 运行环境与窗口
+
+默认构造 `Window` 即可打开原生窗口。初始尺寸和外观可以在创建时指定，之后仍可通过同一个对象移动窗口、调整尺寸，或控制它的显示和隐藏。
+
+[application.hpp](../include/vk_window_lib/application.hpp) · [window.hpp](../include/vk_window_lib/window.hpp)
+
+#### 对象寿命与线程
+
+`Application` 和 `Window` 各自持有原生运行环境的引用。创建第一个对象时初始化环境，最后一个对象销毁时释放。单独创建一个窗口也能启动运行环境。
+
+这两种对象都在主线程上创建、使用和销毁，并且都禁止复制和移动。如果原生回调触发了关闭请求，要等事件分发返回后再销毁窗口。
+
+| `Application` 成员 | 调用说明 |
+| --- | --- |
+| `Application()` | 在主线程取得运行环境，必要时初始化。 |
+| `~Application()` | 释放运行环境引用。在其他线程或原生事件分发期间销毁会终止进程。 |
+
+macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。Windows 使用 Vulkan 加载器及已安装的显卡驱动。[构建依赖](../README.md#运行生命游戏)
+
 #### 时钟与主屏幕
+
+运行环境初始化后，两次 `Now()` 读数之差就是经过的秒数。在主屏幕上摆放窗口时，`GetPrimaryWorkArea()` 返回可用区域的位置和尺寸。
 
 | `Application` 成员 | 调用说明 |
 | --- | --- |
@@ -948,13 +1126,11 @@ int main()
 | `static Rect GetPrimaryWorkArea()` | 静态查询主屏幕可用区域，以屏幕逻辑点计。无法取得有效区域时抛出 `WindowError`。 |
 | `static std::optional<int> GetPrimaryRefreshRate()` | 返回主屏幕当前模式的刷新率，单位为赫兹。后端未报告错误但没有主屏幕或模式时返回空值。原生查询出错时抛出 `WindowError`。 |
 
-### 窗口管理
-
-[window.hpp](../include/vk_window_lib/window.hpp)
-
 #### 创建与配置窗口
 
-`Window` 拥有 macOS 原生窗口、`Input` 和 `Canvas`。对象不可复制或移动。首帧呈现前，普通窗口的内容区使用 macOS 为该窗口当前外观提供的背景色。设置 `transparent = true` 时，原生窗口背景为透明。
+直接构造 `Window` 即可使用默认设置。需要指定初始尺寸、标题或样式时，给构造函数传入 `Window::Options`。窗口拥有自己的 `Canvas` 和 `Input`，从窗口借用的引用只在该窗口存活期间有效。
+
+画布记录一批绘制命令的这段时间称为一帧。刚创建窗口时以及两帧之间，画布都处于空闲状态。
 
 | `Window` 成员 | 调用说明 |
 | --- | --- |
@@ -963,10 +1139,12 @@ int main()
 | `~Window()` | 先释放绘制资源，再销毁原生窗口。在原生分发期间或其他线程销毁会终止进程。 |
 | `Canvas& GetCanvas() noexcept`<br>`const Canvas& GetCanvas() const noexcept` | 借用窗口的绘制接口。const 重载返回 `const Canvas&`。 |
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | 借用窗口的输入接口。const 重载返回 `const Input&`。 |
-| `GraphicsDevice GetDevice() const` | 返回该窗口使用的共享设备句柄。 |
-| `void* GetNativeHandle() const` | 将借用的 `NSWindow*` 作为 `void*` 返回，其有效期受窗口生命周期限制。 |
+| `GraphicsDevice GetDevice() const` | 返回共享的图形设备句柄。该设备管理此窗口使用的 GPU 资源。 |
+| `void* GetNativeHandle() const` | 以 `void*` 返回借用的原生句柄，macOS 为 `NSWindow*`，Windows 为 `HWND`，其有效期受窗口生命周期限制。 |
 
 **创建窗口时的 `Window::Options`**
+
+首帧呈现前，普通窗口显示原生系统背景色。设置 `transparent = true` 时，原生背景为透明。
 
 | 字段与默认值 | 说明 |
 | --- | --- |
@@ -984,18 +1162,58 @@ int main()
 | `bool decorated = true` | 启用系统标题栏与边框。 |
 | `bool title_visible = true` | 在有系统装饰的窗口上显示标题文字。 |
 | `bool titlebar_transparent = false` | 使有系统装饰的窗口使用透明的标题栏背景。 |
-| `bool window_controls_visible = true` | 在有系统装饰的窗口中显示 macOS 窗口按钮。 |
+| `bool window_controls_visible = true` | 在有系统装饰的窗口中显示系统窗口按钮。 |
 | `bool full_size_content = false` | 将内容延伸到标题栏。要求 `decorated = true`。 |
 | `Rect titlebar_region{}` | 自定义标题栏的初始命中区域，使用内容区坐标。各分量须有限，宽或高非正时禁用。 |
 | `bool shadow = true` | 启用系统窗口外阴影。 |
 | `bool transparent = false` | 允许透过帧缓冲中的透明像素看到内容区后方。 |
 | `Backdrop backdrop{}` | 初始原生背景配置，默认材质为 `None`。使用其他材质须显式设置 `transparent = true`，否则构造函数抛出 `ArgumentError`。 |
 | `bool vsync = true` | 使用 FIFO 呈现。设为 false 时优先使用即时呈现，必要时回退到 FIFO。 |
-| `Canvas::Font font{}` | 初始 `Canvas::Font` 配置。 |
+| `Canvas::Font font{}` | 本窗口的字体设置。路径留空时使用系统界面字体。字体字段及默认值列在选项表之后。 |
 | `GraphicsDevice device{}` | 显式指定的共享设备。空句柄由运行环境复用可用设备或创建新设备。 |
-| `std::size_t event_queue_capacity = 4096` | 每窗口事件队列的正数容量。溢出行为见[输入](#读取事件队列)。 |
+| `std::size_t event_queue_capacity = 4096` | 此窗口可保存的待处理事件上限，须为正数，默认容纳 4096 条。 |
+
+**`Window::SizeLimits`**
+
+| 字段 | 说明 |
+| --- | --- |
+| `std::optional<Extent> minimum` | 可选的最小内容区尺寸，宽和高以整数逻辑点为单位。 |
+| `std::optional<Extent> maximum` | 可选的最大内容区尺寸，单位相同。 |
+
+每个可选的 `Window::SizeLimits::Extent` 都同时给出以逻辑点计的正整数宽和高。若同时设置上下限，最大宽和高须分别大于等于对应的最小值。无效限制抛出 `ArgumentError`。
+
+| `Canvas::Font` 字段与默认值 | 说明 |
+| --- | --- |
+| `std::string path` | 可选字体文件路径。空路径选择系统界面字体。显式指定的文件无法加载时，在加载字体时抛出 `FontLoadError`。路径中不得包含 NUL。 |
+| `int atlas_size = 1024` | 单通道正方形图集页的边长，单位为像素，最小 16。 |
+| `bool eager = false` | 设为 true 时在创建窗口时加载字体，否则首次需要时加载。 |
+
+#### 位置、尺寸与缩放
+
+`Move` 设置内容区左上角在屏幕上的位置，`Resize` 按逻辑点设置内容区宽高。要取得物理像素尺寸，调用 `GetFramebufferSize()`。
+
+| `Window` 成员 | 调用说明 |
+| --- | --- |
+| `void Move(int x, int y)` | 在窗口模式下将内容区左上角移动到指定的整数屏幕逻辑坐标。 |
+| `void Move(Point position)` | 使用整数范围内的有限屏幕逻辑坐标移动窗口，与 `Options::position` 一样向零截断。 |
+| `Point GetPosition() const` | 返回内容区左上角的屏幕逻辑坐标。 |
+| `void Resize(int width, int height)` | 在画布空闲且处于窗口模式时设置内容区逻辑尺寸。两个参数都须为正并满足当前限制。 |
+| `void Resize(Size size)` | 将整数范围内的有限逻辑尺寸向零截断，再按同一规则检查结果为正数且符合尺寸限制。 |
+| `Size GetSize() const` | 返回当前内容区逻辑尺寸。 |
+| `PixelSize GetFramebufferSize() const` | 返回原生帧缓冲的物理像素尺寸。 |
+| `float GetDisplayScale() const` | 返回当前将逻辑点转换成物理像素的原生缩放比。 |
+| `void SetResizable(bool enabled)` | 在画布空闲且处于窗口模式时，设置能否拖动边缘调整尺寸。禁用时先还原已最大化的窗口。 |
+| `bool IsResizable() const` | 返回是否可以拖动边缘调整窗口尺寸。 |
+| `void SetSizeLimits(const SizeLimits& limits)` | 在画布空闲时验证并应用 `SizeLimits`。窗口模式下同时将当前尺寸约束到新范围内。 |
+| `SizeLimits GetSizeLimits() const` | 返回当前配置的逻辑尺寸限制。 |
+
+在 Windows 上，客户区的缩放比为当前窗口 DPI 除以 96。例如，150% 缩放下的 800 个逻辑点对应 1200 个帧缓冲像素。整个虚拟桌面的屏幕坐标统一使用主显示器的缩放比，使 `Move`、`GetPosition` 和窗口移动通知采用连续的坐标系。Win32 窗口最大化后仍处于窗口模式，系统标题栏没有进入全屏的操作。
+
+例如，`window.SetSizeLimits({.minimum = {{640, 480}}, .maximum = {{1600, 900}}});` 同时设置上下限，传入 `{}` 可清除两项限制。
 
 #### 显示与焦点
+
+显示一个工具窗口但不想抢走键盘焦点时，可以调用 `Show(false)`。之后需要让这个窗口接收键盘输入，再调用 `Focus()`。
 
 | `Window` 成员 | 调用说明 |
 | --- | --- |
@@ -1015,44 +1233,21 @@ int main()
 | `bool IsFloating() const` | 返回窗口是否位于浮动层级。 |
 | `void SetMousePassthrough(bool enabled)` | 设置指针输入是否传给下方窗口。 |
 | `bool IsMousePassthrough() const` | 返回指针输入是否穿透窗口。 |
-| `void RequestClose()` | 请求关闭窗口并唤醒事件循环。若队尾已经是 `CloseRequested`，该事件代表这两次请求。调用方决定是否隐藏或销毁窗口。 |
-
-#### 位置、尺寸与缩放
-
-| `Window` 成员 | 调用说明 |
-| --- | --- |
-| `void Move(int x, int y)` | 在窗口模式下将内容区左上角移动到指定的整数屏幕逻辑坐标。 |
-| `void Move(Point position)` | 使用整数范围内的有限屏幕逻辑坐标移动窗口，与 `Options::position` 一样向零截断。 |
-| `Point GetPosition() const` | 返回内容区左上角的屏幕逻辑坐标。 |
-| `void Resize(int width, int height)` | 在画布空闲且处于窗口模式时设置内容区逻辑尺寸。两个参数都须为正并满足当前限制。 |
-| `void Resize(Size size)` | 将整数范围内的有限逻辑尺寸向零截断，再按同一规则检查结果为正数且符合尺寸限制。 |
-| `Size GetSize() const` | 返回当前内容区逻辑尺寸。 |
-| `PixelSize GetFramebufferSize() const` | 查询原生帧缓冲的像素尺寸。画布读回范围以 `Canvas::GetCanvasSize()` 为准。 |
-| `float GetDisplayScale() const` | 返回当前将逻辑点转换成物理像素的原生缩放比。 |
-| `void SetResizable(bool enabled)` | 在画布空闲且处于窗口模式时，设置能否拖动边缘调整尺寸。禁用时先还原已最大化的窗口。 |
-| `bool IsResizable() const` | 返回是否可以拖动边缘调整窗口尺寸。 |
-| `void SetSizeLimits(const SizeLimits& limits)` | 在画布空闲时验证并应用 `SizeLimits`。窗口模式下同时将当前尺寸约束到新范围内。 |
-| `SizeLimits GetSizeLimits() const` | 返回当前配置的逻辑尺寸限制。 |
-| `void SetLiveResizeCallback(std::function<void()> callback)` | 设置 AppKit 交互式调整尺寸时同步执行的回调。传空函数可清除。回调返回前须提交或取消帧。抛出异常时会取消帧，之后由 `Application::PumpEvents()` 重新抛出。替换正在运行的回调会影响后续事件。 |
-
-**`Window::SizeLimits`**
-
-| 字段 | 说明 |
-| --- | --- |
-| `min_width` | 可选的正数最小宽度，以逻辑点计。 |
-| `min_height` | 可选的正数最小高度，以逻辑点计。 |
-| `max_width` | 可选的最大宽度，以逻辑点计。设置时须为正数，且大于或等于相应最小值。留空表示无上限。 |
-| `max_height` | 可选的最大高度，以逻辑点计，规则与 `max_width` 相同。 |
-
-四个字段均为 `std::optional<int>`，默认值为空。窗口尺寸须为正数。无效边界会抛出 `ArgumentError`。
 
 #### 标题栏与原生背景效果
+
+自绘标题栏时，把内容区中可拖动的矩形传给 `SetTitlebarRegion`。系统会处理这个区域内的窗口拖动和标题栏双击。
 
 | `Window` 成员 | 调用说明 |
 | --- | --- |
 | `void SetTitle(std::string_view title)` | 复制并设置系统标题。包含 NUL 时抛出 `ArgumentError`。 |
 | `void SetTitlebarRegion(Rect region)` | 设置自定义标题栏命中区，使用内容区逻辑坐标，用于原生拖动与标题栏双击操作。任一尺寸非正时禁用。各分量须有限。 |
 | `Rect GetTitlebarRegion() const` | 返回当前自定义标题栏命中区域。 |
+
+创建窗口时设置 `transparent = true`，内容后方才能显示原生材质。初始效果由 `Window::Options::backdrop` 指定，窗口创建后可调用以下接口修改。
+
+| `Window` 成员 | 调用说明 |
+| --- | --- |
 | `void SetBackdrop(const Backdrop& options)` | 在画布空闲时更换原生背景效果。非 `None` 材质要求窗口创建时已启用透明帧缓冲。原生效果创建失败时保留原效果。 |
 | `Backdrop GetBackdrop() const` | 返回当前请求的背景配置。 |
 
@@ -1071,6 +1266,8 @@ int main()
 
 **`Window::Backdrop::Material`**
 
+在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。透明呈现要求桌面合成和交换链支持相应的 alpha 模式。缺少支持时，在创建窗口或获取绘制帧时抛出 `SurfaceError`。
+
 | 材质 | 说明 |
 | --- | --- |
 | `None` | 关闭背景效果。 |
@@ -1078,7 +1275,7 @@ int main()
 | `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | 分别使用系统页眉或页脚、附属面板、窗口背景和 HUD 材质。 |
 | `FullScreenUI`, `ToolTip`, `ContentBackground` | 分别使用系统全屏界面、工具提示和内容区材质。 |
 | `UnderWindowBackground`, `UnderPageBackground` | 分别使用系统窗口背景下方和文档页面下方的材质。 |
-| `Glass` | 用支持该接口的 SDK 构建后，在 macOS 26 及更新版本上使用 `NSGlassEffectView`。其他情况使用 `UnderWindowBackground`。 |
+| `Glass` | 在 macOS 上，用支持该接口的 SDK 构建后，26 及更新版本使用 `NSGlassEffectView`。其他 macOS 配置使用 `UnderWindowBackground`。 |
 | `Count` | 枚举范围标记，传入时抛出 `ArgumentError`。 |
 
 **`Window::Backdrop::State`**
@@ -1090,9 +1287,25 @@ int main()
 | `Inactive` | 强制使用未激活外观。 |
 | `Count` | 枚举范围标记，传入时抛出 `ArgumentError`。 |
 
-### 输入与事件
+### 事件循环与输入
 
-[input.hpp](../include/vk_window_lib/input.hpp)
+每个窗口都有事件队列和输入快照。处理点击、按键或关闭请求时，队列保留它们的先后顺序。要知道本轮循环中哪些键正按着，则可以直接查快照。
+
+[application.hpp](../include/vk_window_lib/application.hpp) · [input.hpp](../include/vk_window_lib/input.hpp)
+
+#### 运行事件循环
+
+`Application::Run` 先为所有窗口发布输入，再执行帧回调。回调返回 `false` 时循环结束。手写主循环时，每轮调用一次 `PumpEvents()`。没有窗口时，由调用方决定何时退出。
+
+| `Application` 成员 | 调用说明 |
+| --- | --- |
+| `void Run(const std::function<bool()>& frame)` | 每次 `PumpEvents()` 返回后，在主线程调用帧回调。由回调决定何时返回 false 结束循环。空回调会抛出 `ArgumentError`。所有窗口共用一次帧回调。绘制、跳过重绘或提交另一个窗口后，仍可读取同一份输入快照，直到下一次 `PumpEvents()`。 |
+| `void PumpEvents()` | 处理原生事件，发布所有窗口的输入快照并同步绘制尺寸。回调异常在快照发布后重新抛出。递归分发会抛出 `UsageError`。 |
+| `void WaitEvents() const` | 阻塞等待原生事件。在事件分发之外调用，之后由 `PumpEvents()` 发布快照。 |
+| `void WaitEvents(double seconds) const` | 带超时的等待，快照发布时机相同。超时以秒计，须为有限正数。 |
+| `static void Wake() noexcept` | 静态方法，向仍在运行的事件循环发送唤醒事件，可从工作线程调用且不抛异常。 |
+
+在帧与帧之间分发或等待事件。等待期间原生事件可以进入队列，随后再分发一次才会发布下一份输入快照。
 
 #### 读取事件队列
 
@@ -1120,12 +1333,12 @@ int main()
 | 类型 | 说明 |
 | --- | --- |
 | `PointerMove` | `position` 是事件发生时的内容区逻辑坐标。 |
-| `MousePress`, `MouseRelease` | `button` 标识鼠标键，`position` 给出事件发生时的位置。`shift`、`control`、`alt` 和 `super` 记录该事件发生时的修饰键。在自定义标题栏完成原生拖动后，即使 AppKit 消耗了 `MouseRelease` 事件，快照仍可报告左键已释放。 |
+| `MousePress`, `MouseRelease` | `button` 标识鼠标键，`position` 给出事件发生时的位置。`shift`、`control`、`alt` 和 `super` 记录该事件发生时的修饰键。Win32 将标题栏点击交给系统。在自定义标题栏完成原生拖动后，即使 AppKit 消耗了 `MouseRelease` 事件，快照仍可报告左键已释放。 |
 | `Scroll` | `position` 给出事件位置。`scroll` 为原生方向增量。`precise` 为 true 时以逻辑点计，为 false 时以滚轮步数计。 |
 | `KeyPress`, `KeyRelease` | `key` 是物理键，`position` 是处理该键盘事件时采样的指针位置，`shift`、`control`、`alt`、`super` 是修饰键标记。`repeat` 标识系统自动重复按键。 |
 | `TextInput` | `codepoint` 保存一个已提交的 Unicode 码点。输入法预编辑文本不触发该事件。 |
 | `FocusGained`, `FocusLost` | 窗口获得或失去键盘焦点。失焦会清除待发布的输入状态。 |
-| `PointerEnter`, `PointerLeave` | 指针进入或离开内容区。需要当前位置时调用 `GetMousePosition()`。 |
+| `PointerEnter`, `PointerLeave` | 指针进入或离开内容区。 |
 | `Refresh` | 收到重绘请求。 |
 | `Minimized`, `Restored` | 窗口最小化或退出最小化状态。 |
 | `Maximized`, `Unmaximized` | 窗口进入或退出最大化状态。 |
@@ -1135,7 +1348,15 @@ int main()
 | `FramebufferResized` | `pixel_size` 保存物理帧缓冲尺寸。 |
 | `ContentScaleChanged` | `content_scale` 保存逻辑点到物理像素的横向和纵向缩放比。 |
 
+在目标窗口的队列中处理 `CloseRequested`。关闭按钮只针对一个窗口，macOS 的“退出”（⌘Q）会向每个已打开的窗口请求关闭。由应用决定关闭哪些窗口以及是否结束循环。
+
+| `Window` 成员 | 调用说明 |
+| --- | --- |
+| `void RequestClose()` | 请求关闭窗口并唤醒事件循环。若队尾已经是 `CloseRequested`，该事件代表这两次请求。调用方决定是否隐藏或销毁窗口。 |
+
 #### 键盘与鼠标按键
+
+快捷键只需在刚按下时触发一次，可以用 `IsKeyPressed`。按住方向键持续移动，则在每轮循环查询 `IsKeyDown`。需要同时判断按住、按下和释放时，用 `GetState` 一次取得三个标志。
 
 | 类型 | 说明 |
 | --- | --- |
@@ -1144,6 +1365,19 @@ int main()
 | `Input::State` | `down` 表示发布快照时是否按住。`pressed` 和 `released` 表示从上次发布后发生过按下或释放，两者可以在同一个快照中同时为真。三项默认均为 false。 |
 
 `Input::Key::None` 和 `Input::MouseButton::None` 表示事件没有对应按键。将 `None` 或 `Count` 传给状态查询会抛出 `ArgumentError`。
+
+| `Input` 成员 | 调用说明 |
+| --- | --- |
+| `bool IsKeyPressed(Key key) const` | 快照期间发生过按下。 |
+| `bool IsKeyReleased(Key key) const` | 快照期间发生过松开。 |
+| `bool IsKeyDown(Key key) const` | 发布快照时仍按住。 |
+| `bool IsKeyUp(Key key) const` | 发布快照时处于松开状态（`down == false`）。 |
+| `bool IsMouseButtonPressed(MouseButton button) const` | 快照期间发生过按下。 |
+| `bool IsMouseButtonReleased(MouseButton button) const` | 快照期间发生过松开。 |
+| `bool IsMouseButtonDown(MouseButton button) const` | 发布快照时仍按住。 |
+| `bool IsMouseButtonUp(MouseButton button) const` | 发布快照时处于松开状态（`down == false`）。 |
+| `State GetState(Key key) const` | 返回最近快照中指定按键的按住状态和变化标记。 |
+| `State GetState(MouseButton button) const` | 返回指定鼠标键的对应状态。 |
 
 | 按键组 | 标识符 |
 | --- | --- |
@@ -1154,20 +1388,9 @@ int main()
 | 修饰键 | `LeftShift`, `RightShift`, `LeftControl`, `RightControl`, `LeftAlt`, `RightAlt`, `LeftSuper`, `RightSuper` |
 | 标点 | `Apostrophe`, `Comma`, `Minus`, `Period`, `Slash`, `Semicolon`, `Equal`, `LeftBracket`, `Backslash`, `RightBracket`, `Grave` |
 
-| `Input` 成员 | 调用说明 |
-| --- | --- |
-| `State GetState(Key key) const` | 返回最近快照中指定按键的按住状态和变化标记。 |
-| `State GetState(MouseButton button) const` | 返回指定鼠标键的对应状态。 |
-| `bool IsKeyPressed(Key key) const` | 快照期间发生过按下。 |
-| `bool IsKeyReleased(Key key) const` | 快照期间发生过松开。 |
-| `bool IsKeyDown(Key key) const` | 发布快照时仍按住。 |
-| `bool IsKeyUp(Key key) const` | 发布快照时处于松开状态（`down == false`）。 |
-| `bool IsMouseButtonPressed(MouseButton button) const` | 快照期间发生过按下。 |
-| `bool IsMouseButtonReleased(MouseButton button) const` | 快照期间发生过松开。 |
-| `bool IsMouseButtonDown(MouseButton button) const` | 发布快照时仍按住。 |
-| `bool IsMouseButtonUp(MouseButton button) const` | 发布快照时处于松开状态（`down == false`）。 |
-
 #### 指针与滚动
+
+`GetMousePosition()` 与画布都使用逻辑点，可以直接把返回的位置用于绘制。需要物理像素坐标时用 `GetMousePixelPosition()`。两者的原点都在内容区左上角。
 
 | `Input` 成员 | 调用说明 |
 | --- | --- |
@@ -1180,112 +1403,33 @@ int main()
 
 #### 读取已提交文字
 
+读取文本框输入时，用 `GetTextInput()` 取得本轮已提交的 UTF-8 文字，包括用户通过输入法确认的字符。文本框可以跨迭代保存一个 `std::string value`，在帧回调里调用 `value.append(window.GetInput().GetTextInput());` 追加内容。
+
 | `Input` 成员 | 调用说明 |
 | --- | --- |
 | `std::string_view GetTextInput() const` | 借用最近一次快照中已提交的 UTF-8 文本，包含重复输入。`size()` 以字节计。需要保留时，在下次 `PumpEvents()` 或窗口销毁前复制或追加到自己的字符串。单条 `TextInput` 事件仍携带一个 `char32_t` 码点。 |
 
-分发事件后，编辑器可将本轮已提交的文本追加到自己的 UTF-8 字符串，并在画布空闲时准备编辑后的整段文字。
+在处理按键和点击的 `NextEvent()` 循环里，遇到 `Input::Event::Type::TextInput` 时读取 `event->codepoint`。同一份已提交的文字可以从事件或快照取得。向文本框追加时选取一个来源，即可避免重复插入。
 
-```cpp
-if (const auto typed = input.GetTextInput(); !typed.empty())
-{
-    value.append(typed);
-    canvas.CacheText(value, font_size);
-}
-```
+### 窗口帧与图形绘制
 
-### 几何与颜色
+从窗口借用画布，用 `Redraw` 开始一帧，画好内容后调用 `Present` 提交。如果已经显示的画面只有一小块需要更新，可以只重绘那个矩形。
 
-[types.hpp](../include/vk_window_lib/types.hpp) · [color_palette.hpp](../include/vk_window_lib/color_palette.hpp)
-
-#### 点、矩形与像素
-
-画布坐标原点位于内容区左上角，X 向右、Y 向下。窗口位置使用屏幕逻辑坐标，可以为负。画布几何和文字使用逻辑点，帧缓冲尺寸、纹理区域和读回使用物理像素。画布负责应用显示缩放。
-
-| 值类型 | 坐标与默认值 |
-| --- | --- |
-| `Point` | `float x` 和 `y`，单位由接收它的接口决定。 |
-| `Size` | 以逻辑点计的 `float width` 和 `height`，均默认为零。 |
-| `PixelSize` | 以物理像素计的 `int width` 和 `height`，均默认为零。 |
-| `PixelRegion` | 整数像素矩形，`x`、`y`、`width`、`height` 均默认为零。左、上边界包含在内，右、下边界排除在外。 |
-| `Rect` | 浮点矩形，`x`、`y` 表示左上角，`w`、`h` 表示宽和高。 |
-
-| `Point` 成员 | 调用说明 |
-| --- | --- |
-| `Point()` | 构造原点 `(0, 0)`。 |
-| `Point(float x, float y)` | 使用给定值设置两个坐标。 |
-| `Point operator+(Point o) const` | 返回逐分量相加的结果。 |
-
-| `Rect` 成员 | 调用说明 |
-| --- | --- |
-| `Rect()` | 构造位于原点且尺寸为零的矩形。 |
-| `Rect(float x, float y, float w, float h)` | 原样保存参数，包括负宽高。接受哪些宽高由各接口决定。 |
-| `bool Contains(Point point) const`<br>`bool Contains(float px, float py) const` | 在矩形所用坐标系中，检查点是否位于 `[x, x + w) × [y, y + h)`。 |
-| `Point GetTopLeft() const` | 返回 `Point{x, y}`。 |
-| `float GetRight() const` | 返回 `x + w`。 |
-| `float GetBottom() const` | 返回 `y + h`。 |
-| `float GetCenterX() const` | 返回 `x + w / 2`。 |
-| `float GetCenterY() const` | 返回 `y + h / 2`。 |
-| `static Rect FromSize(float w, float h)` | 返回 `Rect{0, 0, w, h}`。 |
-
-#### 构造与应用变换
-
-仿射变换，默认是单位变换。`m00`、`m01`、`m10`、`m11` 构成线性矩阵，`tx`、`ty` 为平移。对列向量的作用为 `(m00*x + m01*y + tx, m10*x + m11*y + ty)`。
-
-| `Transform2D` 成员 | 调用说明 |
-| --- | --- |
-| `static Transform2D Translation(float x, float y)` | 构造分别沿 X、Y 轴平移的矩阵。 |
-| `static Transform2D Rotation(float degrees)` | 围绕原点旋转，单位为度。Y 向下时，正角度为顺时针。 |
-| `static Transform2D Scale(float x, float y)` | 分别缩放两个轴。零值使矩阵不可逆，负值使对应轴翻转。 |
-| `Transform2D operator*(const Transform2D& other) const` | 组合变换，先对点应用右操作数。乘积无法用有限浮点数表示时抛出 `UsageError`。 |
-| `Point ToTransformed(Point point) const` | 对点应用变换。结果无法用有限浮点数表示时抛出 `UsageError`。 |
-| `bool TryInvert(Transform2D& inverse) const noexcept` | 逆矩阵可表示为有限浮点数时，写入 `inverse` 并返回 true。失败时返回 false，保留原输出值。 |
-| `bool IsIdentity() const noexcept` | 对六个分量逐一做精确比较。 |
-
-#### 颜色与调色板
-
-| 类型或函数 | 调用说明 |
-| --- | --- |
-| `Color` | `r`、`g`、`b` 为非预乘 sRGB 分量，`a` 为线性不透明度。归一化取值范围为 [0, 1]。四个分量默认均为 1（不透明白）。透明黑使用 `color_transparent`。 |
-| `constexpr Color MakeColor(float r, float g, float b, float a)` | 用传入的四个分量构造 `Color`。字节颜色需先归一化。 |
-
-| 符号 | 说明 |
-| --- | --- |
-| `color_black`, `color_white`, `color_transparent` | 编译期 `Color` 常量，分别为黑、白和透明黑。 |
-| `color_red`, `color_green`, `color_blue`, `color_yellow`, `color_cyan`, `color_magenta` | 基础不透明 sRGB 颜色。 |
-
-`color_primary` 对应 `color_blue_500`，`color_success` 对应 `color_green_500`，`color_warning` 对应 `color_amber_500`，`color_danger` 对应 `color_red_500`，`color_info` 对应 `color_sky_500`。下表列出所有不透明 sRGB 色阶，每个色系由浅至深。
-
-| 色系 | 色阶 50–400 | 色阶 500–900 |
-| --- | --- | --- |
-| `blue` | `color_blue_50`, `color_blue_100`, `color_blue_200`, `color_blue_300`, `color_blue_400` | `color_blue_500`, `color_blue_600`, `color_blue_700`, `color_blue_800`, `color_blue_900` |
-| `sky` | `color_sky_50`, `color_sky_100`, `color_sky_200`, `color_sky_300`, `color_sky_400` | `color_sky_500`, `color_sky_600`, `color_sky_700`, `color_sky_800`, `color_sky_900` |
-| `green` | `color_green_50`, `color_green_100`, `color_green_200`, `color_green_300`, `color_green_400` | `color_green_500`, `color_green_600`, `color_green_700`, `color_green_800`, `color_green_900` |
-| `amber` | `color_amber_50`, `color_amber_100`, `color_amber_200`, `color_amber_300`, `color_amber_400` | `color_amber_500`, `color_amber_600`, `color_amber_700`, `color_amber_800`, `color_amber_900` |
-| `orange` | `color_orange_50`, `color_orange_100`, `color_orange_200`, `color_orange_300`, `color_orange_400` | `color_orange_500`, `color_orange_600`, `color_orange_700`, `color_orange_800`, `color_orange_900` |
-| `red` | `color_red_50`, `color_red_100`, `color_red_200`, `color_red_300`, `color_red_400` | `color_red_500`, `color_red_600`, `color_red_700`, `color_red_800`, `color_red_900` |
-| `pink` | `color_pink_50`, `color_pink_100`, `color_pink_200`, `color_pink_300`, `color_pink_400` | `color_pink_500`, `color_pink_600`, `color_pink_700`, `color_pink_800`, `color_pink_900` |
-| `purple` | `color_purple_50`, `color_purple_100`, `color_purple_200`, `color_purple_300`, `color_purple_400` | `color_purple_500`, `color_purple_600`, `color_purple_700`, `color_purple_800`, `color_purple_900` |
-| `brown` | `color_brown_50`, `color_brown_100`, `color_brown_200`, `color_brown_300`, `color_brown_400` | `color_brown_500`, `color_brown_600`, `color_brown_700`, `color_brown_800`, `color_brown_900` |
-| `gray` | `color_gray_50`, `color_gray_100`, `color_gray_200`, `color_gray_300`, `color_gray_400` | `color_gray_500`, `color_gray_600`, `color_gray_700`, `color_gray_800`, `color_gray_900` |
-
-### 帧与渲染目标
-
-[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp)
+[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [window.hpp](../include/vk_window_lib/window.hpp)
 
 #### 开始与结束窗口帧
 
-`Canvas` 向所属窗口或同一设备的渲染纹理录制命令，由 `Window::GetCanvas()` 借用。对象不可复制或移动。图形和文字按调用顺序绘制，混合使用线性预乘颜色。
-
-空闲画布没有活动帧。`Redraw`、`RedrawRegion` 或 `RedrawTexture` 成功后须调用 `Present` 或 `CancelDrawing`。下述几何、绘制、变换和裁剪命令要求活动帧。绘制参数错误会回滚该次调用，其他录制失败可能取消帧。
+用 `GetCanvas()` 借用窗口的画布。画布不可复制或移动。活动帧内的命令按绘制顺序执行，颜色以预乘 alpha 在线性空间混合。绘制参数有误时只回滚该次调用，其他录制失败可能取消整帧。
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
 | `bool Redraw()`<br>`bool Redraw(Color background)` | 开始全量帧，重置变换和裁剪，并填充背景。省略颜色时，每次重绘都读取原生窗口在当前外观下的背景色。透明窗口的原生背景为透明。暂时无法绘制时返回 false。 |
 | `RegionRedrawResult RedrawRegion(Rect region)`<br>`RegionRedrawResult RedrawRegion(Rect region, Color background)` | 在逻辑坐标内开始局部重绘，保留区域外的内容。省略颜色时使用当前原生窗口背景。返回值见下表。 |
-| `PresentResult Present()` | `Presented` 表示队列已接受用于窗口呈现或离屏采样的帧。`Retry` 表示交换链已过期，调用方应安排一次全量 `Redraw()`。其他提交或呈现错误会抛出异常。以上情况均会结束活动帧。 |
+| `PresentResult Present()` | `Presented` 表示队列已接受窗口帧。`Retry` 表示交换链已过期，应安排一次全量 `Redraw()`。其他提交或呈现错误会抛出异常。以上情况都会结束活动帧。 |
 | `void CancelDrawing() noexcept` | 放弃未提交的绘制。可在空闲时调用，也可重复调用。下次局部重绘前可能需要先完成一帧全量绘制。 |
 | `bool IsDrawingUsable() const noexcept` | 查询绘制后端是否可用，不抛异常。 |
+
+全量重绘时，`Redraw()` 返回 true 就表示帧已开始，最后须用 `Present()` 提交或用 `CancelDrawing()` 取消。局部重绘时，先检查 `RedrawRegion` 的结果，再记录绘制、变换或裁剪命令。
 
 | `Canvas::RegionRedrawResult` | 调用方操作 |
 | --- | --- |
@@ -1294,69 +1438,15 @@ if (const auto typed = input.GetTextInput(); !typed.empty())
 | `NeedsFullRedraw` | 安排一次全量 `Redraw()`。区域覆盖像素，但没有可保留的有效帧，例如刚调整过窗口尺寸。 |
 | `Retry` | 保留请求，等窗口可以绘制时重试。 |
 
-窗口或纹理提交成功时返回 `Canvas::PresentResult::Presented`。`Canvas::PresentResult::Retry` 仅出现在窗口呈现时，此时保留重绘请求直至全量帧呈现成功。
+`Present()` 返回 `Retry` 时，保留重绘请求，直到全量帧呈现成功。用户拖动窗口边缘时，可以通过同步回调按新尺寸绘制。
 
-#### 绘制到纹理
-
-| `GraphicsDevice` 成员 | 调用说明 |
+| `Window` 成员 | 调用说明 |
 | --- | --- |
-| `Texture CreateRenderTexture(PixelSize size) const` | 在可用设备的所属线程创建单层 GPU 渲染目标。宽和高均为物理像素数，须为正且在设备限制内。首次采样前须提交一次离屏帧。 |
+| `void SetLiveResizeCallback(std::function<void()> callback)` | 设置原生窗口交互式调整尺寸时同步执行的回调。传空函数可清除。回调返回前须提交或取消帧。抛出异常时会取消帧，之后由 `Application::PumpEvents()` 重新抛出。替换正在运行的回调会影响后续事件。 |
 
-| `Canvas` 成员 | 调用说明 |
-| --- | --- |
-| `void RedrawTexture(const Texture& target, Color background = color_transparent)` | 在空闲画布上开始全量离屏帧，窗口隐藏时也可调用。清空目标纹理，重置变换与裁剪，并使用窗口当前的逻辑点缩放比例和字形缓存。 |
+#### 填充与轮廓
 
-包含 `<vk_window_lib/texture.hpp>`。用平时的画布接口向纹理绘制并提交，之后共享同一设备的任意画布都能在后续帧采样它。每次离屏提交都会替换纹理原有内容。取消离屏帧会保留纹理上次提交的内容和窗口画布。
-
-```cpp
-auto layer = window.GetDevice().CreateRenderTexture({256, 256});
-auto& canvas = window.GetCanvas();
-canvas.RedrawTexture(layer);
-canvas.DrawCircle({32, 32}, 16, vk_window_lib::color_white);
-(void)canvas.Present();
-bool dirty = true;
-```
-
-在帧回调中使用跨迭代保留的 `dirty`。需要重绘窗口时将其置为 true，窗口成功呈现后才清除。
-
-```cpp
-if (dirty && canvas.Redraw())
-{
-    canvas.DrawTexture({0, 0, 128, 128}, layer);
-    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
-}
-```
-
-`RedrawTexture` 的目标须为渲染纹理，设备不匹配时抛出 `DeviceMismatchError`。首次提交前或任一画布正在向该纹理录制时，`DrawTexture` 抛出 `TextureUsageError`。同时向同一纹理开始第二个绘制帧，或通过 `Texture::Update` 从 CPU 更新渲染纹理，也会抛出 `TextureUsageError`。采样结果遵循队列提交顺序。
-
-#### 读回像素与绘制统计
-
-| `Canvas` 成员 | 调用说明 |
-| --- | --- |
-| `PixelSize GetCanvasSize() const` | 离屏绘制期间返回目标纹理的物理像素尺寸，其他时候返回窗口画布的物理像素尺寸。 |
-| `std::vector<std::uint8_t> ReadPixels(PixelRegion region) const` | 窗口呈现后，在画布空闲时读取完全位于窗口画布内的非空 `PixelRegion`。返回从左上角开始、紧密排列的非预乘 sRGB RGBA8。状态或区域无效时抛出 `UsageError`。 |
-| `Stats GetStats() const` | 返回此窗口的累计绘制与呈现计数。 |
-
-**`Canvas::Stats`**
-
-每个窗口的计数从零开始。对同一画布的两次读数取差即可得到区间统计。
-
-| 字段 | 说明 |
-| --- | --- |
-| `uint64_t recorded_draws = 0` | 窗口和离屏绘制在批处理后实际录制的命令数。 |
-| `uint64_t presentation_copy_pixels = 0` | 已录制的画布到交换链转换所覆盖的像素数。当前 Vulkan 后端每次呈现都复制整张画布，`RedrawRegion` 开始的局部帧也一样。 |
-
-### 绘制图形
-
-[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [types.hpp](../include/vk_window_lib/types.hpp)
-
-#### 填充、轮廓与阴影
-
-`Canvas::CornerRadii` 顺时针保存 `top_left`、`top_right`、`bottom_right` 和 `bottom_left`，均以逻辑点计，默认均为零。几何参数和变换后的坐标须有限且可表示。
-
-当合成变换为单位矩阵时，矩形、圆角轮廓和阴影主体的各条边对齐到最近的物理像素。其他变换保留亚像素坐标。矩形的填充延伸至外缘，半透明内边框叠加在填充之上，全透明内边框会完整露出填充。
-
-`Canvas::Border` 包含 `color`（默认 `color_transparent`）和以逻辑点计的向内宽度 `width`（默认 1）。省略边框只绘制填充，传入 `{.color = outline}` 会绘制一个逻辑点宽的边框。
+矩形可以填色、向内描边，也可以同时填色和描边。画圆角矩形时，传入一个半径即可让四角同样圆，也可以分别指定四个角。
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
@@ -1365,23 +1455,27 @@ if (dirty && canvas.Redraw())
 | `void DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Border border = {color_transparent, 0})` | 接受 `CornerRadii`，四角可分别指定半径。 |
 | `void DrawRoundedOutline(Rect rect, float radius, Color color, float thickness = 1)` | 只绘制统一圆角半径的内侧轮廓，宽度默认一个逻辑点。 |
 | `void DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness = 1)` | 绘制内侧轮廓，四角半径可分别指定。 |
-| `void DrawShadow(Rect rect, float radius, Color color, float spread)` | 在统一圆角半径的矩形外绘制逐渐淡出的阴影。`spread` 是外扩距离，单位为逻辑点。 |
-| `void DrawShadow(Rect rect, CornerRadii radii, Color color, float spread)` | 绘制同样的外扩阴影，四角半径可分别指定。 |
 | `void DrawCircle(Point center, float radius, Color color)` | 绘制实心圆，圆心和半径保留逻辑亚像素精度。 |
 | `void DrawCircleOutline(Point center, float radius, Color color, float thickness = 1)` | 向内绘制圆形描边。零宽度跳过绘制，宽度达到半径时填满圆。 |
 | `void DrawLine(Point from, Point to, Color color, float thickness = 1)` | 绘制圆端线段。`thickness` 是线条总宽度。两端重合时绘制圆点。 |
 | `void DrawTriangle(Point a, Point b, Point c, Color color)` | 绘制抗锯齿实心三角形。顶点共线时无覆盖。 |
 
+`Canvas::CornerRadii` 顺时针保存 `top_left`、`top_right`、`bottom_right` 和 `bottom_left`，均以逻辑点计，默认均为零。几何参数和变换后的坐标须有限且可表示。
+
+`Canvas::Border` 包含 `color`（默认 `color_transparent`）和以逻辑点计的向内宽度 `width`（默认 1）。省略边框只绘制填充，传入 `{.color = outline}` 会绘制一个逻辑点宽的边框。
+
+当合成变换为单位矩阵时，矩形和圆角轮廓的各条边对齐到最近的物理像素。其他变换保留亚像素坐标。矩形的填充延伸至外缘，半透明内边框叠加在填充之上，全透明内边框会完整露出填充。
+
 | 参数（其他参数有效） | 零 | 负值 |
 | --- | --- | --- |
-| `DrawRect`、`DrawRoundedRect`、`DrawRoundedOutline`、`DrawShadow` 的宽或高 | 跳过绘制 | 跳过绘制 |
-| `ClearRect` / `RedrawRegion` 的宽或高 | 不清除像素 / 返回 `Empty` | 抛出 `ArgumentError` |
-| `SetScissor` / `PushScissor` 的宽或高 | 设置空裁剪区 | 抛出 `ArgumentError` |
+| `DrawRect`、`DrawRoundedRect`、`DrawRoundedOutline` 的宽或高 | 跳过绘制 | 跳过绘制 |
 | 矩形边框宽度 / 圆角半径 | 省略边框 / 使用直角 | 按零处理 |
-| 线段宽度 / 阴影扩散距离 | 跳过绘制 | 跳过绘制 |
+| 线段宽度 | 跳过绘制 | 跳过绘制 |
 | 圆半径 / 圆形描边宽度 | 跳过绘制 | 抛出 `ArgumentError` |
 
 #### 画布变换与裁剪
+
+变换决定后续图形画在哪里，裁剪矩形始终用绘制目标的逻辑坐标。比如绘制滚动列表时，可以固定列表的裁剪区域，只平移里面的各行。
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
@@ -1395,23 +1489,64 @@ if (dirty && canvas.Redraw())
 | `void ClearScissor()` | 将当前裁剪区恢复成本帧重绘区，裁剪栈中保存的区域仍可恢复。 |
 | `void ClearRect(Rect rect)` | 将给定矩形与重绘区的交集清为透明黑。矩形使用目标坐标，不受变换和用户裁剪影响。 |
 
+| 参数（其他参数有效） | 零 | 负值 |
+| --- | --- | --- |
+| `ClearRect` / `RedrawRegion` 的宽或高 | 不清除像素 / 返回 `Empty` | 抛出 `ArgumentError` |
+| `SetScissor` / `PushScissor` 的宽或高 | 设置空裁剪区 | 抛出 `ArgumentError` |
+
+#### 在指针位置画圆
+
+按住鼠标左键，程序就在指针位置画一个圆。`GetMousePosition()` 和 `DrawCircle` 都使用逻辑点，坐标可以直接传递。按 Esc 或收到关闭请求时程序退出，暂时无法绘制或呈现时会短暂等待后重试。
+
+```cpp
+#include <vk_window_lib/application.hpp>
+#include <vk_window_lib/window.hpp>
+
+int main()
+{
+    vk_window_lib::Application application;
+    vk_window_lib::Window window;
+
+    application.Run([&] {
+        auto& input = window.GetInput();
+
+        if (input.IsKeyPressed(vk_window_lib::Input::Key::Escape)) return false;
+
+        while (const auto event = input.NextEvent())
+        {
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+        }
+
+        auto& canvas = window.GetCanvas();
+        constexpr double retry_delay = 1.0 / 60.0;
+
+        if (!canvas.Redraw())
+        {
+            application.WaitEvents(retry_delay);
+            return true;
+        }
+
+        if (input.IsMouseButtonDown(vk_window_lib::Input::MouseButton::Left))
+        {
+            canvas.DrawCircle(input.GetMousePosition(), 10, vk_window_lib::color_blue);
+        }
+
+        if (canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry) application.WaitEvents(retry_delay);
+
+        return true;
+    });
+}
+```
+
 ### 文字绘制
+
+文字绘制分两步。先在画布空闲时用 `CacheText` 准备字形，再在活动帧中用 `DrawText` 绘制。每个窗口有自己的字形缓存。
 
 [drawing.hpp](../include/vk_window_lib/drawing.hpp)
 
 #### 选择字体与准备字形
 
-字形须按窗口显式准备。绘制前须已准备该像素字号下文本需要的全部码点和排版字形键，多行文字还须准备换行标记。缓存编辑后的完整文本可涵盖上下文选形、连字及回退字体。如果新文本只使用已准备的键，则可直接复用，桌面示例的十进制计数器即为一例。空文本也检查字号。缓存使用 `floor(font_size × display_scale + 0.5)`，范围为 1–16384 像素。缩放变化后，若映射到不同像素字号，重新查询或准备该段文字。
-
-`CacheText`、`IsFontCached`、`RemoveTextCache` 和 `DrawText` 均将 LF（`\n`）和 CRLF（`\r\n`）识别为一次换行，两者共用换行缓存键。单独的 `\r` 保留在行内。非法 UTF-8 解码为 `U+FFFD`，绘制该字符同样须显式准备字形。`MeasureText` 测量单行文字。
-
-| `Canvas::Font` 字段与默认值 | 说明 |
-| --- | --- |
-| `std::string path` | 可选字体文件路径。空路径选择 macOS 系统界面字体。显式指定的文件无法加载时，在加载字体时抛出 `FontLoadError`。路径中不得包含 NUL。 |
-| `int atlas_size = 1024` | 单通道正方形图集页的边长，单位为像素，最小 16。 |
-| `bool eager = false` | 设为 true 时在创建窗口时加载字体，否则首次需要时加载。 |
-
-图集页按需分配。缓存其他文本或像素字号时，已有字形都会保留。每个字号的图集会保留到该字号的缓存键全部被显式移除，或窗口销毁。
+在创建窗口前设置 `Window::Options::font`。其中 `path` 选择字体文件或系统界面字体，`atlas_size` 指定图集页大小，`eager` 决定加载时机。窗口创建后，在该窗口的画布空闲时准备文字。
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
@@ -1419,12 +1554,32 @@ if (dirty && canvas.Redraw())
 | `bool IsFontCached(std::string_view text, float font_size)` | 在画布空闲时检查整个文本所需的字形是否都已准备。字号有效时，空文本返回 true。 |
 | `void RemoveTextCache(std::string_view text, float font_size)` | 在画布空闲时移除该像素字号对应的文本字形键。共享这些键的其他文本也会受影响。移除该字号的所有缓存键后释放其图集页。部分移除保留图集页原有的排布。 |
 
+按实际字号缓存整段文字。绘制需要相应的码点和排版后的字形，多行文本还需要换行标记。整段缓存也能涵盖连字、依上下文变化的字形和回退字体。新文字只用到已有的缓存键时，可以直接复用，示例程序的十进制计数器就是这样绘制的。
+
+缓存按像素字号区分。像素字号取 `floor(font_size × display_scale + 0.5)`，有效范围为 1 到 16384，空文本也要检查。窗口移到缩放比不同的显示器后，如果像素字号改变，就需要重新检查或准备字形。
+
+图集页按需分配。缓存其他文本或像素字号时，已有字形都会保留。每个字号的图集会保留到该字号的缓存键全部被显式移除，或窗口销毁。
+
+文本框可以跨帧保存 `std::string value` 和逻辑字号 `font_size`。这里的 `input` 和 `canvas` 都从窗口借用。收到已提交的输入后，先追加文字并缓存编辑后的整段内容，再开始绘制。
+
+```cpp
+if (const auto typed = input.GetTextInput(); !typed.empty())
+{
+    value.append(typed);
+    canvas.CacheText(value, font_size);
+}
+```
+
 #### 测量与绘制文字
+
+测量文字在画布空闲时进行，绘制已准备的文字则在活动帧内进行。并排摆放标签时，可以用排版宽度计算下一个标签的起点。需要按字形实际可见的范围对齐时，先缓存字形，再用 `include_ink = true` 调用 `MeasureText`。
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
 | `TextMetrics MeasureText(std::string_view text, float font_size, bool include_ink = false)` | 在画布空闲时测量单行文字，以逻辑点返回。需要墨迹范围时，先缓存字形再将 `include_ink` 设为 true。 |
 | `void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Align align = Align::Left, float line_spacing = 1)` | 在活动帧内绘制已准备的 UTF-8 文本。录制前检查所有行，只要缺字就抛出 `FontUsageError`，透明或被裁掉的文本也一样。绘制时不会栅格化或自动缓存缺失字形。`top_left` 指定首行对齐范围的左上角。每行在 `alignment_width` 个逻辑点的宽度内对齐。显式换行符决定换行位置，需要裁剪文字时使用裁剪区域。换行步长为 `(ascent + descent + line_gap) × line_spacing`。行距倍数须为有限正数。 |
+
+`Canvas::Align` 分别决定每一行的水平位置。`Left` 左对齐，`Center` 居中，`Right` 右对齐。
 
 | `Canvas::TextMetrics` 字段 | 说明 |
 | --- | --- |
@@ -1435,15 +1590,19 @@ if (dirty && canvas.Redraw())
 | `float ink_top = 0.0f` | 可见字形墨迹上边界相对基线的偏移，向下为正。 |
 | `float ink_bottom = 0.0f` | 同一坐标系下的墨迹下边界。不请求墨迹范围或该行无墨迹时，两项均为零。 |
 
-`Canvas::Align` 分别决定每一行的水平位置。`Left` 左对齐，`Center` 居中，`Right` 右对齐。
+`CacheText`、`IsFontCached`、`RemoveTextCache` 和 `DrawText` 均将 LF（`\n`）和 CRLF（`\r\n`）识别为一次换行，两者共用换行缓存键。单独的 `\r` 保留在行内。非法 UTF-8 解码为 `U+FFFD`，绘制该字符同样须显式准备字形。`MeasureText` 测量单行文字。
 
-### 设备、纹理与着色器
+如果 Windows GDI 头文件定义了 `DrawText` 宏，可在包含这些头文件后写 `#undef DrawText`，然后调用 `Canvas::DrawText`。GDI 函数可通过 `DrawTextW` 和 `DrawTextA` 调用。
 
-[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [shader.hpp](../include/vk_window_lib/shader.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
+### 图形设备与纹理
 
-#### 设备归属、状态与上传统计
+一张图片可以只上传一次，在多帧中反复绘制。图形设备管理纹理的像素，每次在画布上绘制时再决定它的位置、大小和采样方式。
 
-`GraphicsDevice` 是可复制、可移动的共享设备句柄。通过 `Window::GetDevice()` 取得可用句柄。使用设备方法返回的 `Texture` 值时，包含 `texture.hpp`。
+[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
+
+#### 取得与共享设备
+
+`GraphicsDevice` 是可复制、可移动的共享句柄，默认构造得到空句柄。窗口创建完成后，用 `GetDevice()` 按值取得该窗口的设备。有效句柄可以比窗口存活更久。
 
 | `GraphicsDevice` 成员 | 调用说明 |
 | --- | --- |
@@ -1453,8 +1612,6 @@ if (dirty && canvas.Redraw())
 | `Status GetStatus() const noexcept` | 返回底层设备的当前状态。 |
 | `std::uint64_t GetGeneration() const noexcept` | 返回设备代次标识，空句柄返回零。 |
 | `bool IsSameDevice(const GraphicsDevice& other) const noexcept` | 检查两个句柄是否引用同一个设备。两个空句柄也返回 false。 |
-| `bool CanUse(const Texture& texture) const noexcept`<br>`bool CanUse(const Shader& shader) const noexcept` | 检查设备可用、资源有效且设备相同。采样渲染纹理还要求已有提交的图像、且当前没有画布正在写入。 |
-| `UploadStats GetUploadStats() const` | 在设备所属线程读取累计上传计数。设备丢失后仍可读取，空句柄抛出 `StateError`。 |
 
 | `GraphicsDevice::Status` | 说明 |
 | --- | --- |
@@ -1462,17 +1619,11 @@ if (dirty && canvas.Redraw())
 | `Ready` | 设备、共享管线及上传上下文可用。 |
 | `Lost` | Vulkan 报告设备丢失。须在新设备上重建受影响的窗口和 GPU 资源。 |
 
-**`GraphicsDevice::UploadStats`**
-
-引用同一设备的句柄读取同一组计数。对同一设备的两次读数取差，即可统计这段时间内该设备所有窗口、字形图集与纹理的上传工作。
-
-| 字段 | 说明 |
-| --- | --- |
-| `std::uint64_t texture_upload_bytes = 0` | 写入上传暂存区的字节数，含对齐填充。 |
-| `std::uint64_t upload_submissions = 0` | 已提交的上传批次数。 |
-| `double upload_wait_ms = 0` | 等待上传栅栏的时间，单位为毫秒。 |
+两个窗口要共用纹理或着色器，可以先设 `options.device = first.GetDevice();`，再用这份配置创建第二个窗口。设备选项留空时，运行环境会复用可用设备或创建一个新设备。
 
 #### 创建、加载与更新纹理
+
+内存中已有 RGBA 像素时，用 `CreateTexture` 上传。图像来自文件时，可以直接用 `LoadTexture`。创建或接收 `Texture` 值需包含 `<vk_window_lib/texture.hpp>`。上传在设备所属线程进行，纹理尺寸和更新区域都以物理像素计。
 
 | `GraphicsDevice` 成员 | 调用说明 |
 | --- | --- |
@@ -1484,16 +1635,36 @@ if (dirty && canvas.Redraw())
 | `Texture` 成员 | 调用说明 |
 | --- | --- |
 | `Texture() noexcept` | 构造空句柄。 |
-| `bool IsValid() const noexcept` | 检查句柄是否持有纹理资源。若还需检查设备，使用 `GraphicsDevice::CanUse()`。 |
+| `bool IsValid() const noexcept` | 检查句柄是否持有纹理资源。可通过 `GetDevice()` 取得其设备并查询设备状态。 |
 | `explicit operator bool() const noexcept` | 等同于 `IsValid()`。 |
 | `PixelSize GetSize() const` | 返回纹理像素尺寸。空句柄返回零尺寸。 |
 | `GraphicsDevice GetDevice() const noexcept` | 按值返回共享设备句柄。空纹理返回空设备。返回的句柄可在纹理销毁后继续使用。 |
 | `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | 用从区域左上角起、紧密排列的 `region.width × region.height × 4` 字节 RGBA8 替换纹理内的非空 `PixelRegion`，已有 mipmap 时会重新生成。须在所属线程调用，上传前会等待设备空闲。所有尚未提交的帧中，已录制的该纹理绘制都会采样更新后的像素。无效句柄、区域或字节数会抛出 `UsageError`。 |
 | `void Reset() noexcept` | 释放当前句柄对纹理和设备的引用，使其变为空句柄。 |
 
+#### 采样纹理
+
+在活动帧内，`DrawTexture(destination, texture)` 会把整张纹理画到目标矩形。目标矩形用逻辑点表示，纹理须属于当前窗口的设备。默认使用线性过滤，按纹理的原色绘制。
+
+| `Canvas` 成员 | 调用说明 |
+| --- | --- |
+| `void DrawTexture(Rect destination, const Texture& texture)` | 使用默认选项绘制整张纹理。 |
+| `void DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options)` | 按字段名指定选项，例如 `{.filter = vk_window_lib::Canvas::Filter::Nearest}`。 |
+
+绘制精灵图集时，用 `source_pixels` 按纹理像素选出其中一帧。放大像素画时，可以把过滤方式设为 `Canvas::Filter::Nearest`，让像素边缘保持清晰。
+
+| 字段 | 含义 |
+| --- | --- |
+| `std::optional<Rect> source_pixels{}` | 可选的浮点源矩形，单位为纹理像素。留空选择整张纹理。正尺寸的矩形必须完全位于纹理内，任一边长非正时跳过绘制。 |
+| `float rotation_degrees = 0.0f` | 绕目标矩形中心顺时针旋转的角度，默认为零。 |
+| `Filter filter = Filter::Linear` | 默认为 `Canvas::Filter::Linear`。最近邻采样使用 `Canvas::Filter::Nearest`。其他枚举值抛出 `ArgumentError`。 |
+| `Color tint = color_white` | 乘到颜色和不透明度上的非预乘 sRGB 颜色，默认为 `color_white`。 |
+
+两个重载都会保留纹理资源引用。`Present()` 之前调用 `Update()`，本帧中先前录制的绘制也会读取更新后的像素。同一帧需要显示两个版本时，应分别创建两份纹理。复制句柄会共享像素。
+
 #### 在后台解码图像
 
-这个只能移动的任务在后台进行 CPU 图像解码。GPU 上传在调用方取出结果时发生。
+`Texture::LoadTask` 在后台解码图像，任务只能移动。在设备所属线程取出结果时，解码后的像素才会上传到 GPU。可以用 `Wait` 等待纹理就绪，也可以在事件循环里调用 `TryTake`，让程序在解码期间继续响应输入。
 
 | `Texture::LoadTask` 成员 | 调用说明 |
 | --- | --- |
@@ -1507,25 +1678,50 @@ if (dirty && canvas.Redraw())
 | `Texture Wait(const GraphicsDevice& device)` | 验证任务和设备，等待解码并在调用线程上传。无效任务或设备抛出 `StateError`。有效但不可用的设备抛出 `DeviceUnavailableError`。一旦取出解码结果，即使解码或上传抛出异常，任务也已消耗。 |
 | `std::optional<Texture> TryTake(const GraphicsDevice& device)` | 仅在解码进行中返回空值。任务为空或已取走结果时抛出 `StateError`。就绪后按 `Wait(device)` 的规则校验设备并上传。 |
 
-#### 采样纹理
+### 离屏绘制与着色器
+
+如果你想复用固定的网格或背景，可以先把它画进纹理，之后每一帧直接采样。需要给图层调色时，同一张纹理也可以作为着色器的输入。
+
+[graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [texture.hpp](../include/vk_window_lib/texture.hpp) · [shader.hpp](../include/vk_window_lib/shader.hpp) · [drawing.hpp](../include/vk_window_lib/drawing.hpp)
+
+#### 绘制到纹理
+
+画布可以把绘制结果写入一张渲染纹理。创建纹理时用物理像素指定宽高，往里面画图时仍使用窗口的逻辑坐标。
+
+| `GraphicsDevice` 成员 | 调用说明 |
+| --- | --- |
+| `Texture CreateRenderTexture(PixelSize size) const` | 在可用设备的所属线程创建单层 GPU 渲染目标。宽和高均为物理像素数，须为正且在设备限制内。首次采样前须提交一次离屏帧。 |
 
 | `Canvas` 成员 | 调用说明 |
 | --- | --- |
-| `void DrawTexture(Rect destination, const Texture& texture)` | 使用默认选项绘制整张纹理。 |
-| `void DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options)` | 按字段名指定选项，例如 `{.filter = vk_window_lib::Canvas::Filter::Nearest}`。 |
+| `void RedrawTexture(const Texture& target, Color background = color_transparent)` | 在空闲画布上开始全量离屏帧，窗口隐藏时也可调用。清空目标纹理，重置变换与裁剪，并使用窗口当前的逻辑点缩放比例和字形缓存。 |
 
-两个重载都绘制到逻辑目标矩形，纹理须属于窗口的设备。`Canvas::TextureOptions` 的字段如下。
+包含 `<vk_window_lib/texture.hpp>`。下面先在窗口帧回调开始前把圆画进 `layer`。`Present()` 成功时返回 `Presented`，此后即可采样。取消离屏帧会保留纹理上次提交的内容和窗口画布。
 
-| 字段 | 含义 |
-| --- | --- |
-| `std::optional<Rect> source_pixels{}` | 可选的浮点源矩形，单位为纹理像素。留空选择整张纹理。正尺寸的矩形必须完全位于纹理内，任一边长非正时跳过绘制。 |
-| `float rotation_degrees = 0.0f` | 绕目标矩形中心顺时针旋转的角度，默认为零。 |
-| `Filter filter = Filter::Linear` | 默认为 `Canvas::Filter::Linear`。最近邻采样使用 `Canvas::Filter::Nearest`。其他枚举值抛出 `ArgumentError`。 |
-| `Color tint = color_white` | 乘到颜色和不透明度上的非预乘 sRGB 颜色，默认为 `color_white`。 |
+```cpp
+auto layer = window.GetDevice().CreateRenderTexture({256, 256});
+auto& canvas = window.GetCanvas();
+canvas.RedrawTexture(layer);
+canvas.DrawCircle({32, 32}, 16, vk_window_lib::color_white);
+(void)canvas.Present();
+bool dirty = true;
+```
 
-两个重载都会保留纹理资源引用。`Present()` 之前调用 `Update()`，本帧中先前录制的绘制也会读取更新后的像素。同一帧需要显示两个版本时，应分别创建两份纹理。复制句柄会共享像素。
+每次提交离屏帧都会替换图层的内容。只需刷新窗口时，直接在窗口帧回调中绘制已有的 `layer`。`dirty` 跨迭代保存，收到重绘请求时置为 true，成功呈现后才清除。
+
+```cpp
+if (dirty && canvas.Redraw())
+{
+    canvas.DrawTexture({0, 0, 128, 128}, layer);
+    dirty = canvas.Present() == vk_window_lib::Canvas::PresentResult::Retry;
+}
+```
+
+`RedrawTexture` 的目标须为渲染纹理，设备不匹配时抛出 `DeviceMismatchError`。首次提交前或任一画布正在向该纹理录制时，`DrawTexture` 抛出 `TextureUsageError`。同时向同一纹理开始第二个绘制帧，或通过 `Texture::Update` 从 CPU 更新渲染纹理，也会抛出 `TextureUsageError`。采样结果遵循队列提交顺序。
 
 #### 编译与使用着色器
+
+给矩形中的每个像素指定颜色，可以实现片元函数 `shade(vec2 uv)`。在设备所属线程用 `CreateShader` 编译，然后在活动帧里调用 `DrawShader`。复制得到的 `Shader` 句柄共享同一设备上的已编译管线。
 
 | `GraphicsDevice` 成员 | 调用说明 |
 | --- | --- |
@@ -1552,7 +1748,7 @@ if (dirty && canvas.Redraw())
 
 传入 GLSL 函数定义，可包含辅助函数。库提供 GLSL 450 版本声明、`main`、阶段输入输出、纹理绑定和推送常量块。支持的 SPIR-V 能力有 `Shader`、`Matrix`、`ImageQuery` 和 `DerivativeControl`。源码、接口出错或使用了不支持的能力时会抛出 `ShaderError`，消息会指出出错的阶段。
 
-以下示例给已提交的渲染纹理 `layer` 添加灰度效果。
+下面的着色器采样上一节的 `layer`，用 `canvas.params[0].x` 控制原色和灰度之间的混合比例。在帧回调开始前编译一次即可。
 
 ```cpp
 auto grayscale = window.GetDevice().CreateShader(R"(
@@ -1567,7 +1763,7 @@ vk_window_lib::Shader::Parameters parameters{};
 parameters[0][0] = 0.75f;
 ```
 
-沿用渲染纹理示例的帧回调和跨迭代保留的 `dirty` 标记。
+回到窗口帧回调，把原来的 `DrawTexture` 换成 `DrawShader`。这里沿用上一节的画布、已提交的图层和跨迭代保存的 `dirty` 标志。
 
 ```cpp
 if (dirty && canvas.Redraw())
@@ -1577,21 +1773,63 @@ if (dirty && canvas.Redraw())
 }
 ```
 
-### 错误与版本
+### 检查绘制结果与诊断故障
 
-[errors.hpp](../include/vk_window_lib/errors.hpp) · [version.hpp](../include/vk_window_lib/version.hpp)
+读回画布可以查看窗口实际绘制的像素。要了解生成画面时做了多少工作，可以按窗口统计绘制次数，也可以按设备统计各窗口的上传量。
 
-#### 异常类型与恢复
+[drawing.hpp](../include/vk_window_lib/drawing.hpp) · [graphics_device.hpp](../include/vk_window_lib/graphics_device.hpp) · [errors.hpp](../include/vk_window_lib/errors.hpp)
 
-可捕获 `Error` 取得库的诊断，也可捕获具体子类处理相应故障。内存分配失败等标准异常也可能向上传播。下表列出每个异常的直接基类。
+#### 读回像素与绘制统计
+
+窗口帧呈现后，等画布空闲即可读回像素。读回区域以 `Canvas::GetCanvasSize()` 为界，原生帧缓冲的 `Window::GetFramebufferSize()` 可能给出不同尺寸。
+
+| `Canvas` 成员 | 调用说明 |
+| --- | --- |
+| `PixelSize GetCanvasSize() const` | 离屏绘制期间返回目标纹理的物理像素尺寸，其他时候返回窗口画布的物理像素尺寸。 |
+| `std::vector<std::uint8_t> ReadPixels(PixelRegion region) const` | 窗口呈现后，在画布空闲时读取完全位于窗口画布内的非空 `PixelRegion`。返回从左上角开始、紧密排列的非预乘 sRGB RGBA8。状态或区域无效时抛出 `UsageError`。 |
+| `Stats GetStats() const` | 返回此窗口的累计绘制与呈现计数。 |
+
+**`Canvas::Stats`**
+
+每个窗口的计数从零开始。对同一画布的两次读数取差即可得到区间统计。
+
+| 字段 | 说明 |
+| --- | --- |
+| `uint64_t recorded_draws = 0` | 窗口和离屏绘制在批处理后实际录制的命令数。 |
+| `uint64_t presentation_copy_pixels = 0` | 已录制的画布到交换链转换所覆盖的像素数。当前 Vulkan 后端每次呈现都复制整张画布，`RedrawRegion` 开始的局部帧也一样。 |
+
+#### 检查资源归属与上传量
+
+要在另一个窗口复用纹理或着色器，可以先用那个窗口的设备调用 `CanUse` 检查归属。渲染纹理还需要有已提交的图像，且当前没有画布正在向它写入，才能采样。
+
+| `GraphicsDevice` 成员 | 调用说明 |
+| --- | --- |
+| `bool CanUse(const Texture& texture) const noexcept`<br>`bool CanUse(const Shader& shader) const noexcept` | 检查设备可用、资源有效且设备相同。采样渲染纹理还要求已有提交的图像、且当前没有画布正在写入。 |
+| `UploadStats GetUploadStats() const` | 在设备所属线程读取累计上传计数。设备丢失后仍可读取，空句柄抛出 `StateError`。 |
+
+| 对象关系 | 说明 |
+| --- | --- |
+| `Application` / `Window` | 两者都持有共享原生运行环境。`Window` 可以独立取得该环境。`Application::PumpEvents()` 处理所有已注册窗口的事件并发布输入快照。最后一个持有者释放后，运行环境关闭。 |
+| `Window` → `Canvas`, `Input` | 窗口拥有这两个对象，`GetCanvas()` 和 `GetInput()` 返回的引用随窗口销毁而失效。每个窗口分别持有事件队列、绘制目标和字形缓存。 |
+| `Window` → `GraphicsDevice` → `Texture`、`Shader` | 窗口、纹理和着色器都通过 `GetDevice()` 返回共享设备句柄。纹理与着色器持有其创建设备。将设备传入另一窗口的选项，即可跨窗口复用这些资源。 |
+| `Texture::LoadTask` → `GraphicsDevice` | 后台解码只需要文件路径。取出结果时，需在可用设备的所属线程上完成像素上传。 |
+
+**`GraphicsDevice::UploadStats`**
+
+引用同一设备的句柄读取同一组计数。对同一设备的两次读数取差，即可统计这段时间内该设备所有窗口、字形图集与纹理的上传工作。
+
+| 字段 | 说明 |
+| --- | --- |
+| `std::uint64_t texture_upload_bytes = 0` | 写入上传暂存区的字节数，含对齐填充。 |
+| `std::uint64_t upload_submissions = 0` | 已提交的上传批次数。 |
+| `double upload_wait_ms = 0` | 等待上传栅栏的时间，单位为毫秒。 |
+
+#### 区分故障与处理设备丢失
+
+各调用的说明列出了抛出异常的条件。要集中处理同类故障，可以捕获它们的共同基类。表中箭头指向直接基类。
 
 | 异常类型与直接基类 | 说明 |
 | --- | --- |
-| `Error` → `std::runtime_error` | 库异常的共同基类。 |
-| `UsageError` → `Error` | API 参数、状态或调用顺序无效。 |
-| `ArgumentError` → `UsageError` | 参数无效或超出允许范围。 |
-| `StateError` → `UsageError` | 当前对象或帧状态无法执行此操作。 |
-| `ThreadError` → `UsageError` | 调用线程不是所要求的所属线程。 |
 | `FontUsageError` → `UsageError` | 字体配置无效或字形前置条件未满足。 |
 | `FontConfigurationError` → `FontUsageError` | 字号、排版选项、对齐方式或图集配置无效。 |
 | `GlyphCacheMissError` → `FontUsageError` | 绘制或测量墨迹前未缓存所需字形。 |
@@ -1605,8 +1843,6 @@ if (dirty && canvas.Redraw())
 | `SurfaceError` → `GraphicsError` | 原生 surface 或所需呈现能力不可用。 |
 | `UploadError` → `GraphicsError` | 共享上传上下文在失败后无法继续。 |
 | `GraphicsMemoryError` → `GraphicsError` | 无法分配兼容的图形内存。 |
-| `VulkanError` → `GraphicsError` | Vulkan 操作失败，保留原始结果码。 |
-| `DeviceLostError` → `VulkanError` | Vulkan 报告设备丢失。销毁受影响的窗口，以空设备选项创建窗口，再重建纹理并为新画布准备字形。 |
 | `FontError` → `Error` | 系统字体引擎或字形图集无法完成所请求的工作。 |
 | `FontLoadError` → `FontError` | 无法加载字体或字体实例。 |
 | `FontLayoutError` → `FontError` | 文字排版失败。 |
@@ -1616,10 +1852,14 @@ if (dirty && canvas.Redraw())
 | `ImageOpenError` → `ImageError` | 无法打开图像来源。 |
 | `ImageDecodeError` → `ImageError` | 图像解码或转换失败。 |
 | `ImageFormatError` → `ImageError` | 图像尺寸超出可支持的表示范围。 |
+| `VulkanError` → `GraphicsError` | Vulkan 操作失败，保留原始结果码。 |
+| `DeviceLostError` → `VulkanError` | Vulkan 报告图形设备丢失。该设备上的资源已无法提交工作。 |
+
+遇到 `DeviceLostError` 后，先销毁受影响的窗口，再以空设备选项创建窗口。在新设备上重新创建纹理和着色器，并为每个新画布重新准备字形。
 
 #### 读取诊断与原生错误码
 
-只保存消息的异常类提供 `explicit T(const std::string& message)` 和 `explicit T(const char* message)`，其中 `T` 为异常类名。`ShaderError` 仅声明 `explicit ShaderError(const std::string& message)`。带原生错误码的构造函数及诊断接口如下。
+记录日志时先取 `what()` 的诊断消息。排查原生调用失败时，还可用 `WindowError::GetCode()` 读取 GLFW 错误码，或用 `VulkanError::GetResult()` 读取 Vulkan 结果码。
 
 | 接口 | 调用说明 |
 | --- | --- |
@@ -1630,10 +1870,4 @@ if (dirty && canvas.Redraw())
 | `std::int32_t VulkanError::GetResult() const noexcept` | 返回保存的 Vulkan 结果。`DeviceLostError` 通过继承提供同一访问函数。 |
 | `DeviceLostError(const std::string& message, std::int32_t result)` | 使用传入的消息和 Vulkan 结果构造设备丢失异常。 |
 
-#### 查询库版本
-
-| 标识符 | 含义 |
-| --- | --- |
-| `VK_WINDOW_LIB_VERSION_MAJOR`, `VK_WINDOW_LIB_VERSION_MINOR`, `VK_WINDOW_LIB_VERSION_PATCH` | 编译期整数版本分量，可用于预处理条件。 |
-| `kVersion` | 编译期 `std::uint32_t`，编码方式为 `major * 10000 + minor * 100 + patch`。 |
-| `kVersionString` | 采用 `major.minor.patch` 格式的编译期 `std::string_view`。 |
+只保存消息的异常类提供 `explicit T(const std::string& message)` 和 `explicit T(const char* message)`，其中 `T` 为异常类名。`ShaderError` 仅声明 `explicit ShaderError(const std::string& message)`。

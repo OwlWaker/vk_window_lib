@@ -182,7 +182,28 @@ struct FrameScheduler
 
 struct DeviceResources;
 
-// Owns the window's Metal surface, swapchain, and a linear canvas independent of the swapchain images.
+std::vector<const char*> GetSurfaceExtensions();
+
+// The presentation surface must be released before the native drawable and its window.
+struct WindowSurface
+{
+  private:
+    GLFWwindow* window_ = nullptr;
+#ifdef __APPLE__
+    struct ReleaseLayer
+    {
+        void operator()(void* object) const noexcept;
+    };
+    std::unique_ptr<void, ReleaseLayer> layer_;
+#endif
+  public:
+    SurfaceOwner handle;
+    void Attach(VkInstance instance, GLFWwindow* window, bool transparent);
+    void SetDrawableSize(PixelSize size);
+    void OnSwapchainCreated();
+};
+
+// Owns the window's presentation surface, swapchain, and a linear canvas independent of the swapchain images.
 struct SwapchainResources
 {
 
@@ -193,8 +214,8 @@ struct SwapchainResources
 
     // Stores the validated present mode before the swapchain is created.
     void SetPresentMode(VkPresentModeKHR mode) noexcept;
-    // Installs a Metal layer on GLFW's NSWindow and creates the Vulkan surface.
-    void AttachWindow(VkInstance instance, void* window);
+    // Creates the window's Vulkan surface.
+    void AttachWindow(VkInstance instance, GLFWwindow* window);
     // Submits the present request for the current image and updates canvas validity.
     // `full_frame` — Whether the submitted recording covers the whole canvas.
     Canvas::PresentResult Present(VkQueue queue, bool full_frame);
@@ -202,7 +223,7 @@ struct SwapchainResources
     void RequestRebuild() noexcept;
     // Confirms recording started and clears the temporary rebuild flag; a suboptimal acquire defers the surface extent check.
     void MarkFrameRecordingStarted(VkResult acquire_result) noexcept;
-    // Synchronizes the Metal layer drawable size and requests a rebuild when it changes.
+    // Synchronizes the native drawable size and requests a rebuild when it changes.
     void SetDrawableSize(PixelSize size);
 
     // Prepares the surface extent or swapchain for acquisition as needed.
@@ -249,10 +270,7 @@ struct SwapchainResources
                           VkExtent2D extent);
 
     const bool transparent_;
-    void* native_window_ = nullptr;
-
-    MetalLayer layer_;
-    SurfaceOwner surface_;
+    WindowSurface surface_;
     Swapchain swapchain_;
     VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
     VkExtent2D swapchain_extent_ = {0, 0};

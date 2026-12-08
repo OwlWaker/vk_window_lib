@@ -24,9 +24,26 @@ static int ToGlfwBool(bool value)
     return GLFW_FALSE;
 }
 
+static int ScaleCoordinate(int value, float scale)
+{
+    const double result = std::round(double(value) * scale);
+    if (result < std::numeric_limits<int>::min() || result > std::numeric_limits<int>::max())
+    {
+        throw ArgumentError("Scaled window coordinate exceeds the integer range");
+    }
+    return static_cast<int>(result);
+}
+
+static void SetWindowPosition(GLFWwindow* window, int x, int y)
+{
+    const float scale = GetScreenCoordinateScale();
+    SetNativeClientPosition(window, ScaleCoordinate(x, scale), ScaleCoordinate(y, scale));
+}
+
 static void SetWindowContentSize(GLFWwindow* window, int width, int height)
 {
-    CallWindowApi("glfwSetWindowSize", &glfwSetWindowSize, window, width, height);
+    const float scale = GetClientCoordinateScale(window);
+    SetNativeClientSize(window, ScaleCoordinate(width, scale), ScaleCoordinate(height, scale));
 }
 
 static void GetWindowContentSize(GLFWwindow* window, int& width, int& height)
@@ -43,25 +60,26 @@ static PixelSize GetWindowFramebufferSize(GLFWwindow* window)
 
 static void ValidateWindowLimits(const Window::SizeLimits& limits)
 {
-    const int min_width = limits.min_width.value_or(1);
-    const int min_height = limits.min_height.value_or(1);
-    const int max_width = limits.max_width.value_or(std::numeric_limits<int>::max());
-    const int max_height = limits.max_height.value_or(std::numeric_limits<int>::max());
-    if (min_width <= 0 || min_height <= 0 || max_width < min_width || max_height < min_height)
+    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+
+    if (minimum.width <= 0 || minimum.height <= 0 ||
+        (limits.maximum && (limits.maximum->width < minimum.width || limits.maximum->height < minimum.height)))
     {
-        throw ArgumentError("Window size limits must be positive and ordered when set");
+        throw ArgumentError("Window size limits must be positive and ordered in both dimensions");
     }
 }
 
-static int ClampWindowDimension(int value, std::optional<int> minimum, std::optional<int> maximum)
+static Window::SizeLimits::Extent ClampWindowSize(int width, int height, const Window::SizeLimits& limits)
 {
-    return std::clamp(value, minimum.value_or(1), maximum.value_or(std::numeric_limits<int>::max()));
+    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const auto maximum = limits.maximum.value_or(Window::SizeLimits::Extent{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()});
+    return {std::clamp(width, minimum.width, maximum.width), std::clamp(height, minimum.height, maximum.height)};
 }
 
 static bool IsWindowSizeAllowed(int width, int height, const Window::SizeLimits& limits)
 {
-    return width == ClampWindowDimension(width, limits.min_width, limits.max_width) &&
-           height == ClampWindowDimension(height, limits.min_height, limits.max_height);
+    const auto size = ClampWindowSize(width, height, limits);
+    return width == size.width && height == size.height;
 }
 
 static void ValidateTitlebarRegion(const Rect& region)
@@ -148,6 +166,7 @@ static void ValidateWindowOptions(const Window::Options& options)
 static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Window::Options& options)
 {
     CallWindowApi("glfwDefaultWindowHints", &glfwDefaultWindowHints);
+    CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_CLIENT_API, GLFW_NO_API);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_RESIZABLE, ToGlfwBool(options.resizable));
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_TRANSPARENT_FRAMEBUFFER, ToGlfwBool(options.transparent));
@@ -167,7 +186,7 @@ static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Windo
 
 Window::Impl::Impl(Window& owner, const Window::Options& options)
     : transparent_framebuffer_(options.transparent), window(CreateNativeWindow(options)),
-      renderer(GetCheckedNativeWindow(), transparent_framebuffer_, options.vsync, options.font, options.device, runtime),
+      renderer(window.get(), transparent_framebuffer_, options.vsync, options.font, options.device, runtime),
       events(window.get(), options.event_queue_capacity), size_limits_(options.size_limits), owner_(owner)
 {
 }
@@ -176,15 +195,14 @@ void Window::Impl::ConfigureNativeWindow(const Window::Options& options)
 {
     // Applying initial attributes may trigger callbacks synchronously; Window already owns the implementation object at this point.
     events.BindNativeCallbacks();
-    ConfigureWindowStyle(GetCheckedNativeWindow(), options);
+    ConfigureWindowStyle(window.get(), options);
     events.SetTitlebarRegion(options.titlebar_region);
     SetWindowContentSize(window.get(), options.width, options.height);
     ApplySizeLimits(options.size_limits);
     CallWindowApi("glfwSetWindowAttrib", &glfwSetWindowAttrib, window.get(), GLFW_MOUSE_PASSTHROUGH, ToGlfwBool(options.mouse_passthrough));
     if (options.position)
     {
-        CallWindowApi("glfwSetWindowPos", &glfwSetWindowPos, window.get(), static_cast<int>(options.position->x),
-                      static_cast<int>(options.position->y));
+        SetWindowPosition(window.get(), static_cast<int>(options.position->x), static_cast<int>(options.position->y));
     }
     SynchronizeDrawableSize();
     ApplyBackdrop(options.backdrop);
@@ -196,33 +214,20 @@ void Window::Impl::ConfigureNativeWindow(const Window::Options& options)
     if (options.visible) Show(options.focus_on_show);
 }
 
-void* Window::Impl::GetCheckedNativeWindow() const
-{
-    return GetCheckedCocoaWindow(window.get());
-}
-
-void Window::Impl::SetNativeSizeLimits(const Window::SizeLimits& limits)
-{
-    const int min_width = limits.min_width.value_or(1);
-    const int min_height = limits.min_height.value_or(1);
-    const int max_width = limits.max_width.value_or(GLFW_DONT_CARE);
-    const int max_height = limits.max_height.value_or(GLFW_DONT_CARE);
-
-    CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window.get(), min_width, min_height, max_width, max_height);
-}
-
 void Window::Impl::ApplySizeLimits(const Window::SizeLimits& limits)
 {
-    SetNativeSizeLimits(limits);
+    SetNativeSizeLimits(window.get(), limits);
     size_limits_ = limits;
     if (!IsFullscreen())
     {
         int width = 0, height = 0;
         GetWindowContentSize(window.get(), width, height);
-        const int next_width = ClampWindowDimension(width, limits.min_width, limits.max_width);
-        const int next_height = ClampWindowDimension(height, limits.min_height, limits.max_height);
+        const float scale = GetClientCoordinateScale(window.get());
+        width = ScaleCoordinate(width, 1.0f / scale);
+        height = ScaleCoordinate(height, 1.0f / scale);
+        const auto next = ClampWindowSize(width, height, limits);
 
-        if (width != next_width || height != next_height) SetWindowContentSize(window.get(), next_width, next_height);
+        if (width != next.width || height != next.height) SetWindowContentSize(window.get(), next.width, next.height);
     }
 }
 
@@ -253,7 +258,7 @@ void Window::Impl::RequireWindowed() const
 
 bool Window::Impl::IsFullscreen() const
 {
-    return IsNativeWindowFullscreen(GetCheckedNativeWindow());
+    return IsNativeWindowFullscreen(window.get());
 }
 
 bool Window::Impl::IsResizable() const
@@ -263,14 +268,7 @@ bool Window::Impl::IsResizable() const
 
 void Window::Impl::ApplyBackdrop(const Window::Backdrop& options)
 {
-    std::unique_ptr<void, BackdropRelease> next;
-    if (options.material != Window::Backdrop::Material::None)
-    {
-        next.reset(CreateWindowBackdrop(GetCheckedNativeWindow(), options));
-
-        if (!next) throw WindowError("Cannot create the window backdrop");
-    }
-    backdrop_ = std::move(next);
+    ApplyNativeBackdrop(window.get(), options, backdrop_);
     backdrop_options_ = options;
 }
 
@@ -352,7 +350,7 @@ GraphicsDevice Window::GetDevice() const
 void* Window::GetNativeHandle() const
 {
     impl_->runtime.RequireMainThread();
-    return impl_->GetCheckedNativeWindow();
+    return GetNativeWindowHandle(impl_->window.get());
 }
 
 void Window::RequestClose()
@@ -494,7 +492,7 @@ void Window::Move(int x, int y)
 {
     impl_->runtime.RequireMainThread();
     impl_->RequireWindowed();
-    CallWindowApi("glfwSetWindowPos", &glfwSetWindowPos, impl_->window.get(), x, y);
+    SetWindowPosition(impl_->window.get(), x, y);
 }
 
 void Window::Move(Point position)
@@ -507,7 +505,8 @@ Point Window::GetPosition() const
     impl_->runtime.RequireMainThread();
     int x = 0, y = 0;
     CallWindowApi("glfwGetWindowPos", &glfwGetWindowPos, impl_->window.get(), &x, &y);
-    return {static_cast<float>(x), static_cast<float>(y)};
+    const float scale = GetScreenCoordinateScale();
+    return {x / scale, y / scale};
 }
 
 void Window::Resize(int width, int height)
@@ -536,7 +535,7 @@ Size Window::GetSize() const
     impl_->runtime.RequireMainThread();
     int width = 0, height = 0;
     GetWindowContentSize(impl_->window.get(), width, height);
-    return ToLogicalSize(width, height);
+    return ToLogicalSize(impl_->window.get(), width, height);
 }
 
 PixelSize Window::GetFramebufferSize() const
@@ -548,7 +547,7 @@ PixelSize Window::GetFramebufferSize() const
 float Window::GetDisplayScale() const
 {
     impl_->runtime.RequireMainThread();
-    return GetNativeDisplayScale(GetNativeHandle());
+    return GetNativeDisplayScale(impl_->window.get());
 }
 
 void Window::SetSizeLimits(const Window::SizeLimits& limits)

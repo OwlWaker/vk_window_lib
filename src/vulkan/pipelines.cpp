@@ -100,7 +100,6 @@ static constexpr ShaderMember kShapeFragmentPush[]{{"resolution", offsetof(Shape
                                                    {"color", offsetof(ShapeUniform, color)},
                                                    {"border_color", offsetof(ShapeUniform, border_color)},
                                                    {"border_width", offsetof(ShapeUniform, border_width)},
-                                                   {"shadow_spread", offsetof(ShapeUniform, shadow_spread)},
                                                    {"line_p0", offsetof(ShapeUniform, line_p0)},
                                                    {"line_p1", offsetof(ShapeUniform, line_p1)},
                                                    {"thickness", offsetof(ShapeUniform, thickness)},

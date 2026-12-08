@@ -125,15 +125,6 @@ struct RectCommand
     float border_width = 0.0f;
 };
 
-struct ShadowCommand
-{
-    std::array<ShapeVertex, 4> corners;
-    Rect rect;
-    Canvas::CornerRadii radii;
-    LinearColor color;
-    float spread = 0.0f;
-};
-
 struct LineCommand
 {
     std::array<ShapeVertex, 4> corners;
@@ -176,7 +167,7 @@ struct ShaderCommand
 struct DrawCommand
 {
     PixelRegion scissor;
-    std::variant<ClearCommand, RectCommand, ShadowCommand, LineCommand, TextCommand, MeshCommand, TextureCommand, ShaderCommand> payload;
+    std::variant<ClearCommand, RectCommand, LineCommand, TextCommand, MeshCommand, TextureCommand, ShaderCommand> payload;
 };
 
 // Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied.

@@ -430,11 +430,11 @@ GLFWbool _glfwRefreshContextAttribs(_GLFWwindow* window,
          window->context.minor < ctxconfig->minor))
     {
         // The desired OpenGL version is greater than the actual version
-        // This only happens if the machine lacks GLX_ARB_create_context
+        // This only happens if the machine lacks {GLX|WGL}_ARB_create_context
         // /and/ the user has requested an OpenGL version greater than 1.0
 
         // For API consistency, we emulate the behavior of the
-        // GLX_ARB_create_context extension and fail here
+        // {GLX|WGL}_ARB_create_context extension and fail here
 
         if (window->context.client == GLFW_OPENGL_API)
         {

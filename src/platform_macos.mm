@@ -4,16 +4,51 @@
 #include <algorithm>
 #include <optional>
 
+#define GLFW_EXPOSE_NATIVE_COCOA
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include <GLFW/glfw3native.h>
+#include <vulkan/vulkan_core.h>
+#include <vulkan/vulkan_metal.h>
+
 #include <vk_window_lib/errors.hpp>
 
+#include "input.hpp"
 #include "platform.hpp"
+#include "vulkan/presentation.hpp"
 
 namespace vk_window_lib
 {
 
-void ObjcRelease::operator()(void* object) const noexcept
+void* GetNativeWindowHandle(GLFWwindow* window)
 {
-    [(id)object release];
+    return CallWindowApi("glfwGetCocoaWindow", &glfwGetCocoaWindow, window);
+}
+
+float GetClientCoordinateScale(GLFWwindow*)
+{
+    return 1.0f;
+}
+float GetScreenCoordinateScale()
+{
+    return 1.0f;
+}
+
+void SetNativeClientSize(GLFWwindow* window, int width, int height)
+{
+    CallWindowApi("glfwSetWindowSize", &glfwSetWindowSize, window, width, height);
+}
+
+void SetNativeClientPosition(GLFWwindow* window, int x, int y)
+{
+    CallWindowApi("glfwSetWindowPos", &glfwSetWindowPos, window, x, y);
+}
+
+void SetNativeSizeLimits(GLFWwindow* window, const Window::SizeLimits& limits)
+{
+    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const auto maximum = limits.maximum.value_or(Window::SizeLimits::Extent{GLFW_DONT_CARE, GLFW_DONT_CARE});
+    CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window, minimum.width, minimum.height, maximum.width, maximum.height);
 }
 
 void BackdropRelease::operator()(void* view) const noexcept
@@ -24,11 +59,11 @@ void BackdropRelease::operator()(void* view) const noexcept
     [(id)view release];
 }
 
-Color GetNativeWindowBackground(void* native_window)
+Color GetNativeWindowBackground(GLFWwindow* glfw_window)
 {
     @autoreleasepool
     {
-        NSWindow* window = static_cast<NSWindow*>(native_window);
+        NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
         __block std::optional<Color> background;
         [window.effectiveAppearance performAsCurrentDrawingAppearance:^{
           NSColor* rgb = [window.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
@@ -45,9 +80,9 @@ Color GetNativeWindowBackground(void* native_window)
     }
 }
 
-void ConfigureWindowStyle(void* native_window, const Window::Options& options)
+void ConfigureWindowStyle(GLFWwindow* glfw_window, const Window::Options& options)
 {
-    NSWindow* window = static_cast<NSWindow*>(native_window);
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
     auto mask = window.styleMask;
 
     if (options.full_size_content) mask |= NSWindowStyleMaskFullSizeContentView;
@@ -144,13 +179,13 @@ static NSImage* CreateRoundedBackdropMask(CGFloat radius)
     return image;
 }
 
-void* CreateWindowBackdrop(void* native_window, const Window::Backdrop& backdrop)
+static void* CreateWindowBackdrop(GLFWwindow* glfw_window, const Window::Backdrop& backdrop)
 {
     if (backdrop.material == Window::Backdrop::Material::None) return nullptr;
 
     @autoreleasepool
     {
-        NSWindow* window = static_cast<NSWindow*>(native_window);
+        NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
         NSView* content = window.contentView;
         NSView* host = content.superview;
 
@@ -217,25 +252,38 @@ void* CreateWindowBackdrop(void* native_window, const Window::Backdrop& backdrop
     }
 }
 
-bool IsNativeWindowFullscreen(void* native_window)
+void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, std::unique_ptr<void, BackdropRelease>& current)
 {
-    return (static_cast<NSWindow*>(native_window).styleMask & NSWindowStyleMaskFullScreen) != 0;
+    std::unique_ptr<void, BackdropRelease> next(CreateWindowBackdrop(window, backdrop));
+
+    if (!next && backdrop.material != Window::Backdrop::Material::None) throw WindowError("Cannot create the window backdrop");
+
+    current = std::move(next);
 }
 
-bool IsNativeWindowLiveResizing(void* native_window)
+bool IsNativeWindowFullscreen(GLFWwindow* glfw_window)
 {
-    return [static_cast<NSWindow*>(native_window) inLiveResize];
+    return (static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window)).styleMask & NSWindowStyleMaskFullScreen) != 0;
 }
 
-bool IsPreciseScrollEvent()
+bool IsNativeWindowLiveResizing(GLFWwindow* glfw_window)
+{
+    return [static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window)) inLiveResize];
+}
+
+Point GetNativeScrollDelta(double x, double y, bool& precise)
 {
     NSEvent* event = NSApp.currentEvent;
-    return event.type == NSEventTypeScrollWheel && event.hasPreciseScrollingDeltas;
+    precise = event.type == NSEventTypeScrollWheel && event.hasPreciseScrollingDeltas;
+    // GLFW scales precise Cocoa scroll events by 0.1.
+    if (precise) return {static_cast<float>(x * 10), static_cast<float>(y * 10)};
+
+    return {static_cast<float>(x), static_cast<float>(y)};
 }
 
-bool TryGetPointerEventPosition(void* native_window, double& x, double& y)
+bool TryGetPointerEventPosition(GLFWwindow* glfw_window, double& x, double& y)
 {
-    NSWindow* window = (__bridge NSWindow*)native_window;
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
     NSEvent* event = NSApp.currentEvent;
     if (!event || event.window != window ||
         (event.type != NSEventTypeLeftMouseDown && event.type != NSEventTypeLeftMouseUp && event.type != NSEventTypeRightMouseDown &&
@@ -255,34 +303,34 @@ bool TryGetPointerEventPosition(void* native_window, double& x, double& y)
     return true;
 }
 
-float GetNativeDisplayScale(void* native_window)
+float GetNativeDisplayScale(GLFWwindow* glfw_window)
 {
-    return static_cast<float>([(NSWindow*)native_window backingScaleFactor]);
+    return static_cast<float>([(NSWindow*)GetNativeWindowHandle(glfw_window) backingScaleFactor]);
 }
 
-bool BeginNativeWindowDrag(void* native_window)
+static bool BeginNativeWindowDrag(GLFWwindow* glfw_window)
 {
-    NSWindow* window = static_cast<NSWindow*>(native_window);
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
     NSEvent* event = NSApp.currentEvent;
 
-    if (IsNativeWindowFullscreen(native_window) || event.type != NSEventTypeLeftMouseDown || event.window != window) return false;
+    if (IsNativeWindowFullscreen(glfw_window) || event.type != NSEventTypeLeftMouseDown || event.window != window) return false;
 
     [window performWindowDragWithEvent:event];
     return true;
 }
 
-bool IsCurrentEventDoubleClick(void* native_window)
+static bool IsCurrentEventDoubleClick(GLFWwindow* glfw_window)
 {
-    NSWindow* window = static_cast<NSWindow*>(native_window);
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
     NSEvent* event = NSApp.currentEvent;
     return event && event.type == NSEventTypeLeftMouseDown && event.window == window && event.clickCount >= 2;
 }
 
-void PerformNativeTitlebarDoubleClick(void* native_window)
+static void PerformNativeTitlebarDoubleClick(GLFWwindow* glfw_window)
 {
-    NSWindow* window = static_cast<NSWindow*>(native_window);
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
 
-    if (IsNativeWindowFullscreen(native_window)) return;
+    if (IsNativeWindowFullscreen(glfw_window)) return;
 
     NSString* action = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleActionOnDoubleClick"];
 
@@ -293,55 +341,69 @@ void PerformNativeTitlebarDoubleClick(void* native_window)
     else [window zoom:nil];
 }
 
-MetalLayer CreateWindowMetalLayer(void* native_window)
+bool HandleNativeTitlebarPress(GLFWwindow* window)
+{
+    if (!IsCurrentEventDoubleClick(window)) return BeginNativeWindowDrag(window);
+
+    PerformNativeTitlebarDoubleClick(window);
+    return false;
+}
+
+std::vector<const char*> GetSurfaceExtensions()
+{
+    return {VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME};
+}
+
+void WindowSurface::ReleaseLayer::operator()(void* object) const noexcept
+{
+    [(id)object release];
+}
+
+void WindowSurface::Attach(VkInstance instance, GLFWwindow* window, bool transparent)
 {
     @autoreleasepool
     {
-        NSView* view = [(NSWindow*)native_window contentView];
+        window_ = window;
+        NSView* view = [(NSWindow*)GetNativeWindowHandle(window) contentView];
 
         if (!view) throw WindowError("The window has no content view");
 
-        MetalLayer owner([[CAMetalLayer alloc] init]);
-        auto* layer = (CAMetalLayer*)owner.get();
+        layer_.reset([[CAMetalLayer alloc] init]);
+        auto* layer = static_cast<CAMetalLayer*>(layer_.get());
 
         if (!layer) throw WindowError("Cannot create the CAMetalLayer");
 
-        layer.contentsScale = GetNativeDisplayScale(native_window);
-        // Keep using the original content view so GLFW still receives its input events.
+        layer.contentsScale = GetNativeDisplayScale(window);
         view.wantsLayer = YES;
         view.layer = layer;
-        return owner;
+
+        handle.SetDeleter({instance});
+        VkMetalSurfaceCreateInfoEXT info{};
+        info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
+        info.pLayer = layer;
+        Check(vkCreateMetalSurfaceEXT(instance, &info, nullptr, handle.Put()), "Cannot create the Metal surface");
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+        layer.framebufferOnly = NO;
+        layer.opaque = !transparent;
     }
 }
 
-void ConfigureMetalLayer(void* native_layer, bool transparent)
+void WindowSurface::OnSwapchainCreated()
 {
-    CAMetalLayer* layer = (CAMetalLayer*)native_layer;
-    layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
-    // Created drawables are the canvas conversion target, so access beyond render attachments must be allowed.
-    layer.framebufferOnly = NO;
-    layer.opaque = !transparent;
-}
-
-void PreserveMetalLayerContentsSize(void* native_layer)
-{
-    // MoltenVK resets contentsGravity to stretch when creating a swapchain.
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    static_cast<CAMetalLayer*>(native_layer).contentsGravity = kCAGravityTopLeft;
+    static_cast<CAMetalLayer*>(layer_.get()).contentsGravity = kCAGravityTopLeft;
     [CATransaction commit];
 }
 
-void SetMetalLayerSize(void* native_layer, int width, int height, void* native_window)
+void WindowSurface::SetDrawableSize(PixelSize size)
 {
-    CAMetalLayer* layer = (CAMetalLayer*)native_layer;
-
+    auto* layer = static_cast<CAMetalLayer*>(layer_.get());
     CGSize drawable_size = CGSizeZero;
 
-    if (width > 0 && height > 0) drawable_size = CGSizeMake(width, height);
+    if (size.width > 0 && size.height > 0) drawable_size = CGSizeMake(size.width, size.height);
 
-    layer.contentsScale = GetNativeDisplayScale(native_window);
+    layer.contentsScale = GetNativeDisplayScale(window_);
     layer.drawableSize = drawable_size;
 }
-
 }

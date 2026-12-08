@@ -13,12 +13,12 @@
 #include <vector>
 
 #include <vulkan/vulkan_core.h>
-#include <vulkan/vulkan_metal.h>
 
 #include <vk_window_lib/errors.hpp>
 
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
+#include "vulkan/presentation.hpp"
 
 namespace vk_window_lib
 {
@@ -292,14 +292,11 @@ void DeviceResources::CreateInstance()
 
     if (ext_count > 0) Check(vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, exts.data()), "Cannot enumerate instance extensions");
 
-    if (!HasVulkanExtension(exts, VK_KHR_SURFACE_EXTENSION_NAME) || !HasVulkanExtension(exts, VK_EXT_METAL_SURFACE_EXTENSION_NAME))
+    auto enabled_extensions = GetSurfaceExtensions();
+    for (const char* name : enabled_extensions)
     {
-        throw SurfaceError("The Vulkan implementation has no native surface support");
+        if (!HasVulkanExtension(exts, name)) throw SurfaceError(std::string("Missing Vulkan surface extension: ") + name);
     }
-
-    std::vector<const char*> enabled_extensions;
-    enabled_extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-    enabled_extensions.push_back(VK_EXT_METAL_SURFACE_EXTENSION_NAME);
     // Request portability implementations such as MoltenVK when the portability enumeration extension is present.
     const bool portability = HasVulkanExtension(exts, "VK_KHR_portability_enumeration");
 

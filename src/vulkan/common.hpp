@@ -161,8 +161,7 @@ struct alignas(16) Vec4
 enum class ShapeMode : int32_t
 {
     Rect = 0,
-    Shadow = 1,
-    Line = 2,
+    Line = 1,
 };
 
 // Push constant block laid out to match the shape fragment shader.
@@ -177,7 +176,8 @@ struct ShapeUniform
     Vec4 color{};
     Vec4 border_color{};
     float border_width = 0.0f;
-    float shadow_spread = 0.0f;
+    // Keep the alignment gap before line_p0 zeroed for bytewise batch comparisons.
+    float line_padding = 0.0f;
     Vec2 line_p0{};
     Vec2 line_p1{};
     float thickness = 0.0f;

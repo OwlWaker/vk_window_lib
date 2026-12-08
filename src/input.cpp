@@ -341,14 +341,16 @@ std::size_t WindowEvents::GetDroppedEventCount() const noexcept
     return dropped_;
 }
 
-Size ToLogicalSize(int width, int height)
+Size ToLogicalSize(GLFWwindow* window, int width, int height)
 {
-    return {static_cast<float>(width), static_cast<float>(height)};
+    const float scale = GetClientCoordinateScale(window);
+    return {width / scale, height / scale};
 }
 
-static Point ToLogicalCursorPosition(double x, double y)
+static Point ToLogicalCursorPosition(GLFWwindow* window, double x, double y)
 {
-    return {static_cast<float>(x), static_cast<float>(y)};
+    const float scale = GetClientCoordinateScale(window);
+    return {static_cast<float>(x / scale), static_cast<float>(y / scale)};
 }
 
 // Maps the public physical key identifiers to GLFW's US-layout key tokens.
@@ -525,14 +527,8 @@ void WindowEvents::OnCharacter(unsigned int codepoint)
 
 void WindowEvents::OnScroll(double x, double y)
 {
-    const bool precise = IsPreciseScrollEvent();
-
-    // GLFW's Cocoa backend scales precise scroll deltas by 0.1 first; this restores the native logical points.
-    float scale = 1.0f;
-
-    if (precise) scale = 10.0f;
-
-    const Point scroll{static_cast<float>(x) * scale, static_cast<float>(y) * scale};
+    bool precise = false;
+    const Point scroll = GetNativeScrollDelta(x, y, precise);
     input.RecordScroll(scroll, precise);
     EnqueueEvent({.type = Input::Event::Type::Scroll, .position = GetEventPosition(), .scroll = scroll, .precise = precise});
 }
@@ -550,7 +546,7 @@ void WindowEvents::OnFocus(int focused)
 
 void WindowEvents::OnCursor(double x, double y)
 {
-    EnqueueEvent({.type = Input::Event::Type::PointerMove, .position = ToLogicalCursorPosition(x, y)});
+    EnqueueEvent({.type = Input::Event::Type::PointerMove, .position = ToLogicalCursorPosition(window_, x, y)});
 }
 
 void WindowEvents::OnContentScale(float x, float y)
@@ -581,12 +577,13 @@ void WindowEvents::OnCursorEnter(int entered)
 
 void WindowEvents::OnMove(int x, int y)
 {
-    EnqueueEvent({.type = Input::Event::Type::Moved, .window_position = {static_cast<float>(x), static_cast<float>(y)}});
+    const float scale = GetScreenCoordinateScale();
+    EnqueueEvent({.type = Input::Event::Type::Moved, .window_position = {x / scale, y / scale}});
 }
 
 void WindowEvents::OnResize(int width, int height)
 {
-    EnqueueEvent({.type = Input::Event::Type::Resized, .size = ToLogicalSize(width, height)});
+    EnqueueEvent({.type = Input::Event::Type::Resized, .size = ToLogicalSize(window_, width, height)});
 }
 
 void WindowEvents::OnMaximize(int maximized)
@@ -610,16 +607,16 @@ Point WindowEvents::GetEventPosition() const
 {
     double x = 0, y = 0;
 
-    if (!TryGetPointerEventPosition(GetCheckedCocoaWindow(window_), x, y)) return GetCursorPosition();
+    if (!TryGetPointerEventPosition(window_, x, y)) return GetCursorPosition();
 
-    return ToLogicalCursorPosition(x, y);
+    return ToLogicalCursorPosition(window_, x, y);
 }
 
 Point WindowEvents::GetCursorPosition() const
 {
     double x = 0, y = 0;
     CallWindowApi("glfwGetCursorPos", &glfwGetCursorPos, window_, &x, &y);
-    return ToLogicalCursorPosition(x, y);
+    return ToLogicalCursorPosition(window_, x, y);
 }
 
 void WindowEvents::RequestClose()
@@ -658,7 +655,7 @@ void WindowEvents::SetLiveResizeCallback(std::function<void()> callback)
 
 void WindowEvents::MaybeInvokeLiveResizeCallback()
 {
-    if (!live_resize_callback_ || invoking_live_resize_ || !IsNativeWindowLiveResizing(GetCheckedCocoaWindow(window_))) return;
+    if (!live_resize_callback_ || invoking_live_resize_ || !IsNativeWindowLiveResizing(window_)) return;
 
     // Keep the running callable alive when it replaces or clears its registration.
     const auto callback = live_resize_callback_;
@@ -679,13 +676,6 @@ void WindowEvents::HandleLeftButtonPress(Point position)
 {
     if (!titlebar_region_.Contains(position)) return;
 
-    // The custom title bar reuses AppKit window dragging and system double-click behavior, which must start inside a native event context.
-    void* native_window = GetCheckedCocoaWindow(window_);
-
-    // A double click performs the system title bar action; dragging is taken over by AppKit and may swallow mouseUp.
-    // The release state is filled in afterwards.
-    if (IsCurrentEventDoubleClick(native_window)) PerformNativeTitlebarDoubleClick(native_window);
-
-    else if (BeginNativeWindowDrag(native_window)) input.RecordMouseButton(Input::MouseButton::Left, false, true);
+    if (HandleNativeTitlebarPress(window_)) input.RecordMouseButton(Input::MouseButton::Left, false, true);
 }
 }

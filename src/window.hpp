@@ -60,7 +60,7 @@ class Renderer
 {
   public:
     // Initializes the window's Vulkan backend and optionally loads the font immediately per configuration.
-    Renderer(void* native_window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime);
+    Renderer(GLFWwindow* window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime);
     Renderer(const Renderer&) = delete;
     // Cancels unfinished frames before destroying the glyph atlases and backend.
     ~Renderer();
@@ -120,8 +120,6 @@ class Renderer
     void AppendPixelRect(Rect rect, Canvas::CornerRadii radii, Color fill, Color border, float border_width, bool snap_to_pixels);
     // Maps a circle or inner ring to a pixel rectangle with four equal corner radii.
     void RecordCircle(Point center, float radius, Color color, std::optional<float> thickness);
-    // Validates shadow parameters and records the body and spread in local pixel space.
-    void RecordShadow(Rect rect_points, Canvas::CornerRadii radii_points, Color color, float spread_points);
     // Converts the visible triangle area into a target-pixel coverage mesh and appends the command.
     void RecordTriangle(Point first_points, Point second_points, Point third_points, Color color);
     // Records a round-capped line segment with the given full width.
@@ -221,8 +219,6 @@ struct Window::Impl
     // Synchronizes the display scale and drawable size, then asks the renderer to begin a frame.
     Canvas::RegionRedrawResult Redraw(Color background, std::optional<Rect> region = std::nullopt);
 
-    // Applies logical size limits to GLFW. Empty upper bounds map to GLFW_DONT_CARE.
-    void SetNativeSizeLimits(const Window::SizeLimits& limits);
     // Updates the native and library size limits and clamps the current size in windowed mode.
     void ApplySizeLimits(const Window::SizeLimits& limits);
     // Shows the window and applies the requested activation policy.
@@ -231,14 +227,11 @@ struct Window::Impl
     // Throws UsageError if the window is fullscreen.
     void RequireWindowed() const;
 
-    // Reads the NSWindow's system fullscreen state.
+    // Reads the native fullscreen state.
     bool IsFullscreen() const;
     // Reads GLFW's window edge resize flag.
     bool IsResizable() const;
     // Replaces and rebuilds the window backdrop; removes the existing view when options.material is None.
     void ApplyBackdrop(const Window::Backdrop& options);
-
-    // Gets the NSWindow pointer borrowed from GLFW and checks for native call errors.
-    void* GetCheckedNativeWindow() const;
 };
 }

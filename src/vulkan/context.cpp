@@ -71,7 +71,7 @@ std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Run
 }
 
 // The first window creates the instance, device, pipelines, and descriptors; later windows reuse the same backend resources.
-VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
+VulkanContext::VulkanContext(GLFWwindow* window, bool transparent, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
     : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(runtime, requested), transparent))
 {
     auto& state = *state_;
@@ -81,10 +81,10 @@ VulkanContext::VulkanContext(void* native_window, bool transparent, bool vsync, 
 
     if (create_device) device.CreateInstance();
 
-    // Each window still needs its own Metal surface.
+    // Each window still needs its own presentation surface.
     auto& swapchain = state.swapchain_resources;
     const VkInstance instance = device.GetInstance();
-    swapchain.AttachWindow(instance, native_window);
+    swapchain.AttachWindow(instance, window);
     const VkSurfaceKHR surface = swapchain.GetSurface();
 
     if (create_device)
@@ -456,23 +456,6 @@ static void Draw(VulkanContextState& s, const RectCommand& command)
                                .color = ToVulkanColor(command.color),
                                .border_color = ToVulkanColor(command.border),
                                .border_width = command.border_width};
-
-    DrawShapeGeometry(s, command.corners, uniform);
-}
-
-static void Draw(VulkanContextState& s, const ShadowCommand& command)
-{
-    const Rect rect = command.rect;
-
-    if (command.spread <= 0.0f) return;
-
-    const ShapeUniform uniform{.resolution = s.frames.GetResolution(),
-                               .rect_pos = {rect.x, rect.y},
-                               .rect_size = {rect.w, rect.h},
-                               .radius = ToVulkanRadii(command.radii),
-                               .color = ToVulkanColor(command.color),
-                               .shadow_spread = command.spread,
-                               .mode = ShapeMode::Shadow};
 
     DrawShapeGeometry(s, command.corners, uniform);
 }

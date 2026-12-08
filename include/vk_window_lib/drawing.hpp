@@ -10,6 +10,13 @@
 #include <vk_window_lib/shader.hpp>
 #include <vk_window_lib/types.hpp>
 
+// Windows headers may define DrawText as an alias for the Win32 GDI function.
+#ifdef DrawText
+#pragma push_macro("DrawText")
+#undef DrawText
+#define VK_WINDOW_LIB_RESTORE_DRAW_TEXT
+#endif
+
 namespace vk_window_lib
 {
 class Texture;
@@ -95,7 +102,7 @@ class Canvas
     // Selects the window's font and glyph atlas page size.
     struct Font
     {
-        // Optional font file path. An empty path selects the macOS system UI font.
+        // Optional font file path. An empty path selects the system UI font.
         std::string path;
         // Edge length of the single-channel square atlas in pixels, at least 16.
         int atlas_size = 1024;
@@ -161,14 +168,6 @@ class Canvas
 
     // Draws the rectangle's inner outline with four independent corner radii.
     void DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness = 1);
-
-    // Draws a fading shadow outside a rectangle with uniform corner radii.
-    // `spread` — Logical distance the shadow spreads beyond the body bounds.
-    void DrawShadow(Rect rect, float radius, Color color, float spread);
-
-    // Draws a fading shadow outside a rectangle with individually specified corner radii.
-    // `spread` — Logical distance the shadow spreads beyond the body bounds.
-    void DrawShadow(Rect rect, CornerRadii radii, Color color, float spread);
 
     // Draws a filled circle in the active frame. Center and radius retain logical subpixel precision.
     // Throws UsageError if the radius is negative or cannot participate in effective drawing.
@@ -265,3 +264,8 @@ class Canvas
     Window& window_;
 };
 }
+
+#ifdef VK_WINDOW_LIB_RESTORE_DRAW_TEXT
+#pragma pop_macro("DrawText")
+#undef VK_WINDOW_LIB_RESTORE_DRAW_TEXT
+#endif

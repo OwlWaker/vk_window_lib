@@ -22,7 +22,8 @@ namespace vk_window_lib
 {
 bool Canvas::Redraw()
 {
-    return Redraw(GetNativeWindowBackground(window_.GetNativeHandle()));
+    window_.impl_->runtime.RequireMainThread();
+    return Redraw(GetNativeWindowBackground(window_.impl_->window.get()));
 }
 
 bool Canvas::Redraw(Color background)
@@ -37,7 +38,8 @@ void Canvas::RedrawTexture(const Texture& target, Color background)
 
 Canvas::RegionRedrawResult Canvas::RedrawRegion(Rect region)
 {
-    return RedrawRegion(region, GetNativeWindowBackground(window_.GetNativeHandle()));
+    window_.impl_->runtime.RequireMainThread();
+    return RedrawRegion(region, GetNativeWindowBackground(window_.impl_->window.get()));
 }
 
 Canvas::RegionRedrawResult Canvas::RedrawRegion(Rect region, Color background)
@@ -88,16 +90,6 @@ void Canvas::DrawRoundedOutline(Rect rect, float radius, Color color, float thic
 void Canvas::DrawRoundedOutline(Rect rect, Canvas::CornerRadii radii, Color color, float thickness)
 {
     DrawRoundedRect(rect, radii, color_transparent, {.color = color, .width = thickness});
-}
-
-void Canvas::DrawShadow(Rect rect, float radius, Color color, float spread)
-{
-    DrawShadow(rect, {radius, radius, radius, radius}, color, spread);
-}
-
-void Canvas::DrawShadow(Rect rect, Canvas::CornerRadii radii, Color color, float spread)
-{
-    window_.impl_->renderer.RecordDrawing(&Renderer::RecordShadow, rect, radii, color, spread);
 }
 
 void Canvas::DrawCircle(Point center, float radius, Color color)
@@ -267,8 +259,8 @@ static void ClampRadii(Rect rect, Canvas::CornerRadii& radii)
     radii.bottom_left = fminf(fmaxf(radii.bottom_left, 0.0f), max_r);
 }
 
-Renderer::Renderer(void* native_window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime)
-    : runtime_(runtime), backend_(native_window, transparent, vsync, device, runtime_), font_options_(options)
+Renderer::Renderer(GLFWwindow* window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime)
+    : runtime_(runtime), backend_(window, transparent, vsync, device, runtime_), font_options_(options)
 {
     if (options.eager) GetFont();
 }
@@ -629,27 +621,6 @@ void Renderer::AppendPixelRect(Rect input, Canvas::CornerRadii radii, Color fill
     const auto corners =
         GetCoverageVertices(frame_.transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(frame_.transform));
     commands_.push_back({frame_.scissor, RectCommand{corners, rect, radii, ToLinearColor(fill), ToLinearColor(border), border_width}});
-}
-
-void Renderer::RecordShadow(Rect rect_points, Canvas::CornerRadii radii_points, Color color, float spread_points)
-{
-    const Rect input = ToFramebuffer(rect_points);
-    auto radii = ToPixelRadii(radii_points);
-    const float spread = spread_points * frame_.display_scale;
-    RequireRect(input);
-    RequireColor(color);
-    RequireFinite(spread);
-    RequireRadii(radii);
-
-    if (input.w <= 0.0f || input.h <= 0.0f || spread <= 0.0f || color.a <= 0.0f) return;
-
-    const Rect rect = SnapUntransformedRect(input);
-
-    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
-
-    ClampRadii(rect, radii);
-    const auto corners = GetCoverageVertices(frame_.transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), spread);
-    commands_.push_back({frame_.scissor, ShadowCommand{corners, rect, radii, ToLinearColor(color), spread}});
 }
 
 void Renderer::RecordTriangle(Point first_points, Point second_points, Point third_points, Color color)

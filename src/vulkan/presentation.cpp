@@ -8,7 +8,6 @@
 #include <vector>
 
 #include <vulkan/vulkan_core.h>
-#include <vulkan/vulkan_metal.h>
 
 #include <vk_window_lib/errors.hpp>
 
@@ -400,7 +399,7 @@ SwapchainResources::SwapchainResources(bool transparent) : transparent_(transpar
 
 VkSurfaceKHR SwapchainResources::GetSurface() const noexcept
 {
-    return surface_.Get();
+    return surface_.handle.Get();
 }
 
 VkExtent2D SwapchainResources::GetExtent() const noexcept
@@ -449,18 +448,11 @@ void SwapchainResources::SetPresentMode(VkPresentModeKHR mode) noexcept
     present_mode_ = mode;
 }
 
-void SwapchainResources::AttachWindow(VkInstance instance, void* window)
+void SwapchainResources::AttachWindow(VkInstance instance, GLFWwindow* window)
 {
     if (!window || instance == VK_NULL_HANDLE) throw StateError("Cannot attach to a window without an instance");
 
-    layer_ = CreateWindowMetalLayer(window);
-    surface_.SetDeleter({instance});
-    VkMetalSurfaceCreateInfoEXT info{};
-    info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
-    info.pLayer = reinterpret_cast<const CAMetalLayer*>(layer_.get());
-    Check(vkCreateMetalSurfaceEXT(instance, &info, nullptr, surface_.Put()), "Cannot create the Metal surface");
-    ConfigureMetalLayer(layer_.get(), transparent_);
-    native_window_ = window;
+    surface_.Attach(instance, window, transparent_);
     RequestRebuild();
 }
 
@@ -471,7 +463,7 @@ void SwapchainResources::SetDrawableSize(PixelSize size)
     drawable_size_ = size;
     InvalidateCanvas();
     RequestRebuild();
-    SetMetalLayerSize(layer_.get(), size.width, size.height, native_window_);
+    surface_.SetDrawableSize(size);
 }
 
 VkResult SwapchainResources::Acquire(VkDevice device, VkSemaphore available)
@@ -514,6 +506,9 @@ Canvas::PresentResult SwapchainResources::Present(VkQueue queue, bool full_frame
 
 static VkExtent2D ChooseSwapchainExtent(const VkSurfaceCapabilitiesKHR& caps, PixelSize drawable_size)
 {
+#ifdef _WIN32
+    if (caps.currentExtent.width != UINT32_MAX) return caps.currentExtent;
+#endif
     // Live-resize notifications can arrive before Core Animation updates the layer bounds, so use the latest content area physical size.
     const uint32_t min_width = std::max(1u, caps.minImageExtent.width);
     const uint32_t min_height = std::max(1u, caps.minImageExtent.height);
@@ -540,6 +535,17 @@ static std::optional<VkCompositeAlphaFlagBitsKHR> ChooseCompositeAlpha(const VkS
                                                 VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
     constexpr std::array opaque_preference{VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
                                            VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR};
+#ifdef _WIN32
+    // A premultiplied canvas needs alpha composition when presented through the desktop compositor.
+    if (transparent)
+    {
+        if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) return VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+
+        if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) return VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+
+        throw SurfaceError("The Win32 surface has no compatible transparent composition mode");
+    }
+#endif
     const auto* preferred = &opaque_preference;
 
     if (transparent) preferred = &transparent_preference;
@@ -559,14 +565,16 @@ bool SwapchainResources::PrepareForAcquire(DeviceResources& resources, VkQueue q
 
     if (!rebuild_required && !surface_extent_check_pending_) return true;
 
-    if (surface_ == VK_NULL_HANDLE) throw SurfaceError("Cannot create a swapchain without a surface");
+    if (!surface_.handle) throw SurfaceError("Cannot create a swapchain without a surface");
 
     VkSurfaceCapabilitiesKHR caps{};
-    Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(resources.GetPhysicalDevice(), surface_, &caps), "Cannot query the surface capabilities");
+    Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(resources.GetPhysicalDevice(), surface_.handle, &caps), "Cannot query the surface capabilities");
 
     if (caps.maxImageExtent.width == 0 || caps.maxImageExtent.height == 0) return false;
 
     const VkExtent2D extent = ChooseSwapchainExtent(caps, drawable_size_);
+
+    if (!extent.width || !extent.height) return false;
 
     // MoltenVK can report suboptimal when the layer's natural size differs from the drawable; rebuilding at the same size does not help.
     if (rebuild_required || extent.width != swapchain_extent_.width || extent.height != swapchain_extent_.height)
@@ -611,7 +619,7 @@ void SwapchainResources::RebuildSwapchain(DeviceResources& resources, VkQueue qu
 
     VkSwapchainCreateInfoKHR create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
-    create_info.surface = surface_;
+    create_info.surface = surface_.handle;
     create_info.minImageCount = ChooseSwapchainImageCount(caps);
     create_info.imageFormat = kPresentationFormat;
     create_info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -630,7 +638,7 @@ void SwapchainResources::RebuildSwapchain(DeviceResources& resources, VkQueue qu
     try
     {
         Check(vkCreateSwapchainKHR(device, &create_info, nullptr, next_swapchain.handle.Put()), "Cannot create the swapchain");
-        PreserveMetalLayerContentsSize(layer_.get());
+        surface_.OnSwapchainCreated();
         const auto images = GetSwapchainImages(device, next_swapchain.handle);
 
         VkSemaphoreCreateInfo semaphore_info{};

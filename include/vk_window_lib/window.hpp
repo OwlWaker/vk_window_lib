@@ -21,14 +21,17 @@ class Window
     // Width and height constraints expressed in content area logical points.
     struct SizeLimits
     {
-        // Minimum content area width, when set.
-        std::optional<int> min_width{};
-        // Minimum content area height, when set.
-        std::optional<int> min_height{};
-        // Maximum content area width as a positive value. An empty value means no upper bound.
-        std::optional<int> max_width{};
-        // Maximum content area height as a positive value. An empty value means no upper bound.
-        std::optional<int> max_height{};
+        // A width and height in whole logical points.
+        struct Extent
+        {
+            constexpr Extent(int w, int h) noexcept : width(w), height(h) {}
+            int width;
+            int height;
+        };
+
+        // Each bound applies to both dimensions. Empty bounds impose no additional constraint.
+        std::optional<Extent> minimum{};
+        std::optional<Extent> maximum{};
     };
 
     // Window backdrop effect configuration.
@@ -188,7 +191,7 @@ class Window
     // Reads the shared graphics device handle used by this window.
     GraphicsDevice GetDevice() const;
 
-    // Returns a borrowed NSWindow pointer for native integration.
+    // Returns a borrowed NSWindow pointer on macOS or HWND on Windows for native integration.
     // Returns the handle as void*, valid until the Window is destroyed.
     void* GetNativeHandle() const;
 
@@ -283,7 +286,7 @@ class Window
     // Reads the content area's current logical width and height limits.
     SizeLimits GetSizeLimits() const;
 
-    // Sets a callback for AppKit interactive resizing; the callback runs synchronously inside the native size-change callback.
+    // Sets a callback for native interactive resizing; the callback runs synchronously inside the native size-change callback.
     // The callback may call Redraw, Draw*, and Present directly; exceptions are reported later at the next Application::PumpEvents.
     // Replacing or clearing a running callback takes effect for subsequent resize events.
     void SetLiveResizeCallback(std::function<void()> callback);

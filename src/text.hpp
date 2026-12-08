@@ -110,13 +110,13 @@ struct TextLayout
     mutable std::optional<std::vector<GlyphKey>> required_glyphs_;
 };
 
-// Handles fonts, shaping and bitmaps using CoreText and CoreGraphics.
-class CoreTextFontSource
+// Handles fonts, shaping and bitmaps through the platform font engine.
+class FontSource
 {
   public:
-    // Handles fonts, shaping and bitmaps using CoreText and CoreGraphics.
-    explicit CoreTextFontSource(std::string_view path);
-    ~CoreTextFontSource();
+    // Handles fonts, shaping and bitmaps through the platform font engine.
+    explicit FontSource(std::string_view path);
+    ~FontSource();
 
     // Reads the ascent, descent and additional line gap for the given pixel size.
     LineMetrics GetLineMetrics(int size) const;
@@ -129,6 +129,8 @@ class CoreTextFontSource
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+bool IsVariationSelector(unsigned int cp);
 
 // Decodes one codepoint from a bounded byte range.
 // `s` — Starting byte.
@@ -250,7 +252,7 @@ class FontRenderer
     std::shared_ptr<const TextLayout> GetLayout(std::string_view text, int font_pixel_size);
 
     VulkanSharedResources& backend_;
-    CoreTextFontSource source_;
+    FontSource source_;
     Canvas::Font config_;
     std::unordered_map<int, SizeCache> sizes_;
     std::unordered_map<std::size_t, CachedLayout> layouts_;
