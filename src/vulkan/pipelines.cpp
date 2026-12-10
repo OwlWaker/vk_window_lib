@@ -137,7 +137,7 @@ static ShaderModuleOwner MakeShaderModule(VkDevice device, const unsigned char* 
     return module;
 }
 
-static VkPipelineColorBlendAttachmentState PremultipliedBlendAttachment()
+static VkPipelineColorBlendAttachmentState PremultipliedBlendAttachment(Canvas::BlendMode mode)
 {
     VkPipelineColorBlendAttachmentState blend{};
     blend.blendEnable = VK_TRUE;
@@ -150,13 +150,25 @@ static VkPipelineColorBlendAttachmentState PremultipliedBlendAttachment()
     blend.alphaBlendOp = VK_BLEND_OP_ADD;
     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
+    if (mode == Canvas::BlendMode::Additive)
+    {
+        blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    }
+    else if (mode == Canvas::BlendMode::Multiply)
+    {
+        blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+        blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    }
+
     return blend;
 }
 
 // Creates a graphics pipeline with the shared premultiplied blending and dynamic viewport and clip configuration.
-static PipelineOwner MakePipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment,
-                                  uint32_t stride, VkFormat vertex_format, const VkVertexInputAttributeDescription* custom_attributes = nullptr,
-                                  uint32_t custom_attribute_count = 0)
+static BlendPipelines MakePipelines(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment,
+                                    uint32_t stride, VkFormat vertex_format, const VkVertexInputAttributeDescription* custom_attributes = nullptr,
+                                    uint32_t custom_attribute_count = 0)
 {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -212,7 +224,7 @@ static PipelineOwner MakePipeline(VkDevice device, VkRenderPass pass, VkPipeline
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-    const auto blend = PremultipliedBlendAttachment();
+    VkPipelineColorBlendAttachmentState blend{};
 
     VkPipelineColorBlendStateCreateInfo color{};
     color.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -240,12 +252,18 @@ static PipelineOwner MakePipeline(VkDevice device, VkRenderPass pass, VkPipeline
     ci.renderPass = pass;
     ci.subpass = 0;
 
-    PipelineOwner pipeline(VulkanHandleDeleter<VkPipeline, VkDevice, vkDestroyPipeline>{device});
-    Check(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, pipeline.Put()), "Cannot create the graphics pipeline");
-    return pipeline;
+    BlendPipelines result;
+    for (const auto mode : {Canvas::BlendMode::Alpha, Canvas::BlendMode::Additive, Canvas::BlendMode::Multiply})
+    {
+        blend = PremultipliedBlendAttachment(mode);
+        auto& pipeline = result.modes[static_cast<std::size_t>(mode)];
+        pipeline.SetDeleter({device});
+        Check(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, pipeline.Put()), "Cannot create the graphics pipeline");
+    }
+    return result;
 }
 
-PipelineOwner PipelineResources::CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const
+BlendPipelines PipelineResources::CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const
 {
     auto fs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(fragment.data()), fragment.size_bytes());
     ShaderModuleOwner vs;
@@ -254,12 +272,12 @@ PipelineOwner PipelineResources::CreateShaderPipeline(VkDevice device, std::span
 
     else vs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(vertex.data()), vertex.size_bytes());
 
-    return MakePipeline(device, render_pass_, font_layout_, vs, fs, sizeof(TextureVertex), VK_FORMAT_R32G32B32A32_SFLOAT);
+    return MakePipelines(device, render_pass_, font_layout_, vs, fs, sizeof(TextureVertex), VK_FORMAT_R32G32B32A32_SFLOAT);
 }
 
 bool PipelineResources::IsReady() const noexcept
 {
-    return bool(texture_pipeline_);
+    return texture_pipeline_.Get(Canvas::BlendMode::Alpha) != VK_NULL_HANDLE;
 }
 
 void PipelineResources::BindDevice(VkDevice parent)
@@ -267,10 +285,6 @@ void PipelineResources::BindDevice(VkDevice parent)
     render_pass_.SetDeleter({parent});
     shape_layout_.SetDeleter({parent});
     font_layout_.SetDeleter({parent});
-    coverage_pipeline_.SetDeleter({parent});
-    shape_pipeline_.SetDeleter({parent});
-    font_pipeline_.SetDeleter({parent});
-    texture_pipeline_.SetDeleter({parent});
 }
 
 void PipelineResources::Initialize(VkDevice device, VkFormat format, VkDescriptorSetLayout font_set_layout)
@@ -334,12 +348,22 @@ void PipelineResources::CreatePipelines(VkDevice device, VkDescriptorSetLayout f
 
     VkPipelineLayoutCreateInfo font_layout_ci{};
     font_layout_ci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    font_layout_ci.setLayoutCount = 1;
-    font_layout_ci.pSetLayouts = &font_set_layout;
+    std::array<VkDescriptorSetLayout, Shader::max_sources> layouts;
+    layouts.fill(font_set_layout);
+    font_layout_ci.setLayoutCount = static_cast<std::uint32_t>(layouts.size());
+    font_layout_ci.pSetLayouts = layouts.data();
     font_layout_ci.pushConstantRangeCount = 1;
     font_layout_ci.pPushConstantRanges = &font_range;
     Check(vkCreatePipelineLayout(device, &font_layout_ci, nullptr, font_layout_.Put()), "Cannot create the font pipeline layout");
 
+    ShaderModuleOwner mesh_vs = MakeShaderModule(device, kMeshVertSpv, kMeshVertSpv_size);
+    ShaderModuleOwner mesh_fs = MakeShaderModule(device, kMeshFragSpv, kMeshFragSpv_size);
+    const VkVertexInputAttributeDescription mesh_attributes[] = {
+        {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(ColoredMeshVertex, position_uv)},
+        {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(ColoredMeshVertex, color)},
+    };
+    mesh_pipeline_ = MakePipelines(device, render_pass_, font_layout_, mesh_vs, mesh_fs, sizeof(ColoredMeshVertex), VK_FORMAT_R32G32B32A32_SFLOAT,
+                                   mesh_attributes, 2);
     ShaderModuleOwner shape_vs = MakeShaderModule(device, kShapeVertSpv, kShapeVertSpv_size);
     ShaderModuleOwner coverage_vs = MakeShaderModule(device, kCoverageVertSpv, kCoverageVertSpv_size);
     ShaderModuleOwner coverage_fs = MakeShaderModule(device, kCoverageFragSpv, kCoverageFragSpv_size);
@@ -352,15 +376,15 @@ void PipelineResources::CreatePipelines(VkDevice device, VkDescriptorSetLayout f
         {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ShapeVertex, local_x)},
         {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ShapeVertex, screen_x)},
     };
-    shape_pipeline_ = MakePipeline(device, render_pass_, shape_layout_, shape_vs, shape_fs, sizeof(ShapeVertex), VK_FORMAT_R32G32B32A32_SFLOAT,
-                                   shape_attributes, 2);
+    shape_pipeline_ = MakePipelines(device, render_pass_, shape_layout_, shape_vs, shape_fs, sizeof(ShapeVertex), VK_FORMAT_R32G32B32A32_SFLOAT,
+                                    shape_attributes, 2);
     const VkVertexInputAttributeDescription coverage_attributes[] = {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
         {1, 0, VK_FORMAT_R32_SFLOAT, offsetof(CoverageVertex, coverage)},
     };
-    coverage_pipeline_ = MakePipeline(device, render_pass_, shape_layout_, coverage_vs, coverage_fs, sizeof(CoverageVertex), VK_FORMAT_R32G32_SFLOAT,
-                                      coverage_attributes, 2);
-    font_pipeline_ = MakePipeline(device, render_pass_, font_layout_, font_vs, font_fs, 4 * sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT);
-    texture_pipeline_ = MakePipeline(device, render_pass_, font_layout_, font_vs, texture_fs, 4 * sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT);
+    coverage_pipeline_ = MakePipelines(device, render_pass_, shape_layout_, coverage_vs, coverage_fs, sizeof(CoverageVertex), VK_FORMAT_R32G32_SFLOAT,
+                                       coverage_attributes, 2);
+    font_pipeline_ = MakePipelines(device, render_pass_, font_layout_, font_vs, font_fs, 4 * sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT);
+    texture_pipeline_ = MakePipelines(device, render_pass_, font_layout_, font_vs, texture_fs, 4 * sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT);
 }
 }

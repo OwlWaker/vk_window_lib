@@ -228,9 +228,14 @@ static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<D
     VkFormatFeatureFlags features =
         VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 
-    if (mip_levels > 1)
+    if (bytes_per_pixel == 4)
     {
         usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    }
+
+    if (mip_levels > 1)
+    {
         features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
     }
     texture->attachment = CreateImage(*device, extent, format, usage, features, mip_levels);
@@ -343,6 +348,16 @@ static void UploadPixels(DeviceResources& device, UploadContext& uploads, const 
     });
 }
 
+std::shared_ptr<VulkanTexture> VulkanSharedResources::GetWhiteTexture()
+{
+    if (!white_texture)
+    {
+        constexpr std::array<unsigned char, 4> white{255, 255, 255, 255};
+        white_texture = CreateTexture({1, 1}, white);
+    }
+    return white_texture;
+}
+
 std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateAtlas(PixelSize size)
 try
 {
@@ -394,9 +409,10 @@ try
     if (size.width <= 0 || size.height <= 0) throw TextureUsageError("Render texture size must be positive");
 
     const VkExtent2D extent{static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)};
-    constexpr VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    constexpr VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     constexpr VkFormatFeatureFlags features = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
-                                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+                                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                              VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
     auto texture = std::make_shared<VulkanTexture>(size, 8, device_resources, device_resources->RetainDescriptorPool());
     texture->attachment = CreateImage(*device_resources, extent, kCanvasFormat, usage, features);
     AttachFramebuffer(texture->attachment, *device_resources, extent, pipelines.GetRenderPass());
@@ -414,9 +430,11 @@ void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& 
     device_resources->RequireMainThread("UpdateTexture");
     uploads.RequireUsable();
 
-    if (!texture) throw TextureUsageError("Texture update requires a valid texture");
+    if (!texture) throw StateError("Texture update requires a valid texture");
 
-    if (texture->attachment.framebuffer) throw TextureUsageError("Use RedrawTexture to update a render texture");
+    if (texture->pending_reads != 0) throw StateError("Submit or cancel all frames sampling this texture before updating it");
+
+    if (texture->attachment.framebuffer) throw StateError("Use Canvas::Render to update a render texture");
 
     if (texture->device_owner != device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
@@ -503,7 +521,7 @@ void UploadContext::QueueTextureRegion(DeviceResources& device, const std::share
 
     if (!upload_batch_active_) throw StateError("QueueTextureRegion called without BeginTextureUploads");
 
-    if (!texture || region.width <= 0 || region.height <= 0) throw TextureUsageError("Invalid texture upload");
+    if (!texture) throw StateError("A texture upload requires a valid texture");
 
     if (texture->device_owner.get() != &device) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
@@ -582,7 +600,7 @@ void UploadContext::QueueMipmaps(DeviceResources& device, const std::shared_ptr<
 
     if (!upload_batch_active_) throw StateError("QueueMipmaps called without BeginTextureUploads");
 
-    if (!texture) throw TextureUsageError("Mipmap generation requires a texture");
+    if (!texture) throw StateError("Mipmap generation requires a texture");
 
     if (texture->device_owner.get() != &device) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 

@@ -2,6 +2,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 #define GLFW_EXPOSE_NATIVE_COCOA
@@ -77,6 +78,81 @@ Color GetNativeWindowBackground(GLFWwindow* glfw_window)
         if (!background) throw WindowError("Cannot convert the native window background to sRGB");
 
         return *background;
+    }
+}
+
+void TouchObserverRelease::operator()(void* observer) const noexcept
+{
+    [NSEvent removeMonitor:(id)observer];
+    [(id)observer release];
+}
+
+std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* glfw_window)
+{
+    @autoreleasepool
+    {
+        NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
+        NSView* view = window.contentView;
+        view.allowedTouchTypes |= NSTouchTypeMaskIndirect;
+        view.wantsRestingTouches = YES;
+        NSMutableDictionary* identities = [NSMutableDictionary dictionary];
+        __block std::uint64_t next_id = 0;
+        const auto mask = NSEventMaskGesture | NSEventMaskMagnify | NSEventMaskRotate;
+        id monitor = [NSEvent
+            addLocalMonitorForEventsMatchingMask:mask
+                                         handler:^NSEvent*(NSEvent* event) {
+                                           if (event.window != window) return event;
+
+                                           auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(glfw_window));
+
+                                           if (!events) return event;
+
+                                           if (event.type == NSEventTypeMagnify)
+                                               events->OnGesture(Input::Event::Type::Magnify, static_cast<float>(event.magnification));
+
+                                           else if (event.type == NSEventTypeRotate)
+                                               events->OnGesture(Input::Event::Type::Rotate, static_cast<float>(event.rotation));
+
+                                           else
+                                           {
+                                               for (NSTouch* touch in [event touchesMatchingPhase:NSTouchPhaseAny inView:nil])
+                                               {
+                                                   if (touch.type != NSTouchTypeIndirect || touch.phase == NSTouchPhaseStationary) continue;
+
+                                                   NSNumber* identifier = [identities objectForKey:touch.identity];
+                                                   Input::Event::Type type;
+                                                   switch (touch.phase)
+                                                   {
+                                                   case NSTouchPhaseBegan:
+
+                                                       identifier = [NSNumber numberWithUnsignedLongLong:++next_id];
+                                                       [identities setObject:identifier forKey:touch.identity];
+                                                       type = Input::Event::Type::TouchBegan;
+                                                       break;
+
+                                                   case NSTouchPhaseMoved: type = Input::Event::Type::TouchMoved; break;
+                                                   case NSTouchPhaseEnded: type = Input::Event::Type::TouchEnded; break;
+                                                   case NSTouchPhaseCancelled: type = Input::Event::Type::TouchCancelled; break;
+                                                   default: continue;
+                                                   }
+
+                                                   if (!identifier) continue;
+
+                                                   const NSPoint location = touch.normalizedPosition;
+                                                   events->OnTouch(type, {identifier.unsignedLongLongValue,
+                                                                          Input::TouchSurface::Trackpad,
+                                                                          {static_cast<float>(location.x), static_cast<float>(1.0 - location.y)}});
+
+                                                   if (touch.phase == NSTouchPhaseEnded || touch.phase == NSTouchPhaseCancelled)
+                                                       [identities removeObjectForKey:touch.identity];
+                                               }
+                                           }
+                                           return event;
+                                         }];
+
+        if (!monitor) throw WindowError("Cannot observe native touch events");
+
+        return std::unique_ptr<void, TouchObserverRelease>([monitor retain]);
     }
 }
 
@@ -264,6 +340,52 @@ void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, s
 bool IsNativeWindowFullscreen(GLFWwindow* glfw_window)
 {
     return (static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window)).styleMask & NSWindowStyleMaskFullScreen) != 0;
+}
+
+std::vector<Application::Display> QueryNativeDisplays()
+{
+    @autoreleasepool
+    {
+        NSArray<NSScreen*>* screens = NSScreen.screens;
+        std::vector<Application::Display> displays;
+        displays.reserve(screens.count);
+        const CGFloat desktop_top = NSMaxY(screens.firstObject.frame);
+        const auto screen_rect = [desktop_top](NSRect rect) {
+            return Rect{static_cast<float>(NSMinX(rect)), static_cast<float>(desktop_top - NSMaxY(rect)), static_cast<float>(NSWidth(rect)),
+                        static_cast<float>(NSHeight(rect))};
+        };
+        for (NSScreen* screen in screens)
+        {
+            Application::Display display{};
+            const char* name = screen.localizedName.UTF8String;
+
+            if (name) display.name = name;
+
+            display.bounds = screen_rect(screen.frame);
+            display.work_area = screen_rect(screen.visibleFrame);
+            const float scale = static_cast<float>(screen.backingScaleFactor);
+            display.scale = {scale, scale};
+            NSNumber* number = [screen.deviceDescription objectForKey:@"NSScreenNumber"];
+            CGDisplayModeRef mode = CGDisplayCopyDisplayMode(number.unsignedIntValue);
+            if (mode)
+            {
+                const int rate = static_cast<int>(std::round(CGDisplayModeGetRefreshRate(mode)));
+
+                if (rate > 0) display.refresh_rate = rate;
+
+                CGDisplayModeRelease(mode);
+            }
+            displays.push_back(std::move(display));
+        }
+        return displays;
+    }
+}
+
+void SetNativeWindowFullscreen(GLFWwindow* glfw_window, std::size_t, bool enabled)
+{
+    NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
+
+    if (IsNativeWindowFullscreen(glfw_window) != enabled) [window toggleFullScreen:nil];
 }
 
 bool IsNativeWindowLiveResizing(GLFWwindow* glfw_window)

@@ -122,7 +122,7 @@ class Window
         SizeLimits size_limits{};
         // Whether the user may resize the content area from the window edges.
         bool resizable = true;
-        // Whether the system window button offers a full-screen action.
+        // Whether fullscreen can be requested by the application or via a supported system window button.
         bool allow_fullscreen = true;
         // Whether pointer input within this window is passed to windows below.
         bool mouse_passthrough = false;
@@ -144,7 +144,7 @@ class Window
         bool window_controls_visible = true;
         // Whether the content area extends into the title bar. Requires a decorated window.
         bool full_size_content = false;
-        // Hit region for the custom-drawn title bar, in content area logical coordinates. Disabled when width or height is not positive.
+        // Hit region for the custom-drawn title bar, in content area logical coordinates. A zero width or height disables the region.
         Rect titlebar_region{};
         // Whether the system draws an outer shadow for the window.
         bool shadow = true;
@@ -199,9 +199,10 @@ class Window
     // Throws UsageError if called from another thread.
     void RequestClose();
 
-    // Shows the native window.
-    // `activate` — Whether to activate the window when showing it.
-    void Show(bool activate = true);
+    // Shows the native window and requests activation.
+    void Show();
+    // Shows the native window without requesting activation.
+    void ShowWithoutActivating();
 
     // Hides the window from the screen.
     void Hide();
@@ -236,6 +237,13 @@ class Window
 
     // Queries whether this window is in system full-screen mode.
     bool IsFullscreen() const;
+
+    // Requests system fullscreen on the current display. On macOS the native transition completes asynchronously.
+    void SetFullscreen(bool enabled);
+    // Returns an index into the current display list, preferring the display with the largest window overlap.
+    std::size_t GetDisplayIndex() const;
+    // Centers a windowed window in the selected display's work area.
+    void SetDisplay(std::size_t index);
 
     // Switches between the normal and floating native window levels.
     void SetFloating(bool enabled);
@@ -287,7 +295,7 @@ class Window
     SizeLimits GetSizeLimits() const;
 
     // Sets a callback for native interactive resizing; the callback runs synchronously inside the native size-change callback.
-    // The callback may call Redraw, Draw*, and Present directly; exceptions are reported later at the next Application::PumpEvents.
+    // Call Canvas::Render to draw at the new size. Exceptions are reported by Application::PumpEvents.
     // Replacing or clearing a running callback takes effect for subsequent resize events.
     void SetLiveResizeCallback(std::function<void()> callback);
 
@@ -296,7 +304,7 @@ class Window
     void SetTitle(std::string_view title);
 
     // Sets the hit region of the custom-drawn title bar, in content area logical coordinates.
-    // `region` — Disabled when width or height is not positive; the caller updates it after the window is resized.
+    // `region` — A zero width or height disables it. Update the region after resizing.
     // Throws UsageError if a component is not a finite number.
     void SetTitlebarRegion(Rect region);
 

@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <string_view>
 #include <utility>
 
@@ -33,34 +36,43 @@ std::optional<Input::Event> Input::NextEvent()
     return event;
 }
 
-std::string_view Input::GetTextInput() const
+const Input::Snapshot& Input::GetSnapshot() const
 {
     window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetTextInput();
+    return window_.impl_->events.input.GetSnapshot();
 }
 
-Point Input::GetMousePosition() const
+Point Input::QueryMousePositionNow() const
 {
     window_.impl_->runtime.RequireMainThread();
     return window_.impl_->events.GetCursorPosition();
 }
 
-Point Input::GetMousePixelPosition() const
+void Input::SetCursorShape(CursorShape shape)
 {
     window_.impl_->runtime.RequireMainThread();
-    const Point point = window_.impl_->events.GetCursorPosition();
-    // Drawing converts logical points with the current backing scale, so pointer-to-canvas conversion must use the same scale.
-    const float scale = window_.GetDisplayScale();
-    return {point.x * scale, point.y * scale};
+    window_.impl_->events.SetCursorShape(shape);
 }
 
-Input::ScrollDelta Input::GetScrollDelta() const
+void Input::SetCursorMode(CursorMode mode)
 {
     window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetScrollDelta();
+    window_.impl_->events.SetCursorMode(mode);
 }
 
-bool Input::IsHovered() const
+Input::CursorMode Input::GetCursorMode() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->events.GetCursorMode();
+}
+
+bool Input::IsRawMouseMotionSupported() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return CallWindowApi("glfwRawMouseMotionSupported", &glfwRawMouseMotionSupported) == GLFW_TRUE;
+}
+
+bool Input::QueryHoveredNow() const
 {
     window_.impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window_.impl_->window.get(), GLFW_HOVERED);
@@ -71,59 +83,7 @@ std::size_t Input::GetDroppedEventCount() const noexcept
     return window_.impl_->events.GetDroppedEventCount();
 }
 
-Input::State Input::GetState(Key key) const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetKeyState(key);
-}
-
-Input::State Input::GetState(MouseButton button) const
-{
-    window_.impl_->runtime.RequireMainThread();
-    return window_.impl_->events.input.GetMouseButtonState(button);
-}
-
-bool Input::IsKeyPressed(Key key) const
-{
-    return GetState(key).pressed;
-}
-
-bool Input::IsKeyDown(Key key) const
-{
-    return GetState(key).down;
-}
-
-bool Input::IsKeyReleased(Key key) const
-{
-    return GetState(key).released;
-}
-
-bool Input::IsKeyUp(Key key) const
-{
-    return !GetState(key).down;
-}
-
-bool Input::IsMouseButtonPressed(MouseButton button) const
-{
-    return GetState(button).pressed;
-}
-
-bool Input::IsMouseButtonDown(MouseButton button) const
-{
-    return GetState(button).down;
-}
-
-bool Input::IsMouseButtonReleased(MouseButton button) const
-{
-    return GetState(button).released;
-}
-
-bool Input::IsMouseButtonUp(MouseButton button) const
-{
-    return !GetState(button).down;
-}
-
-static void ApplyButtonEdges(Input::State& state, bool press, bool release)
+static void ApplyButtonEdges(ButtonState& state, bool press, bool release)
 {
     if (press)
     {
@@ -137,7 +97,7 @@ static void ApplyButtonEdges(Input::State& state, bool press, bool release)
     }
 }
 
-template <std::size_t N> static void ClearButtonEdges(std::array<Input::State, N>& states)
+template <std::size_t N> static void ClearButtonEdges(std::array<ButtonState, N>& states)
 {
     for (auto& state : states)
     {
@@ -213,45 +173,54 @@ void InputState::RecordScroll(Point delta, bool precise)
     }
 }
 
-void InputState::PublishSnapshot()
+void InputState::RecordMotion(Point delta)
+{
+    pending_.motion = pending_.motion + delta;
+}
+
+Input::Snapshot& InputState::PublishSnapshot()
 {
     current_.keys = pending_.keys;
     current_.buttons = pending_.buttons;
     current_.scroll = pending_.scroll;
+    current_.motion = std::exchange(pending_.motion, {});
     // Swaps the pending and published strings to reuse both storage buffers.
     current_.text.swap(pending_.text);
     ClearButtonEdges(pending_.keys);
     ClearButtonEdges(pending_.buttons);
     pending_.scroll = {};
     pending_.text.clear();
+    return current_;
 }
 
 void InputState::ClearPendingInput()
 {
     pending_.keys = {};
     pending_.buttons = {};
+    pending_.motion = {};
     pending_.scroll = {};
     pending_.text.clear();
 }
 
-std::string_view InputState::GetTextInput() const
+ButtonState Input::Snapshot::GetState(Key key) const
 {
-    return current_.text;
+    return GetCheckedInputState(keys, key);
 }
 
-Input::ScrollDelta InputState::GetScrollDelta() const
+ButtonState Input::Snapshot::GetState(MouseButton button) const
 {
-    return current_.scroll;
+    return GetCheckedInputState(buttons, button);
 }
 
-const Input::State& InputState::GetKeyState(Input::Key key) const
+void WindowEvents::PublishSnapshot()
 {
-    return GetCheckedInputState(current_.keys, key);
-}
-
-const Input::State& InputState::GetMouseButtonState(Input::MouseButton button) const
-{
-    return GetCheckedInputState(current_.buttons, button);
+    const Point position = GetCursorPosition();
+    const float scale = GetNativeDisplayScale(window_);
+    const bool hovered = CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window_, GLFW_HOVERED) == GLFW_TRUE;
+    auto& snapshot = input.PublishSnapshot();
+    snapshot.position_ = position;
+    snapshot.scale_ = scale;
+    snapshot.hovered_ = hovered;
 }
 
 WindowEvents::WindowEvents(GLFWwindow* window, std::size_t event_queue_capacity) : window_(window), capacity_(event_queue_capacity)
@@ -270,6 +239,8 @@ void WindowEvents::BindNativeCallbacks()
     CallWindowApi("glfwSetKeyCallback", &glfwSetKeyCallback, window_, DispatchNativeCallback<&WindowEvents::OnKey, int, int, int, int>);
     CallWindowApi("glfwSetMouseButtonCallback", &glfwSetMouseButtonCallback, window_,
                   DispatchNativeCallback<&WindowEvents::OnMouseButton, int, int, int>);
+    CallWindowApi("glfwSetDropCallback", &glfwSetDropCallback, window_, DispatchNativeCallback<&WindowEvents::OnDrop, int, const char**>);
+    ResetCursorBaseline();
     CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, DispatchNativeCallback<&WindowEvents::OnCharacter, unsigned int>);
     CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, DispatchNativeCallback<&WindowEvents::OnScroll, double, double>);
     CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursorEnter, int>);
@@ -302,7 +273,7 @@ static bool CanReplaceBack(Input::Event::Type type, const Input::Event& back)
     }
 }
 
-void WindowEvents::EnqueueEvent(const Input::Event& event)
+void WindowEvents::EnqueueEvent(Input::Event event)
 {
     if (!events_.empty() && events_.back().type == event.type &&
         (event.type == Input::Event::Type::Refresh || event.type == Input::Event::Type::CloseRequested))
@@ -310,7 +281,7 @@ void WindowEvents::EnqueueEvent(const Input::Event& event)
 
     if (!events_.empty() && CanReplaceBack(event.type, events_.back()))
     {
-        events_.back() = event;
+        events_.back() = std::move(event);
         return;
     }
     if (events_.size() >= capacity_)
@@ -324,14 +295,14 @@ void WindowEvents::EnqueueEvent(const Input::Event& event)
         events_.pop_front();
         ++dropped_;
     }
-    events_.push_back(event);
+    events_.push_back(std::move(event));
 }
 
 bool WindowEvents::NextEvent(Input::Event& event)
 {
     if (events_.empty()) return false;
 
-    event = events_.front();
+    event = std::move(events_.front());
     events_.pop_front();
     return true;
 }
@@ -435,10 +406,35 @@ constexpr std::array kKeyBindings{std::pair{Input::Key::Escape, GLFW_KEY_ESCAPE}
                                   std::pair{Input::Key::LeftBracket, GLFW_KEY_LEFT_BRACKET},
                                   std::pair{Input::Key::Backslash, GLFW_KEY_BACKSLASH},
                                   std::pair{Input::Key::RightBracket, GLFW_KEY_RIGHT_BRACKET},
-                                  std::pair{Input::Key::Grave, GLFW_KEY_GRAVE_ACCENT}};
-constexpr std::array kButtonBindings{std::pair{Input::MouseButton::Left, GLFW_MOUSE_BUTTON_LEFT},
-                                     std::pair{Input::MouseButton::Right, GLFW_MOUSE_BUTTON_RIGHT},
-                                     std::pair{Input::MouseButton::Middle, GLFW_MOUSE_BUTTON_MIDDLE}};
+                                  std::pair{Input::Key::Grave, GLFW_KEY_GRAVE_ACCENT},
+                                  std::pair{Input::Key::CapsLock, GLFW_KEY_CAPS_LOCK},
+                                  std::pair{Input::Key::ScrollLock, GLFW_KEY_SCROLL_LOCK},
+                                  std::pair{Input::Key::NumLock, GLFW_KEY_NUM_LOCK},
+                                  std::pair{Input::Key::PrintScreen, GLFW_KEY_PRINT_SCREEN},
+                                  std::pair{Input::Key::Pause, GLFW_KEY_PAUSE},
+                                  std::pair{Input::Key::Menu, GLFW_KEY_MENU},
+                                  std::pair{Input::Key::Keypad0, GLFW_KEY_KP_0},
+                                  std::pair{Input::Key::Keypad1, GLFW_KEY_KP_1},
+                                  std::pair{Input::Key::Keypad2, GLFW_KEY_KP_2},
+                                  std::pair{Input::Key::Keypad3, GLFW_KEY_KP_3},
+                                  std::pair{Input::Key::Keypad4, GLFW_KEY_KP_4},
+                                  std::pair{Input::Key::Keypad5, GLFW_KEY_KP_5},
+                                  std::pair{Input::Key::Keypad6, GLFW_KEY_KP_6},
+                                  std::pair{Input::Key::Keypad7, GLFW_KEY_KP_7},
+                                  std::pair{Input::Key::Keypad8, GLFW_KEY_KP_8},
+                                  std::pair{Input::Key::Keypad9, GLFW_KEY_KP_9},
+                                  std::pair{Input::Key::KeypadDecimal, GLFW_KEY_KP_DECIMAL},
+                                  std::pair{Input::Key::KeypadDivide, GLFW_KEY_KP_DIVIDE},
+                                  std::pair{Input::Key::KeypadMultiply, GLFW_KEY_KP_MULTIPLY},
+                                  std::pair{Input::Key::KeypadSubtract, GLFW_KEY_KP_SUBTRACT},
+                                  std::pair{Input::Key::KeypadAdd, GLFW_KEY_KP_ADD},
+                                  std::pair{Input::Key::KeypadEnter, GLFW_KEY_KP_ENTER},
+                                  std::pair{Input::Key::KeypadEqual, GLFW_KEY_KP_EQUAL}};
+constexpr std::array kButtonBindings{
+    std::pair{Input::MouseButton::Left, GLFW_MOUSE_BUTTON_LEFT},     std::pair{Input::MouseButton::Right, GLFW_MOUSE_BUTTON_RIGHT},
+    std::pair{Input::MouseButton::Middle, GLFW_MOUSE_BUTTON_MIDDLE}, std::pair{Input::MouseButton::Button4, GLFW_MOUSE_BUTTON_4},
+    std::pair{Input::MouseButton::Button5, GLFW_MOUSE_BUTTON_5},     std::pair{Input::MouseButton::Button6, GLFW_MOUSE_BUTTON_6},
+    std::pair{Input::MouseButton::Button7, GLFW_MOUSE_BUTTON_7},     std::pair{Input::MouseButton::Button8, GLFW_MOUSE_BUTTON_8}};
 
 // Checks at compile time that the mapping covers every public enum value and that logical entries and native codes are each unique.
 template <class Enum, size_t N> constexpr bool HasCompleteInputBindings(const std::array<std::pair<Enum, int>, N>& bindings)
@@ -535,7 +531,18 @@ void WindowEvents::OnScroll(double x, double y)
 
 void WindowEvents::OnFocus(int focused)
 {
-    if (!focused) input.ClearPendingInput();
+    previous_cursor_.reset();
+
+    if (focused) ResetCursorBaseline();
+
+    if (!focused)
+    {
+        input.ClearPendingInput();
+        while (!contacts_.empty())
+        {
+            OnTouch(Input::Event::Type::TouchCancelled, contacts_.back());
+        }
+    }
 
     Input::Event::Type type = Input::Event::Type::FocusLost;
 
@@ -546,11 +553,17 @@ void WindowEvents::OnFocus(int focused)
 
 void WindowEvents::OnCursor(double x, double y)
 {
+    if (previous_cursor_)
+    {
+        input.RecordMotion(ToLogicalCursorPosition(window_, x - (*previous_cursor_)[0], y - (*previous_cursor_)[1]));
+    }
+    previous_cursor_ = std::array{x, y};
     EnqueueEvent({.type = Input::Event::Type::PointerMove, .position = ToLogicalCursorPosition(window_, x, y)});
 }
 
 void WindowEvents::OnContentScale(float x, float y)
 {
+    previous_cursor_.reset();
     EnqueueEvent({.type = Input::Event::Type::ContentScaleChanged, .content_scale = {x, y}});
     EnqueueEvent({.type = Input::Event::Type::Refresh});
 }
@@ -569,6 +582,8 @@ void WindowEvents::OnRefresh()
 
 void WindowEvents::OnCursorEnter(int entered)
 {
+    if (GetCursorMode() != Input::CursorMode::Locked) previous_cursor_.reset();
+
     Input::Event::Type type = Input::Event::Type::PointerLeave;
     if (entered) type = Input::Event::Type::PointerEnter;
 
@@ -601,6 +616,140 @@ void WindowEvents::OnIconify(int iconified)
     if (iconified) type = Input::Event::Type::Minimized;
 
     EnqueueEvent({.type = type});
+}
+
+void WindowEvents::OnDrop(int count, const char** paths)
+{
+    Input::Event event{.type = Input::Event::Type::FilesDropped, .position = GetCursorPosition()};
+    event.paths.assign(paths, paths + count);
+    EnqueueEvent(std::move(event));
+}
+
+void WindowEvents::OnTouch(Input::Event::Type type, Input::TouchPoint point) noexcept
+{
+    const EventDispatchScope dispatch;
+    try
+    {
+        auto contact = std::ranges::find(contacts_, point.id, &Input::TouchPoint::id);
+        if (type == Input::Event::Type::TouchBegan)
+        {
+            if (contact != contacts_.end()) return;
+
+            contacts_.push_back(point);
+        }
+        else
+        {
+            if (contact == contacts_.end()) return;
+
+            if (type == Input::Event::Type::TouchCancelled) point = *contact;
+
+            if (type == Input::Event::Type::TouchMoved)
+            {
+                const Point previous = contact->position;
+                *contact = point;
+                EnqueueEvent({.type = type, .touch = point});
+                if (point.surface == Input::TouchSurface::Screen && contacts_.size() == 2)
+                {
+                    const auto other = std::ranges::find_if(contacts_, [point](const auto& candidate) { return candidate.id != point.id; });
+                    RecordTwoFingerGestures(previous, point.position, other->position);
+                }
+                return;
+            }
+            contacts_.erase(contact);
+        }
+        EnqueueEvent({.type = type, .touch = point});
+    }
+    catch (...)
+    {
+        DeferError(std::current_exception());
+    }
+}
+
+void WindowEvents::RecordTwoFingerGestures(Point previous, Point current, Point other)
+{
+    const double ax = double(previous.x) - other.x, ay = double(previous.y) - other.y;
+    const double bx = double(current.x) - other.x, by = double(current.y) - other.y;
+    const double before = std::hypot(ax, ay), after = std::hypot(bx, by);
+
+    if (before == 0 || after == 0) return;
+
+    const Point center{(current.x + other.x) * 0.5f, (current.y + other.y) * 0.5f};
+    const float zoom = static_cast<float>(after / before - 1);
+    const float rotation = static_cast<float>(std::atan2(ay * bx - ax * by, ax * bx + ay * by) * 180 / std::numbers::pi);
+
+    if (zoom != 0) EnqueueEvent({.type = Input::Event::Type::Magnify, .position = center, .gesture_delta = zoom});
+
+    if (rotation != 0) EnqueueEvent({.type = Input::Event::Type::Rotate, .position = center, .gesture_delta = rotation});
+}
+
+void WindowEvents::OnGesture(Input::Event::Type type, float delta) noexcept
+{
+    const EventDispatchScope dispatch;
+    try
+    {
+        EnqueueEvent({.type = type, .position = GetCursorPosition(), .gesture_delta = delta});
+    }
+    catch (...)
+    {
+        DeferError(std::current_exception());
+    }
+}
+
+void WindowEvents::CursorRelease::operator()(GLFWcursor* cursor) const noexcept
+{
+    glfwDestroyCursor(cursor);
+}
+
+void WindowEvents::SetCursorShape(Input::CursorShape shape)
+{
+    constexpr std::array shapes{GLFW_ARROW_CURSOR,      GLFW_IBEAM_CURSOR,      GLFW_CROSSHAIR_CURSOR,   GLFW_POINTING_HAND_CURSOR,
+                                GLFW_RESIZE_EW_CURSOR,  GLFW_RESIZE_NS_CURSOR,  GLFW_RESIZE_NWSE_CURSOR, GLFW_RESIZE_NESW_CURSOR,
+                                GLFW_RESIZE_ALL_CURSOR, GLFW_NOT_ALLOWED_CURSOR};
+    const auto index = static_cast<std::size_t>(shape);
+
+    if (index >= shapes.size()) throw ArgumentError("Invalid cursor shape");
+
+    std::unique_ptr<GLFWcursor, CursorRelease> cursor(CallWindowApi("glfwCreateStandardCursor", &glfwCreateStandardCursor, shapes[index]));
+
+    if (!cursor) throw WindowError("Cannot create the requested cursor");
+
+    CallWindowApi("glfwSetCursor", &glfwSetCursor, window_, cursor.get());
+    cursor_ = std::move(cursor);
+}
+
+void WindowEvents::ResetCursorBaseline()
+{
+    std::array<double, 2> position{};
+    CallWindowApi("glfwGetCursorPos", &glfwGetCursorPos, window_, &position[0], &position[1]);
+    previous_cursor_ = position;
+}
+
+void WindowEvents::SetCursorMode(Input::CursorMode mode)
+{
+    constexpr std::array modes{GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
+    const auto index = static_cast<std::size_t>(mode);
+
+    if (index >= modes.size()) throw ArgumentError("Invalid cursor mode");
+
+    if (GetCursorMode() == mode) return;
+
+    CallWindowApi("glfwSetInputMode", &glfwSetInputMode, window_, GLFW_CURSOR, modes[index]);
+    ResetCursorBaseline();
+    if (CallWindowApi("glfwRawMouseMotionSupported", &glfwRawMouseMotionSupported))
+    {
+        CallWindowApi("glfwSetInputMode", &glfwSetInputMode, window_, GLFW_RAW_MOUSE_MOTION, mode == Input::CursorMode::Locked);
+    }
+}
+
+Input::CursorMode WindowEvents::GetCursorMode() const
+{
+    switch (CallWindowApi("glfwGetInputMode", &glfwGetInputMode, window_, GLFW_CURSOR))
+    {
+    case GLFW_CURSOR_NORMAL: return Input::CursorMode::Normal;
+    case GLFW_CURSOR_HIDDEN: return Input::CursorMode::Hidden;
+    case GLFW_CURSOR_DISABLED: return Input::CursorMode::Locked;
+    default: throw StateError("Unsupported native cursor mode");
+    }
 }
 
 Point WindowEvents::GetEventPosition() const

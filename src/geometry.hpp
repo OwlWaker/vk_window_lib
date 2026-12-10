@@ -13,6 +13,14 @@
 
 namespace vk_window_lib
 {
+enum class BeginFrameResult
+{
+    Started,
+    Empty,
+    NeedsFullRedraw,
+    Retry
+};
+
 // A framebuffer rectangle whose coordinates and edges are finite.
 class FramebufferRect
 {
@@ -35,7 +43,7 @@ std::array<Point, 4> GetRectCorners(Rect rect);
 void RequireFinite(float value);
 // Validates that both point coordinates are finite.
 void RequirePoint(Point point);
-// Validates that all four corner radii are finite.
+// Validates that all four corner radii are finite and nonnegative.
 void RequireRadii(Canvas::CornerRadii radii);
 // Validates that the rectangle's coordinates, size and computed bounds are finite.
 void RequireRect(Rect rect);
@@ -155,10 +163,23 @@ struct TextureCommand
     bool nearest = false;
 };
 
+struct ColoredMeshVertex
+{
+    TextureVertex position_uv;
+    LinearColor color;
+};
+
+struct ColoredMeshCommand
+{
+    std::shared_ptr<VulkanTexture> texture;
+    std::vector<ColoredMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+};
+
 struct ShaderCommand
 {
     std::shared_ptr<VulkanShader> shader;
-    std::shared_ptr<VulkanTexture> texture;
+    std::array<std::shared_ptr<VulkanTexture>, Shader::max_sources> textures;
     std::array<TextureVertex, 6> vertices;
     Shader::Parameters parameters;
 };
@@ -167,7 +188,8 @@ struct ShaderCommand
 struct DrawCommand
 {
     PixelRegion scissor;
-    std::variant<ClearCommand, RectCommand, LineCommand, TextCommand, MeshCommand, TextureCommand, ShaderCommand> payload;
+    std::variant<ClearCommand, RectCommand, LineCommand, TextCommand, MeshCommand, TextureCommand, ShaderCommand, ColoredMeshCommand> payload;
+    Canvas::BlendMode blend = Canvas::BlendMode::Alpha;
 };
 
 // Computes clipped triangle coverage per target pixel row and returns a mesh with the transform applied.

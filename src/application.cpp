@@ -21,6 +21,7 @@
 #include "input.hpp"
 #include "platform.hpp"
 #include "runtime.hpp"
+#include "text.hpp"
 
 namespace vk_window_lib
 {
@@ -82,32 +83,78 @@ double Application::Now()
     return CallWindowApi("glfwGetTime", &glfwGetTime);
 }
 
-Rect Application::GetPrimaryWorkArea()
+std::optional<Application::Display> Application::GetPrimaryDisplay() const
 {
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+    auto displays = GetDisplays();
 
-    if (!monitor) throw WindowError("Cannot query the primary monitor");
+    if (displays.empty()) return std::nullopt;
 
-    int x = 0, y = 0, width = 0, height = 0;
-    CallWindowApi("glfwGetMonitorWorkarea", &glfwGetMonitorWorkarea, monitor, &x, &y, &width, &height);
-
-    if (width <= 0 || height <= 0) throw WindowError("Invalid primary monitor work area");
-
-    const float scale = GetScreenCoordinateScale();
-    return {x / scale, y / scale, width / scale, height / scale};
+    return std::move(displays.front());
 }
 
-std::optional<int> Application::GetPrimaryRefreshRate()
+std::vector<Application::Display> Application::GetDisplays() const
 {
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+    impl_->runtime.RequireMainThread();
+    return QueryNativeDisplays();
+}
 
-    if (!monitor) return std::nullopt;
+ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const
+{
+    const auto index = static_cast<std::size_t>(button);
 
-    const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+    if (index >= buttons.size()) throw ArgumentError("Invalid gamepad button");
 
-    if (!mode) return std::nullopt;
+    return buttons[index];
+}
 
-    return mode->refreshRate;
+float Application::GamepadSnapshot::GetAxis(GamepadAxis axis) const
+{
+    const auto index = static_cast<std::size_t>(axis);
+
+    if (index >= axes.size()) throw ArgumentError("Invalid gamepad axis");
+
+    return axes[index];
+}
+
+std::span<const Application::GamepadSnapshot> Application::GetGamepadSnapshots() const
+{
+    return impl_->runtime.GetGamepadSnapshots();
+}
+
+std::optional<std::string> Application::GetClipboardText() const
+{
+    impl_->runtime.RequireMainThread();
+    try
+    {
+        const char* text = CallWindowApi("glfwGetClipboardString", &glfwGetClipboardString, nullptr);
+
+        if (text) return std::string(text);
+    }
+    catch (const WindowError& error)
+    {
+        if (error.GetCode() != GLFW_FORMAT_UNAVAILABLE) throw;
+    }
+    return std::nullopt;
+}
+
+void Application::SetClipboardText(std::string_view text) const
+{
+    impl_->runtime.RequireMainThread();
+    std::string copy(text);
+    const char* cursor = copy.data();
+    const char* end = cursor + copy.size();
+    while (cursor != end)
+    {
+        unsigned int codepoint = 0;
+        const char* next = DecodeUtf8(cursor, end, &codepoint);
+
+        const bool invalid = codepoint == 0xfffd && std::string_view(cursor, next) != "\xef\xbf\xbd";
+
+        if (!codepoint || invalid) throw ArgumentError("Clipboard text must be UTF-8 without NUL");
+
+        cursor = next;
+    }
+    CallWindowApi("glfwSetClipboardString", &glfwSetClipboardString, nullptr, copy.c_str());
 }
 
 namespace
@@ -116,7 +163,7 @@ bool dispatching_events = false;
 
 void RequireIdleEventLoop()
 {
-    if (dispatching_events) throw StateError("Cannot pump or wait for events during event dispatch");
+    if (dispatching_events || RenderCallbackScope::IsActive()) throw StateError("Cannot pump or wait during event dispatch or a Render callback");
 }
 }
 
@@ -187,6 +234,59 @@ struct Runtime::State
             if (!first_error) first_error = events.get().TakeEventError();
         }
     };
+    // GLFW can recycle a slot between two pumps, even for a device with exactly the same name.
+    inline static std::array<std::uint64_t, GLFW_JOYSTICK_LAST + 1> connection_generation{};
+    std::array<std::uint64_t, GLFW_JOYSTICK_LAST + 1> sampled_generation{};
+    std::vector<Application::GamepadSnapshot> gamepads;
+
+    bool tracking_gamepads = false;
+
+    void PublishGamepads()
+    {
+        if (!tracking_gamepads)
+        {
+            CallWindowApi(
+                "glfwSetJoystickCallback", &glfwSetJoystickCallback, +[](int id, int) { ++connection_generation[static_cast<std::size_t>(id)]; });
+            tracking_gamepads = true;
+        }
+        std::vector<Application::GamepadSnapshot> next;
+        auto generations = sampled_generation;
+        for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST; ++id)
+        {
+            const auto slot = static_cast<std::size_t>(id);
+            const auto generation = connection_generation[slot];
+            GLFWgamepadstate sample{};
+
+            if (!CallWindowApi("glfwGetGamepadState", &glfwGetGamepadState, id, &sample)) continue;
+
+            const char* name = CallWindowApi("glfwGetGamepadName", &glfwGetGamepadName, id);
+
+            if (!name || generation != connection_generation[slot]) continue;
+
+            auto& pad = next.emplace_back();
+            pad.id = id;
+            pad.name = name;
+            static_assert(static_cast<int>(Application::GamepadButton::Count) == GLFW_GAMEPAD_BUTTON_LAST + 1);
+            static_assert(static_cast<int>(Application::GamepadAxis::Count) == GLFW_GAMEPAD_AXIS_LAST + 1);
+            std::ranges::copy(sample.axes, pad.axes.begin());
+            const auto previous = std::ranges::find(gamepads, id, &Application::GamepadSnapshot::id);
+            const bool continuous = previous != gamepads.end() && generation == sampled_generation[slot];
+            for (std::size_t i = 0; i < pad.buttons.size(); ++i)
+            {
+                const bool down = sample.buttons[i] == GLFW_PRESS;
+                pad.buttons[i].down = down;
+                if (continuous)
+                {
+                    pad.buttons[i].pressed = down && !previous->buttons[i].down;
+                    pad.buttons[i].released = !down && previous->buttons[i].down;
+                }
+            }
+            generations[slot] = generation;
+        }
+        gamepads.swap(next);
+        sampled_generation = generations;
+    }
+
     std::vector<RegisteredWindow> windows;
     std::weak_ptr<VulkanSharedResources> shared_vulkan_resources;
     const std::thread::id owner_thread = std::this_thread::get_id();
@@ -261,6 +361,12 @@ void Runtime::WaitEvents(std::optional<double> timeout) const
     else CallWindowApi("glfwWaitEventsTimeout", &glfwWaitEventsTimeout, *timeout);
 }
 
+std::span<const Application::GamepadSnapshot> Runtime::GetGamepadSnapshots() const
+{
+    RequireMainThread();
+    return state_->gamepads;
+}
+
 void Runtime::PumpEventsAndPublishInput() const
 {
     RequireMainThread();
@@ -275,10 +381,25 @@ void Runtime::PumpEventsAndPublishInput() const
     {
         first_error = std::current_exception();
     }
+    try
+    {
+        state_->PublishGamepads();
+    }
+    catch (...)
+    {
+        if (!first_error) first_error = std::current_exception();
+    }
     // Publish all snapshots first so a size synchronization or callback failure in one window cannot block input for the others.
     for (const auto& window : state_->windows)
     {
-        window.events.get().input.PublishSnapshot();
+        try
+        {
+            window.events.get().PublishSnapshot();
+        }
+        catch (...)
+        {
+            if (!first_error) first_error = std::current_exception();
+        }
     }
     for (const auto& window : state_->windows)
     {

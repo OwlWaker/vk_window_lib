@@ -1,14 +1,31 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <vk_window_lib/types.hpp>
 
 namespace vk_window_lib
 {
 class Window;
+class InputState;
+class WindowEvents;
+
+// Hold and edge state of one input button within a single snapshot round.
+struct ButtonState
+{
+    // Whether the button is still held when the snapshot is published.
+    bool down = false;
+    // Whether a press edge occurred since the last publish.
+    bool pressed = false;
+    // Whether a release edge occurred since the last publish.
+    bool released = false;
+};
 
 // Reads one window's events and input snapshots.
 class Input
@@ -103,6 +120,29 @@ class Input
         Backslash,
         RightBracket,
         Grave,
+        CapsLock,
+        ScrollLock,
+        NumLock,
+        PrintScreen,
+        Pause,
+        Menu,
+        Keypad0,
+        Keypad1,
+        Keypad2,
+        Keypad3,
+        Keypad4,
+        Keypad5,
+        Keypad6,
+        Keypad7,
+        Keypad8,
+        Keypad9,
+        KeypadDecimal,
+        KeypadDivide,
+        KeypadMultiply,
+        KeypadSubtract,
+        KeypadAdd,
+        KeypadEnter,
+        KeypadEqual,
         Count
     };
     // Mouse button identifiers that can be queried. Count is used only to compute the number of entries.
@@ -112,18 +152,33 @@ class Input
         Left,
         Right,
         Middle,
+        Button4,
+        Button5,
+        Button6,
+        Button7,
+        Button8,
         Count
     };
 
-    // Hold and edge state of one input button within a single snapshot round.
-    struct State
+    enum class CursorShape
     {
-        // Whether the button is still held when the snapshot is published.
-        bool down = false;
-        // Whether a press edge occurred since the last publish.
-        bool pressed = false;
-        // Whether a release edge occurred since the last publish.
-        bool released = false;
+        Arrow,
+        Text,
+        Crosshair,
+        Hand,
+        ResizeHorizontal,
+        ResizeVertical,
+        ResizeNWSE,
+        ResizeNESW,
+        ResizeAll,
+        NotAllowed
+    };
+
+    enum class CursorMode
+    {
+        Normal,
+        Hidden,
+        Locked
     };
 
     // Two-axis totals in native scroll direction, accumulated separately in their original units.
@@ -131,6 +186,20 @@ class Input
     {
         Point precise_points{};
         Point wheel_steps{};
+    };
+
+    enum class TouchSurface
+    {
+        Screen,
+        Trackpad
+    };
+
+    struct TouchPoint
+    {
+        std::uint64_t id = 0;
+        TouchSurface surface = TouchSurface::Screen;
+        // Screen coordinates are window logical points. Trackpad coordinates are normalized surface coordinates. Both origins are top-left.
+        Point position{};
     };
 
     // One notification payload in the event queue.
@@ -160,7 +229,14 @@ class Input
             FramebufferResized,
             ContentScaleChanged,
             Maximized,
-            Unmaximized
+            Unmaximized,
+            FilesDropped,
+            TouchBegan,
+            TouchMoved,
+            TouchEnded,
+            TouchCancelled,
+            Magnify,
+            Rotate
         };
 
         // Event category, which determines the payload.
@@ -195,6 +271,11 @@ class Input
         PixelSize pixel_size{};
         // Horizontal and vertical display scale factors for ContentScaleChanged events.
         Point content_scale{1, 1};
+        // Owned UTF-8 paths for a FilesDropped event.
+        std::vector<std::string> paths{};
+        TouchPoint touch{};
+        // Gesture increment: relative magnification for Magnify or counterclockwise degrees for Rotate.
+        float gesture_delta = 0;
     };
 
     // Removes the next event from this window's queue. The caller decides how to handle CloseRequested.
@@ -208,40 +289,66 @@ class Input
     // Throws UsageError if called from another thread.
     std::optional<Event> NextEvent();
 
-    // Queries whether the pointer is currently over the window's content area.
-    bool IsHovered() const;
+    // A window snapshot is published once per PumpEvents call. Copy it to retain an independent round.
+    class Snapshot
+    {
+      public:
+        bool IsHovered() const noexcept
+        {
+            return hovered_;
+        }
+        Point GetMousePosition() const noexcept
+        {
+            return position_;
+        }
+        float GetDisplayScale() const noexcept
+        {
+            return scale_;
+        }
+        Point GetMousePixelPosition() const noexcept
+        {
+            return {position_.x * scale_, position_.y * scale_};
+        }
+        Point GetMouseDelta() const noexcept
+        {
+            return motion;
+        }
+        ScrollDelta GetScrollDelta() const noexcept
+        {
+            return scroll;
+        }
+        std::string_view GetTextInput() const noexcept
+        {
+            return text;
+        }
+        ButtonState GetState(Key key) const;
+        ButtonState GetState(MouseButton button) const;
 
-    // Reads committed UTF-8 text from the latest snapshot, including repeated input. The view size is measured in bytes.
-    // Returns a borrowed view of the window's text buffer, valid until the next global PumpEvents or until the window is destroyed.
-    std::string_view GetTextInput() const;
+      private:
+        friend class InputState;
+        friend class WindowEvents;
+        Point position_{};
+        float scale_ = 1;
+        bool hovered_ = false;
+        std::array<ButtonState, static_cast<std::size_t>(Key::Count)> keys{};
+        std::array<ButtonState, static_cast<std::size_t>(MouseButton::Count)> buttons{};
+        ScrollDelta scroll{};
+        Point motion{};
+        std::string text;
+    };
 
-    // Reads the pointer position in logical coordinates relative to the content area's top-left corner, possibly outside the content area.
-    Point GetMousePosition() const;
-
-    // Converts the current mouse position with the current display scale, matching the logical-to-pixel mapping used by drawing.
-    Point GetMousePixelPosition() const;
-
-    // Reads the precise gesture points and ordinary wheel steps accumulated for the latest snapshot.
-    ScrollDelta GetScrollDelta() const;
+    const Snapshot& GetSnapshot() const;
+    Point QueryMousePositionNow() const;
+    bool QueryHoveredNow() const;
+    void SetCursorShape(CursorShape shape);
+    void SetCursorMode(CursorMode mode);
+    CursorMode GetCursorMode() const;
+    // Locked mode automatically enables unaccelerated motion where the platform supports it.
+    bool IsRawMouseMotionSupported() const;
 
     // Reads the number of events dropped by this window because of the event queue capacity limit.
     // Call on the main thread.
     std::size_t GetDroppedEventCount() const noexcept;
-
-    // Reads the held, pressed, and released flags for a key in the latest input snapshot.
-    State GetState(Key key) const;
-    // Reads the held, pressed, and released flags for a mouse button in the latest input snapshot.
-    State GetState(MouseButton button) const;
-
-    // Read button edges and held states from the current frame without consuming them.
-    bool IsKeyPressed(Key key) const;
-    bool IsKeyDown(Key key) const;
-    bool IsKeyReleased(Key key) const;
-    bool IsKeyUp(Key key) const;
-    bool IsMouseButtonPressed(MouseButton button) const;
-    bool IsMouseButtonDown(MouseButton button) const;
-    bool IsMouseButtonReleased(MouseButton button) const;
-    bool IsMouseButtonUp(MouseButton button) const;
 
   private:
     friend class Window;

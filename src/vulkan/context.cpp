@@ -162,6 +162,11 @@ PixelSize VulkanContext::GetCanvasSize() const
 {
     if (state_->target) return state_->target->size;
 
+    return GetWindowCanvasSize();
+}
+
+PixelSize VulkanContext::GetWindowCanvasSize() const
+{
     const auto extent = state_->swapchain_resources.GetExtent();
     return {static_cast<int>(extent.width), static_cast<int>(extent.height)};
 }
@@ -201,13 +206,15 @@ try
     auto& state = *state_;
     state.RequireUsable();
 
-    if (!target) throw TextureUsageError("RedrawTexture requires a valid texture");
+    if (!target) throw StateError("Render requires a valid render texture");
 
     if (target->device_owner != state.shared->device_resources) throw DeviceMismatchError("Render texture belongs to another device");
 
-    if (!target->attachment.framebuffer) throw TextureUsageError("RedrawTexture requires a render texture");
+    if (!target->attachment.framebuffer) throw StateError("Render requires a texture with a framebuffer");
 
-    if (target->recording) throw TextureUsageError("The render texture already has an active writer");
+    if (target->pending_reads != 0) throw StateError("An unsubmitted frame is sampling the render texture");
+
+    if (target->recording) throw StateError("The render texture already has an active writer");
 
     auto& frames = state.frames;
     frames.PrepareSlot(state.shared->device_resources->GetDevice());
@@ -230,7 +237,7 @@ catch (const VulkanError& error)
     throw;
 }
 
-Canvas::RegionRedrawResult VulkanContext::BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region)
+BeginFrameResult VulkanContext::BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region)
 try
 {
     VulkanContextState& s = *state_;
@@ -242,7 +249,7 @@ try
     auto& swapchain = s.swapchain_resources;
     auto& device = *s.shared->device_resources;
 
-    if (!swapchain.PrepareForAcquire(device, device.GetSharedQueue(), render_pass)) return Canvas::RegionRedrawResult::Retry;
+    if (!swapchain.PrepareForAcquire(device, device.GetSharedQueue(), render_pass)) return BeginFrameResult::Retry;
 
     const PixelSize size = GetCanvasSize();
     region = {0, 0, size.width, size.height};
@@ -251,9 +258,9 @@ try
     {
         region = ToClippedPixelRegion(*requested, size);
 
-        if (region.width == 0 || region.height == 0) return Canvas::RegionRedrawResult::Empty;
+        if (region.width == 0 || region.height == 0) return BeginFrameResult::Empty;
 
-        if (!swapchain.CanRedrawRegion()) return Canvas::RegionRedrawResult::NeedsFullRedraw;
+        if (!swapchain.CanRedrawRegion()) return BeginFrameResult::NeedsFullRedraw;
 
         previous_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     }
@@ -262,7 +269,7 @@ try
 
     const VkResult acquire_result = swapchain.Acquire(device.GetDevice(), s.frames.GetImageAvailable(frame_slot));
 
-    if (!HasAcquiredSwapchainImage(acquire_result)) return Canvas::RegionRedrawResult::Retry;
+    if (!HasAcquiredSwapchainImage(acquire_result)) return BeginFrameResult::Retry;
 
     // Register the recovery requirement immediately after acquisition; the swapchain and semaphore still need handling if recording cannot begin.
     s.frames.MarkSlotForSyncRecovery();
@@ -279,7 +286,7 @@ try
     BeginColorPass(s, canvas, region, size);
 
     swapchain.MarkFrameRecordingStarted(acquire_result);
-    return Canvas::RegionRedrawResult::Started;
+    return BeginFrameResult::Started;
 }
 catch (const VulkanError& error)
 {
@@ -287,7 +294,7 @@ catch (const VulkanError& error)
     throw;
 }
 
-Canvas::PresentResult VulkanContext::SubmitFrame(std::span<const DrawCommand> commands, bool full_frame)
+FrameResult VulkanContext::SubmitFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
     if (!state_->frames.IsActive()) throw StateError("Drawing requires an active frame");
 
@@ -328,7 +335,7 @@ static void RecordPresentationBlit(VkCommandBuffer cmd, const SwapchainResources
                     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 }
 
-Canvas::PresentResult VulkanContext::SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame)
+FrameResult VulkanContext::SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
     VulkanContextState& state = *state_;
     state.RequireUsable();
@@ -356,7 +363,7 @@ Canvas::PresentResult VulkanContext::SubmitActiveFrame(std::span<const DrawComma
         state.target->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         state.target->recording = false;
         state.target.reset();
-        return Canvas::PresentResult::Presented;
+        return FrameResult::Submitted;
     }
     RecordPresentationBlit(cmd, swapchain, frames);
 
@@ -422,8 +429,8 @@ static Vec4 ToVulkanRadii(Canvas::CornerRadii radii)
 }
 
 template <class Vertex, std::size_t Extent, class Uniform>
-static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor,
-                         std::span<const Vertex, Extent> vertices, const Uniform& uniform)
+static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineLayout layout, const DrawDescriptorSets& descriptors,
+                         std::span<const Vertex, Extent> vertices, const Uniform& uniform, std::span<const std::uint32_t> indices = {})
 {
     static_assert(std::is_trivially_copyable_v<Vertex> && std::is_trivially_copyable_v<Uniform>);
 
@@ -432,18 +439,25 @@ static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineL
     if (vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) throw ArgumentError("Too many vertices in a single draw");
 
     const auto allocation = s.frames.AllocateVertices(*s.shared->device_resources, vertices.data(), vertices.size_bytes());
-    s.frames.QueueGeometry(pipeline, layout, descriptor, allocation.buffer, allocation.offset, vertices.size_bytes(),
-                           static_cast<uint32_t>(vertices.size()), &uniform, sizeof(uniform));
+    GeometrySlice index_slice;
+    auto count = static_cast<std::uint32_t>(vertices.size());
+    if (!indices.empty())
+    {
+        index_slice = s.frames.AllocateVertices(*s.shared->device_resources, indices.data(), indices.size_bytes());
+        count = static_cast<std::uint32_t>(indices.size());
+    }
+    s.frames.QueueGeometry(pipeline, layout, descriptors, allocation.buffer, allocation.offset, vertices.size_bytes(), count, &uniform,
+                           sizeof(uniform), index_slice);
 }
 
-static void DrawShapeGeometry(VulkanContextState& s, const std::array<ShapeVertex, 4>& corners, const ShapeUniform& uniform)
+static void DrawShapeGeometry(VulkanContextState& s, const std::array<ShapeVertex, 4>& corners, const ShapeUniform& uniform, Canvas::BlendMode blend)
 {
     const ShapeVertex vertices[]{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]};
     const auto& pipelines = s.shared->pipelines;
-    DrawGeometry(s, pipelines.GetShapePipeline(), pipelines.GetShapeLayout(), VK_NULL_HANDLE, std::span{vertices}, uniform);
+    DrawGeometry(s, pipelines.GetShapePipeline(blend), pipelines.GetShapeLayout(), {}, std::span{vertices}, uniform);
 }
 
-static void Draw(VulkanContextState& s, const RectCommand& command)
+static void Draw(VulkanContextState& s, const RectCommand& command, Canvas::BlendMode blend)
 {
     const Rect rect = command.rect;
 
@@ -457,10 +471,10 @@ static void Draw(VulkanContextState& s, const RectCommand& command)
                                .border_color = ToVulkanColor(command.border),
                                .border_width = command.border_width};
 
-    DrawShapeGeometry(s, command.corners, uniform);
+    DrawShapeGeometry(s, command.corners, uniform, blend);
 }
 
-static void Draw(VulkanContextState& s, const LineCommand& command)
+static void Draw(VulkanContextState& s, const LineCommand& command, Canvas::BlendMode blend)
 {
     if (command.thickness <= 0.0f) return;
 
@@ -471,10 +485,10 @@ static void Draw(VulkanContextState& s, const LineCommand& command)
                                .thickness = command.thickness,
                                .mode = ShapeMode::Line};
 
-    DrawShapeGeometry(s, command.corners, uniform);
+    DrawShapeGeometry(s, command.corners, uniform, blend);
 }
 
-static void Draw(VulkanContextState& s, const TextCommand& command)
+static void Draw(VulkanContextState& s, const TextCommand& command, Canvas::BlendMode blend)
 {
     if (!command.texture || command.vertices.empty()) return;
 
@@ -483,16 +497,16 @@ static void Draw(VulkanContextState& s, const TextCommand& command)
     const TextUniform uniform{.resolution = s.frames.GetResolution(), .text_color = ToVulkanColor(command.color)};
     const auto& pipelines = s.shared->pipelines;
     s.frames.RetainResource(command.texture);
-    DrawGeometry(s, pipelines.GetFontPipeline(), pipelines.GetFontLayout(), command.texture->set.Get(), std::span{command.vertices}, uniform);
+    DrawGeometry(s, pipelines.GetFontPipeline(blend), pipelines.GetFontLayout(), {command.texture->set.Get()}, std::span{command.vertices}, uniform);
 }
 
-static void Draw(VulkanContextState& s, const TextureCommand& command)
+static void Draw(VulkanContextState& s, const TextureCommand& command, Canvas::BlendMode blend)
 {
     if (!command.texture) return;
 
     if (command.texture->device_owner != s.shared->device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
-    if (command.texture->set.Get() == VK_NULL_HANDLE) throw TextureUsageError("Texture has no sampler descriptor");
+    if (command.texture->set.Get() == VK_NULL_HANDLE) throw GraphicsError("Texture has no sampler descriptor");
 
     const TextUniform uniform{.resolution = s.frames.GetResolution(),
                               .use_nearest = static_cast<float>(command.nearest),
@@ -501,22 +515,40 @@ static void Draw(VulkanContextState& s, const TextureCommand& command)
 
     const auto& pipelines = s.shared->pipelines;
     s.frames.RetainResource(command.texture);
-    DrawGeometry(s, pipelines.GetTexturePipeline(), pipelines.GetFontLayout(), command.texture->set.Get(), std::span{command.vertices}, uniform);
-}
-
-static void Draw(VulkanContextState& s, const ShaderCommand& command)
-{
-    const ShaderUniform uniform{.target_size = s.frames.GetResolution(),
-                                .premultiplied = static_cast<float>(command.texture->attachment.framebuffer.Get() != VK_NULL_HANDLE),
-                                .padding = 0,
-                                .parameters = command.parameters};
-    s.frames.RetainResource(command.shader);
-    s.frames.RetainResource(command.texture);
-    DrawGeometry(s, command.shader->pipeline.Get(), s.shared->pipelines.GetFontLayout(), command.texture->set.Get(), std::span{command.vertices},
+    DrawGeometry(s, pipelines.GetTexturePipeline(blend), pipelines.GetFontLayout(), {command.texture->set.Get()}, std::span{command.vertices},
                  uniform);
 }
 
-static void Draw(VulkanContextState& s, const MeshCommand& command)
+static void Draw(VulkanContextState& s, const ShaderCommand& command, Canvas::BlendMode blend)
+{
+    DrawDescriptorSets descriptors{};
+    ShaderUniform uniform{.target_size = s.frames.GetResolution(), .parameters = command.parameters};
+    for (std::size_t i = 0; i < descriptors.size(); ++i)
+    {
+        const auto& texture = command.textures[i];
+        descriptors[i] = texture->set.Get();
+
+        if (texture->attachment.framebuffer) uniform.premultiplied_sources |= 1u << i;
+
+        s.frames.RetainResource(texture);
+    }
+    uniform.premultiplied = static_cast<float>(uniform.premultiplied_sources & 1u);
+    s.frames.RetainResource(command.shader);
+    DrawGeometry(s, command.shader->pipeline.Get(blend), s.shared->pipelines.GetFontLayout(), descriptors, std::span{command.vertices}, uniform);
+}
+
+static void Draw(VulkanContextState& s, const ColoredMeshCommand& command, Canvas::BlendMode blend)
+{
+    const auto& pipelines = s.shared->pipelines;
+    const auto& texture = command.texture;
+    const TextUniform uniform{.resolution = s.frames.GetResolution(),
+                              .premultiplied = static_cast<float>(texture->attachment.framebuffer.Get() != VK_NULL_HANDLE)};
+    s.frames.RetainResource(texture);
+    DrawGeometry(s, pipelines.GetMeshPipeline(blend), pipelines.GetFontLayout(), {texture->set.Get()}, std::span{command.vertices}, uniform,
+                 command.indices);
+}
+
+static void Draw(VulkanContextState& s, const MeshCommand& command, Canvas::BlendMode blend)
 {
     if (command.vertices.size() % 3 != 0) throw ArgumentError("Invalid triangle mesh size");
 
@@ -524,10 +556,10 @@ static void Draw(VulkanContextState& s, const MeshCommand& command)
     uniform.resolution = s.frames.GetResolution();
     uniform.color = ToVulkanColor(command.color);
     const auto& pipelines = s.shared->pipelines;
-    DrawGeometry(s, pipelines.GetCoveragePipeline(), pipelines.GetShapeLayout(), VK_NULL_HANDLE, std::span{command.vertices}, uniform);
+    DrawGeometry(s, pipelines.GetCoveragePipeline(blend), pipelines.GetShapeLayout(), {}, std::span{command.vertices}, uniform);
 }
 
-static void Draw(VulkanContextState& s, const ClearCommand& command)
+static void Draw(VulkanContextState& s, const ClearCommand& command, Canvas::BlendMode)
 {
     VkClearRect clear_rect{};
     clear_rect.rect = ToVulkanRect(command.region);
@@ -555,18 +587,10 @@ void VulkanContext::ExecuteDrawList(std::span<const DrawCommand> commands)
 
                     s.frames.SetScissor(ToVulkanRect(command.scissor));
                 }
-                Draw(s, payload);
+                Draw(s, payload, command.blend);
             },
             command.payload);
     }
-}
-
-static std::uint8_t LinearToSrgb(float value)
-{
-    value = std::clamp(value, 0.0f, 1.0f);
-    if (value <= 0.0031308f) return static_cast<std::uint8_t>(value * 12.92f * 255.0f + 0.5f);
-
-    return static_cast<std::uint8_t>((1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f) * 255.0f + 0.5f);
 }
 
 std::vector<std::uint8_t> VulkanContext::ReadPixels(PixelRegion region) const
@@ -583,79 +607,7 @@ try
 
     if (!PixelRegionFits(region, GetCanvasSize())) throw ArgumentError("ReadPixels region exceeds the canvas");
 
-    auto& device_resources = *s.shared->device_resources;
-    const VkDevice device = device_resources.GetDevice();
-    const VkQueue queue = device_resources.GetSharedQueue();
-    Check(vkQueueWaitIdle(queue), "Cannot wait for the window queue before reading pixels");
-
-    const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * 8;
-    BufferAllocation buffer = CreateBuffer(device_resources.GetPhysicalDevice(), device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-    CommandPoolOwner pool({device});
-    VkCommandPoolCreateInfo pool_ci{};
-    pool_ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_ci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    pool_ci.queueFamilyIndex = device_resources.GetSharedQueueFamily();
-    Check(vkCreateCommandPool(device, &pool_ci, nullptr, pool.Put()), "Cannot create the readback command pool");
-
-    CommandBufferOwner command({device, pool.Get()});
-    VkCommandBufferAllocateInfo command_ci{};
-    command_ci.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    command_ci.commandPool = pool.Get();
-    command_ci.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    command_ci.commandBufferCount = 1;
-    Check(vkAllocateCommandBuffers(device, &command_ci, command.Put()), "Cannot allocate the readback command buffer");
-
-    VkCommandBufferBeginInfo begin{};
-    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    Check(vkBeginCommandBuffer(command, &begin), "Cannot begin the readback command buffer");
-
-    // A presented canvas stays in transfer-source layout after the presentation blit.
-    const auto& canvas = swapchain.GetCanvas();
-    VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.imageOffset = {region.x, region.y, 0};
-    copy.imageExtent = {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height), 1};
-    vkCmdCopyImageToBuffer(command, canvas.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.buffer, 1, &copy);
-    Check(vkEndCommandBuffer(command), "Cannot end the readback command buffer");
-
-    VkFenceCreateInfo fence_ci{};
-    fence_ci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    FenceOwner fence({device});
-    Check(vkCreateFence(device, &fence_ci, nullptr, fence.Put()), "Cannot create the readback fence");
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    const VkCommandBuffer command_buffer = command;
-    submit.pCommandBuffers = &command_buffer;
-    const VkFence readback_fence = fence;
-    Check(vkQueueSubmit(queue, 1, &submit, readback_fence), "Cannot submit the readback command");
-    Check(vkWaitForFences(device, 1, &readback_fence, VK_TRUE, UINT64_MAX), "Cannot wait for the readback fence");
-
-    const auto* source = static_cast<const std::uint16_t*>(buffer.mapped);
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4);
-
-    for (std::size_t index = 0; index < pixels.size(); index += 4)
-    {
-        const float alpha = float(source[index + 3]) / 65535.0f;
-        float red = float(source[index + 0]) / 65535.0f;
-        float green = float(source[index + 1]) / 65535.0f;
-        float blue = float(source[index + 2]) / 65535.0f;
-
-        if (alpha > 0.0f)
-        {
-            red /= alpha;
-            green /= alpha;
-            blue /= alpha;
-        }
-        pixels[index + 0] = LinearToSrgb(red);
-        pixels[index + 1] = LinearToSrgb(green);
-        pixels[index + 2] = LinearToSrgb(blue);
-        pixels[index + 3] = static_cast<std::uint8_t>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
-    }
-    return pixels;
+    return ReadImagePixels(*s.shared->device_resources, swapchain.GetCanvas().image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 8, region);
 }
 catch (const VulkanError& error)
 {

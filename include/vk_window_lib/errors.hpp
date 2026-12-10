@@ -30,7 +30,7 @@ class Error : public std::runtime_error
     std::string cleanup_message_;
 };
 
-// An invalid argument, state, or call order.
+// The call violates an API precondition on arguments, state, call order, or the calling thread.
 class UsageError : public Error
 {
   public:
@@ -38,7 +38,7 @@ class UsageError : public Error
     explicit UsageError(const char* message) : Error(message) {}
 };
 
-// A parameter is invalid or outside its accepted range.
+// General error for an invalid argument value or combination of arguments.
 class ArgumentError : public UsageError
 {
   public:
@@ -54,7 +54,7 @@ class StateError : public UsageError
     explicit StateError(const char* message) : UsageError(message) {}
 };
 
-// The operation requires the thread that owns the window runtime.
+// The operation requires the thread that owns the relevant window runtime or graphics device.
 class ThreadError : public UsageError
 {
   public:
@@ -94,20 +94,20 @@ class GlyphUnavailableError : public FontUsageError
     explicit GlyphUnavailableError(const char* message) : FontUsageError(message) {}
 };
 
-// A texture handle, pixel range, or pixel buffer is invalid.
-class TextureUsageError : public UsageError
+// Texture dimensions, a pixel range or an upload buffer are invalid.
+class TextureUsageError : public ArgumentError
 {
   public:
-    explicit TextureUsageError(const std::string& message) : UsageError(message) {}
-    explicit TextureUsageError(const char* message) : UsageError(message) {}
+    explicit TextureUsageError(const std::string& message) : ArgumentError(message) {}
+    explicit TextureUsageError(const char* message) : ArgumentError(message) {}
 };
 
-// The texture or shader belongs to a different graphics device.
-class DeviceMismatchError : public TextureUsageError
+// The texture, shader or font belongs to a different graphics device.
+class DeviceMismatchError : public UsageError
 {
   public:
-    explicit DeviceMismatchError(const std::string& message) : TextureUsageError(message) {}
-    explicit DeviceMismatchError(const char* message) : TextureUsageError(message) {}
+    explicit DeviceMismatchError(const std::string& message) : UsageError(message) {}
+    explicit DeviceMismatchError(const char* message) : UsageError(message) {}
 };
 
 // The graphics backend cannot complete an operation.

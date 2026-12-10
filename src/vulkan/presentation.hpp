@@ -18,6 +18,14 @@ namespace vk_window_lib
 struct DeviceResources;
 struct VulkanTexture;
 
+typedef std::array<VkDescriptorSet, Shader::max_sources> DrawDescriptorSets;
+
+struct GeometrySlice
+{
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
+};
+
 // Merges consecutive draw commands with identical state while preserving recording order.
 class GeometryBatch
 {
@@ -31,8 +39,9 @@ class GeometryBatch
     // Writes the pending geometry draw to the command buffer and returns the number of draws emitted.
     uint64_t Flush(VkCommandBuffer cmd);
     // Merges vertices that can share one draw, or emits the previous batch. Returns the number of draws written to the command buffer.
-    uint64_t QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, VkBuffer buffer,
-                           VkDeviceSize offset, VkDeviceSize vertex_bytes, uint32_t vertex_count, const void* push, uint32_t push_size);
+    uint64_t QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, VkPipelineLayout layout, const DrawDescriptorSets& descriptors, VkBuffer buffer,
+                           VkDeviceSize offset, VkDeviceSize vertex_bytes, uint32_t vertex_count, const void* push, uint32_t push_size,
+                           GeometrySlice indices = {});
     // Emits the previous batch before changing the scissor and returns the number of draws written to the command buffer.
     uint64_t SetScissor(VkCommandBuffer cmd, VkRect2D next);
 
@@ -41,7 +50,8 @@ class GeometryBatch
     {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
-        VkDescriptorSet descriptor = VK_NULL_HANDLE;
+        DrawDescriptorSets descriptors{};
+        GeometrySlice indices{};
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceSize offset = 0;
         VkDeviceSize bytes = 0;
@@ -54,18 +64,12 @@ class GeometryBatch
     bool scissor_dirty_ = true;
     VkPipeline bound_pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout bound_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSet bound_descriptor_ = VK_NULL_HANDLE;
+    DrawDescriptorSets bound_descriptors_{};
 };
 
 // Rotates in-flight frame slots and manages recording state, draw batching, and synchronization recovery.
 struct FrameScheduler
 {
-    struct VertexSlice
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceSize offset = 0;
-    };
-
     // Rotates in-flight frame slots and manages recording state, draw batching, and synchronization recovery.
     FrameScheduler() = default;
     FrameScheduler(const FrameScheduler&) = delete;
@@ -78,8 +82,8 @@ struct FrameScheduler
     // Changes the target pixel clip of the current frame and counts the draws emitted by the clip change.
     void SetScissor(VkRect2D scissor);
     // Appends a vertex span to the current pipeline batch and records the necessary draw commands.
-    void QueueGeometry(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, VkBuffer buffer, VkDeviceSize offset,
-                       VkDeviceSize bytes, uint32_t count, const void* push, uint32_t push_size);
+    void QueueGeometry(VkPipeline pipeline, VkPipelineLayout layout, const DrawDescriptorSets& descriptors, VkBuffer buffer, VkDeviceSize offset,
+                       VkDeviceSize bytes, uint32_t count, const void* push, uint32_t push_size, GeometrySlice indices = {});
     // Emits the accumulating geometry batch to the current frame command buffer.
     void FlushGeometry();
     // Retains a GPU resource used by this frame until its slot can be recycled safely.
@@ -113,7 +117,7 @@ struct FrameScheduler
     // Reads the physical pixel width and height of this canvas.
     Vec2 GetResolution() const noexcept;
     // Copies vertices into the current frame's staging buffer and returns the resulting buffer slice.
-    VertexSlice AllocateVertices(const DeviceResources& device, const void* data, std::size_t bytes);
+    GeometrySlice AllocateVertices(const DeviceResources& device, const void* data, std::size_t bytes);
 
     // Borrows the command buffer owned by the given frame slot.
     VkCommandBuffer GetCommandBuffer(uint32_t slot) const noexcept;
@@ -218,7 +222,7 @@ struct SwapchainResources
     void AttachWindow(VkInstance instance, GLFWwindow* window);
     // Submits the present request for the current image and updates canvas validity.
     // `full_frame` — Whether the submitted recording covers the whole canvas.
-    Canvas::PresentResult Present(VkQueue queue, bool full_frame);
+    FrameResult Present(VkQueue queue, bool full_frame);
     // Registers a swapchain rebuild request to handle before the next frame acquisition.
     void RequestRebuild() noexcept;
     // Confirms recording started and clears the temporary rebuild flag; a suboptimal acquire defers the surface extent check.

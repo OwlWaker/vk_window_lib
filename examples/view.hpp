@@ -159,43 +159,41 @@ inline void PrepareText(vk_window_lib::Canvas& canvas, const Layout& layout)
 {
     for (const auto& caption : layout.captions)
     {
-        canvas.CacheText(caption.text, caption.size);
+        canvas.CacheText(caption.text, {.size = caption.size});
     }
     for (const auto& button : layout.buttons)
     {
-        if (!button.label.empty()) canvas.CacheText(button.label, button_text_size);
+        if (!button.label.empty()) canvas.CacheText(button.label, {.size = button_text_size});
     }
-    canvas.CacheText(pause_label, button_text_size);
+    canvas.CacheText(pause_label, {.size = button_text_size});
     for (const auto& speed : speeds)
     {
-        canvas.CacheText(speed.label, button_text_size);
+        canvas.CacheText(speed.label, {.size = button_text_size});
     }
-    canvas.CacheText("0123456789", counter_size);
+    canvas.CacheText("0123456789", {.size = counter_size});
 }
 
-inline void DrawCaption(vk_window_lib::Canvas& canvas, const Caption& caption)
+inline void DrawCaption(vk_window_lib::Frame& frame, const Caption& caption)
 {
     const vk_window_lib::Point origin{caption.bounds.x, caption.bounds.GetCenterY() - caption.size / 2};
-    canvas.DrawText(origin, caption.bounds.w, caption.text, caption.color, caption.size, caption.align);
+    frame.DrawText(origin, caption.bounds.w, caption.text, caption.color, {.size = caption.size}, caption.align);
 }
 
-inline void DrawGridBackground(vk_window_lib::Canvas& canvas, const Layout& layout, const vk_window_lib::Texture& background)
+inline void DrawGridBackground(vk_window_lib::Frame& frame, const Layout& layout)
 {
-    canvas.RedrawTexture(background);
     const vk_window_lib::Rect grid{layout.grid.x - layout.panel.x, layout.grid.y - layout.panel.y, layout.grid.w, layout.grid.h};
-    canvas.DrawRoundedRect({0, 0, layout.panel.w, layout.panel.h}, 12, field);
+    frame.DrawRoundedRect({0, 0, layout.panel.w, layout.panel.h}, 12, field);
     for (int x = 0; x <= Board::columns; ++x)
     {
-        canvas.DrawRect({grid.x + x * layout.cell_size, grid.y, 1, grid.h + 1}, lattice);
+        frame.DrawRect({grid.x + x * layout.cell_size, grid.y, 1, grid.h + 1}, lattice);
     }
     for (int y = 0; y <= Board::rows; ++y)
     {
-        canvas.DrawRect({grid.x, grid.y + y * layout.cell_size, grid.w + 1, 1}, lattice);
+        frame.DrawRect({grid.x, grid.y + y * layout.cell_size, grid.w + 1, 1}, lattice);
     }
-    (void)canvas.Present();
 }
 
-inline void DrawCells(vk_window_lib::Canvas& canvas, const Layout& layout, const Board& board, std::optional<Cell> hovered)
+inline void DrawCells(vk_window_lib::Frame& frame, const Layout& layout, const Board& board, std::optional<Cell> hovered)
 {
     for (int y = 0; y < Board::rows; ++y)
     {
@@ -204,14 +202,14 @@ inline void DrawCells(vk_window_lib::Canvas& canvas, const Layout& layout, const
             if (!board.Alive({x, y})) continue;
 
             const auto box = layout.CellBounds({x, y});
-            canvas.DrawRoundedRect({box.x + 1, box.y + 1, box.w - 1, box.h - 1}, 2, live);
+            frame.DrawRoundedRect({box.x + 1, box.y + 1, box.w - 1, box.h - 1}, 2, live);
         }
     }
 
-    if (hovered) canvas.DrawRoundedOutline(layout.CellBounds(*hovered), 2, cell_hover_outline, 1);
+    if (hovered) frame.DrawRoundedOutline(layout.CellBounds(*hovered), 2, cell_hover_outline, 1);
 }
 
-inline void DrawButton(vk_window_lib::Canvas& canvas, const Button& button, const Controls& controls)
+inline void DrawButton(vk_window_lib::Frame& frame, const Button& button, const Controls& controls)
 {
     const bool hot = controls.hovered_button == button.control;
     const bool pressed = hot && controls.pressed == button.control;
@@ -241,19 +239,19 @@ inline void DrawButton(vk_window_lib::Canvas& canvas, const Button& button, cons
 
     else if (PresetFor(button.control) == controls.pattern) fill = preset_selected_fill;
 
-    canvas.DrawRoundedRect(button.bounds, 8, fill, {.color = rule});
+    frame.DrawRoundedRect(button.bounds, 8, fill, {.color = rule});
     if (button.control == Control::Play)
     {
         const float x = button.bounds.x + 23, y = button.bounds.GetCenterY();
         if (controls.playing)
         {
-            canvas.DrawRect({x, y - 5, 3, 10}, play_text);
-            canvas.DrawRect({x + 5, y - 5, 3, 10}, play_text);
+            frame.DrawRect({x, y - 5, 3, 10}, play_text);
+            frame.DrawRect({x + 5, y - 5, 3, 10}, play_text);
         }
 
-        else canvas.DrawTriangle({x, y - 6}, {x + 9, y}, {x, y + 6}, play_text);
+        else frame.DrawTriangle({x, y - 6}, {x + 9, y}, {x, y + 6}, play_text);
     }
-    DrawCaption(canvas, caption);
+    DrawCaption(frame, caption);
 }
 
 class DemoView
@@ -266,55 +264,46 @@ class DemoView
         if (layout.panel.w <= 0 || layout.panel.h <= 0) return false;
 
         auto& canvas = window_.GetCanvas();
-        try
-        {
-            PrepareResources(canvas, layout);
-
-            if (!canvas.Redraw()) return false;
-
-            canvas.DrawRect(layout.divider, rule);
-            canvas.DrawTexture(layout.panel, grid_background_, {.source_pixels = grid_source_pixels_});
-            DrawCells(canvas, layout, board, controls.hovered_cell);
+        PrepareResources(canvas, layout);
+        const auto result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            frame.DrawRect(layout.divider, rule);
+            frame.DrawTexture(layout.panel, grid_background_, {.source_pixels = grid_source_pixels_});
+            DrawCells(frame, layout, board, controls.hovered_cell);
             for (const auto& caption : layout.captions)
             {
-                DrawCaption(canvas, caption);
+                DrawCaption(frame, caption);
             }
-            DrawCaption(canvas, {layout.generation, std::to_string(board.Generation()), counter_size, ink});
-            DrawCaption(canvas, {layout.population, std::to_string(board.Population()), counter_size, ink});
+            DrawCaption(frame, {layout.generation, std::to_string(board.Generation()), counter_size, ink});
+            DrawCaption(frame, {layout.population, std::to_string(board.Population()), counter_size, ink});
             for (const auto& button : layout.buttons)
             {
-                DrawButton(canvas, button, controls);
+                DrawButton(frame, button, controls);
             }
-            return canvas.Present() == vk_window_lib::Canvas::PresentResult::Presented;
-        }
-        catch (...)
-        {
-            canvas.CancelDrawing();
-            throw;
-        }
+        });
+        return result == vk_window_lib::FrameResult::Submitted;
     }
 
   private:
     void PrepareResources(vk_window_lib::Canvas& canvas, const Layout& layout)
     {
         const float scale = window_.GetDisplayScale();
-        const auto source = vk_window_lib::Rect::FromSize(layout.panel.w * scale, layout.panel.h * scale);
+        const vk_window_lib::PixelRect source{0, 0, layout.panel.w * scale, layout.panel.h * scale};
 
         if (scale != prepared_scale_) PrepareText(canvas, layout);
 
-        else if (source.w == grid_source_pixels_.w && source.h == grid_source_pixels_.h) return;
+        else if (source.width == grid_source_pixels_.width && source.height == grid_source_pixels_.height) return;
 
         // Round up the allocation, but sample only the panel's exact extent at fractional display scales.
-        const vk_window_lib::PixelSize pixels{static_cast<int>(std::ceil(source.w)), static_cast<int>(std::ceil(source.h))};
+        const vk_window_lib::PixelSize pixels{static_cast<int>(std::ceil(source.width)), static_cast<int>(std::ceil(source.height))};
         auto texture = window_.GetDevice().CreateRenderTexture(pixels);
-        DrawGridBackground(canvas, layout, texture);
+        (void)canvas.Render(texture, [&](vk_window_lib::Frame& frame) { DrawGridBackground(frame, layout); });
         grid_background_ = std::move(texture);
         grid_source_pixels_ = source;
         prepared_scale_ = scale;
     }
 
     vk_window_lib::Window& window_;
-    vk_window_lib::Texture grid_background_;
-    vk_window_lib::Rect grid_source_pixels_;
+    vk_window_lib::RenderTexture grid_background_;
+    vk_window_lib::PixelRect grid_source_pixels_;
     float prepared_scale_ = 0;
 };

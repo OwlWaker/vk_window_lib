@@ -34,6 +34,7 @@ struct FrameState
         region = new_region;
         scissor = new_region;
         scissor_stack.clear();
+        blend = Canvas::BlendMode::Alpha;
         ResetTransforms();
     }
 
@@ -44,6 +45,7 @@ struct FrameState
         transform_stack.clear();
     }
 
+    Canvas::BlendMode blend = Canvas::BlendMode::Alpha;
     PixelSize size{};
     PixelRegion region{};
     PixelRegion scissor{};
@@ -82,11 +84,11 @@ class Renderer
     // Restores the transform from before the push.
     // Throws UsageError if the transform stack is empty.
     void PopTransform();
-    // Clears the transform stack and restores the identity matrix.
+    // Restores the current matrix to identity while preserving pushed transforms.
     void ResetTransform();
     // Submits the active frame. Recording ends whether it returns or throws.
     // Call only after drawing starts successfully.
-    Canvas::PresentResult Present();
+    FrameResult Present();
     // Cancels the current unsubmitted recording and resets the frame state. Repeated cancellation is safe.
     void Cancel() noexcept;
     // Passes the physical size reported by GLFW to the swapchain.
@@ -96,8 +98,8 @@ class Renderer
     void RequireIdle(std::string_view operation) const;
 
     // Acquires a drawing target for the full frame or the given region when the window can present, and records the background.
-    Canvas::RegionRedrawResult Redraw(Color background, bool visible_and_not_minimized, std::optional<Rect> region);
-    void RedrawTexture(const Texture& target, Color background);
+    BeginFrameResult Redraw(Color background, bool visible_and_not_minimized, std::optional<Rect> region);
+    void RedrawTexture(const RenderTexture& target, Color background);
 
     // Returns the active frame's current affine transform, with translation in logical points.
     Transform2D GetTransform() const;
@@ -105,6 +107,7 @@ class Renderer
   private:
     friend class Window;
     friend class Canvas;
+    friend class Frame;
 
     // Sets up the drawing state and background shared by window and offscreen frames.
     void BeginDrawing(PixelRegion region, bool full, Color background);
@@ -122,15 +125,18 @@ class Renderer
     void RecordCircle(Point center, float radius, Color color, std::optional<float> thickness);
     // Converts the visible triangle area into a target-pixel coverage mesh and appends the command.
     void RecordTriangle(Point first_points, Point second_points, Point third_points, Color color);
+    void RecordNinePatch(Rect destination, const TextureView& texture, const NinePatchOptions& options);
+    void RecordCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness, int segments);
     // Records a round-capped line segment with the given full width.
     void RecordLine(Point from_points, Point to_points, Color color, float thickness_points);
     // Validates the cache of every non-empty line first, then records using horizontal alignment and baseline positions.
     void RecordText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Canvas::Align align,
-                    float line_spacing);
+                    float line_spacing, const Canvas::FontFace* face);
     // Validates the texture, source rectangle and rotation, then records the quad in target pixel space.
-    void RecordTexture(Rect destination_points, const Texture& texture, const Canvas::TextureOptions& options);
-    void RecordShader(Rect destination, const Shader& shader, const Texture* source, const Shader::Parameters& parameters);
-    std::shared_ptr<VulkanTexture> GetSampledTexture(const Texture& texture) const;
+    void RecordTexture(Rect destination_points, const TextureView& texture, const Canvas::TextureOptions& options);
+    void RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices, const std::optional<TextureView>& texture);
+    void RecordShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters);
+    std::shared_ptr<VulkanTexture> GetSampledTexture(const TextureView& texture) const;
     std::array<TextureVertex, 6> MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const;
     // Rounds a framebuffer rectangle and intersects it with the redraw region.
     PixelRegion ClipToFrame(FramebufferRect rect) const;
@@ -156,25 +162,32 @@ class Renderer
 
     // Loads the window's configured font on demand and creates the glyph atlas manager.
     FontRenderer& GetFont();
+    FontRenderer& GetFont(const Canvas::FontFace& face) const;
     // Borrowed by the font and drawing commands; must be destroyed after those members.
     Runtime& runtime_;
     VulkanContext backend_;
     Canvas::Font font_options_;
     std::unique_ptr<FontRenderer> font_;
     std::vector<DrawCommand> commands_;
+    void TrackRead(const std::shared_ptr<VulkanTexture>& texture);
+    void ReleaseReads(std::size_t remaining) noexcept;
+    std::vector<std::shared_ptr<VulkanTexture>> sampling_reads_;
     FrameState frame_;
+    bool in_render_callback_ = false;
 };
 
 template <class Operation, class... Args> void Renderer::RecordDrawing(Operation operation, Args&&... args)
 {
     RequireActiveFrame();
     const auto first_command = commands_.size();
+    const auto first_read = sampling_reads_.size();
     try
     {
         (this->*operation)(std::forward<Args>(args)...);
     }
     catch (const UsageError&)
     {
+        ReleaseReads(first_read);
         commands_.resize(first_command);
         throw;
     }
@@ -197,9 +210,11 @@ struct Window::Impl
 {
     Runtime runtime;
     const bool transparent_framebuffer_;
+    const bool allow_fullscreen_;
     std::unique_ptr<GLFWwindow, DestroyWindow> window;
     Renderer renderer;
     WindowEvents events;
+    std::unique_ptr<void, TouchObserverRelease> touch_observer_;
     Window::SizeLimits size_limits_;
     Window& owner_;
     std::unique_ptr<void, BackdropRelease> backdrop_;
@@ -217,7 +232,7 @@ struct Window::Impl
     Renderer& SynchronizeScale(std::string_view operation);
 
     // Synchronizes the display scale and drawable size, then asks the renderer to begin a frame.
-    Canvas::RegionRedrawResult Redraw(Color background, std::optional<Rect> region = std::nullopt);
+    BeginFrameResult Redraw(Color background, std::optional<Rect> region = std::nullopt);
 
     // Updates the native and library size limits and clamps the current size in windowed mode.
     void ApplySizeLimits(const Window::SizeLimits& limits);

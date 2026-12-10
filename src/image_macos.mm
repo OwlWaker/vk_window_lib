@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
@@ -45,51 +46,75 @@ static void Unpremultiply(std::uint8_t* pixels, std::size_t count)
     }
 }
 
-// Decodes an image file with the system ImageIO.
-// Throws Error if the file cannot be read or decoded.
-DecodedImage LoadImageFile(std::string_view path)
+// Avoid a lossy premultiply/unpremultiply cycle for native straight RGBA8 PNG rows.
+static bool CopyStraightPng(CGImageSourceRef source, CGImageRef image, std::vector<std::uint8_t>& pixels)
 {
-    if (path.empty() || path.find('\0') != std::string_view::npos) throw ArgumentError("Image path must not be empty or contain NUL");
+    const auto type = CGImageSourceGetType(source);
+    const auto space = CGImageGetColorSpace(image);
+    CFStringRef name = nullptr;
 
-    @autoreleasepool
+    if (space) name = CGColorSpaceGetName(space);
+
+    const auto order = CGImageGetBitmapInfo(image) & kCGBitmapByteOrderMask;
+    if (!type || !CFEqual(type, CFSTR("public.png")) || !name || !CFEqual(name, kCGColorSpaceSRGB) || CGImageGetDecode(image) ||
+        CGImageGetBitsPerComponent(image) != 8 || CGImageGetBitsPerPixel(image) != 32 || CGImageGetAlphaInfo(image) != kCGImageAlphaLast ||
+        (order != kCGBitmapByteOrderDefault && order != kCGBitmapByteOrder32Big))
     {
-        CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(path.data()),
-                                                               static_cast<CFIndex>(path.size()), false);
+        return false;
+    }
 
-        if (!url) throw ImageOpenError("Cannot create an image URL");
+    const auto row_size = CGImageGetWidth(image) * 4;
+    const auto stride = CGImageGetBytesPerRow(image);
+    const auto height = CGImageGetHeight(image);
+    const auto provider = CGImageGetDataProvider(image);
 
-        CGImageSourceRef source = CGImageSourceCreateWithURL(url, nullptr);
-        CFRelease(url);
+    if (!provider || stride < row_size) return false;
 
-        if (!source) throw ImageOpenError("Cannot open the image file: " + std::string(path));
+    std::unique_ptr<const __CFData, decltype(&CFRelease)> data(CGDataProviderCopyData(provider), CFRelease);
 
-        std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
-        int orientation = 1;
-        CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
+    if (!data || static_cast<std::size_t>(CFDataGetLength(data.get())) / stride < height) return false;
 
-        if (properties)
-        {
-            CFNumberRef number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
+    const auto* bytes = CFDataGetBytePtr(data.get());
+    for (std::size_t row = 0; row < height; ++row)
+    {
+        std::copy_n(bytes + row * stride, row_size, pixels.data() + row * row_size);
+    }
+    return true;
+}
 
-            if (number) CFNumberGetValue(number, kCFNumberIntType, &orientation);
+static Image DecodeSource(CGImageSourceRef source)
+{
+    std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
+    int orientation = 1;
+    CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
 
-            CFRelease(properties);
-        }
-        CFRelease(source);
+    if (properties)
+    {
+        CFNumberRef number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
 
-        if (!image) throw ImageDecodeError("Cannot decode the image file: " + std::string(path));
+        if (number) CFNumberGetValue(number, kCFNumberIntType, &orientation);
 
-        std::size_t width = CGImageGetWidth(image.get());
-        std::size_t height = CGImageGetHeight(image.get());
+        CFRelease(properties);
+    }
 
-        if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
-            width > static_cast<std::size_t>(INT_MAX) / 4 / height)
-        {
-            throw ImageFormatError("Image dimensions are not supported");
-        }
+    if (!image) throw ImageDecodeError("Cannot decode the image");
 
-        std::vector<std::uint8_t> pixels(width * height * 4);
+    std::size_t width = CGImageGetWidth(image.get());
+    std::size_t height = CGImageGetHeight(image.get());
+
+    if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
+        width > static_cast<std::size_t>(INT_MAX) / 4 / height)
+    {
+        throw ImageFormatError("Image dimensions are not supported");
+    }
+
+    std::vector<std::uint8_t> pixels(width * height * 4);
+    if (!CopyStraightPng(source, image.get(), pixels))
+    {
         CGColorSpaceRef color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+
+        if (!color_space) throw ImageDecodeError("Cannot create the image color space");
+
         const CGBitmapInfo bitmap_info = static_cast<CGBitmapInfo>(static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast) |
                                                                    static_cast<std::uint32_t>(kCGBitmapByteOrder32Big));
         CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, color_space, bitmap_info);
@@ -100,12 +125,82 @@ DecodedImage LoadImageFile(std::string_view path)
         CGContextSetBlendMode(context, kCGBlendModeCopy);
         CGContextDrawImage(context, CGRectMake(0, 0, static_cast<CGFloat>(width), static_cast<CGFloat>(height)), image.get());
         CGContextRelease(context);
-        image.reset();
         Unpremultiply(pixels.data(), pixels.size());
-        ApplyImageOrientation(pixels, width, height, orientation);
+    }
+    ApplyImageOrientation(pixels, width, height, orientation);
 
-        return {PixelSize{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)};
+    return {PixelSize{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)};
+}
+
+Image Image::Load(std::string_view path)
+{
+    @autoreleasepool
+    {
+        if (path.empty() || path.find('\0') != path.npos) throw ArgumentError("Image path must not be empty or contain NUL");
+
+        std::unique_ptr<const __CFURL, decltype(&CFRelease)> url(CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault,
+                                                                                                         reinterpret_cast<const UInt8*>(path.data()),
+                                                                                                         static_cast<CFIndex>(path.size()), false),
+                                                                 CFRelease);
+
+        if (!url) throw ImageOpenError("Cannot create an image URL");
+
+        std::unique_ptr<CGImageSource, decltype(&CFRelease)> source(CGImageSourceCreateWithURL(url.get(), nullptr), CFRelease);
+
+        if (!source) throw ImageOpenError("Cannot open image: " + std::string(path));
+
+        return DecodeSource(source.get());
     }
 }
 
+Image Image::Decode(std::span<const std::uint8_t> encoded)
+{
+    @autoreleasepool
+    {
+        if (encoded.empty() || encoded.size() > LONG_MAX) throw ArgumentError("Invalid encoded image size");
+
+        std::unique_ptr<const __CFData, decltype(&CFRelease)> data(
+            CFDataCreateWithBytesNoCopy(nullptr, encoded.data(), static_cast<CFIndex>(encoded.size()), kCFAllocatorNull), CFRelease);
+
+        if (!data) throw ImageDecodeError("Cannot allocate image data");
+
+        std::unique_ptr<CGImageSource, decltype(&CFRelease)> source(CGImageSourceCreateWithData(data.get(), nullptr), CFRelease);
+
+        if (!source) throw ImageDecodeError("Cannot open encoded image data");
+
+        return DecodeSource(source.get());
+    }
+}
+
+std::vector<std::uint8_t> EncodeImagePng(const Image& image)
+{
+    @autoreleasepool
+    {
+        std::unique_ptr<CGDataProvider, decltype(&CGDataProviderRelease)> provider(
+            CGDataProviderCreateWithData(nullptr, image.rgba8.data(), image.rgba8.size(), nullptr), CGDataProviderRelease);
+        std::unique_ptr<CGColorSpace, decltype(&CGColorSpaceRelease)> color_space(CGColorSpaceCreateWithName(kCGColorSpaceSRGB), CGColorSpaceRelease);
+
+        if (!provider || !color_space) throw ImageError("Cannot allocate the PNG source");
+
+        std::unique_ptr<CGImage, decltype(&CGImageRelease)> bitmap(
+            CGImageCreate(image.size.width, image.size.height, 8, 32, static_cast<std::size_t>(image.size.width) * 4, color_space.get(),
+                          kCGImageAlphaLast, provider.get(), nullptr, false, kCGRenderingIntentDefault),
+            CGImageRelease);
+        std::unique_ptr<__CFData, decltype(&CFRelease)> data(CFDataCreateMutable(nullptr, 0), CFRelease);
+
+        if (!bitmap || !data) throw ImageError("Cannot create the PNG bitmap");
+
+        std::unique_ptr<CGImageDestination, decltype(&CFRelease)> destination(
+            CGImageDestinationCreateWithData(data.get(), CFSTR("public.png"), 1, nullptr), CFRelease);
+
+        if (!destination) throw ImageError("Cannot create the PNG encoder");
+
+        CGImageDestinationAddImage(destination.get(), bitmap.get(), nullptr);
+
+        if (!CGImageDestinationFinalize(destination.get())) throw ImageError("Cannot encode the PNG");
+
+        const auto* bytes = CFDataGetBytePtr(data.get());
+        return {bytes, bytes + CFDataGetLength(data.get())};
+    }
+}
 }

@@ -12,6 +12,7 @@
 
 #include <vk_window_lib/errors.hpp>
 
+#include "geometry.hpp"
 #include "platform.hpp"
 #include "window.hpp"
 
@@ -82,14 +83,6 @@ static bool IsWindowSizeAllowed(int width, int height, const Window::SizeLimits&
     return width == size.width && height == size.height;
 }
 
-static void ValidateTitlebarRegion(const Rect& region)
-{
-    if (!std::isfinite(region.x) || !std::isfinite(region.y) || !std::isfinite(region.w) || !std::isfinite(region.h))
-    {
-        throw ArgumentError("Title bar region must be finite");
-    }
-}
-
 static void ValidateBackdropOptions(const Window::Backdrop& options)
 {
     if (options.material < Window::Backdrop::Material::None || options.material >= Window::Backdrop::Material::Count ||
@@ -132,7 +125,7 @@ static void ValidateWindowOptions(const Window::Options& options)
     {
         throw ArgumentError("Titlebar extensions require a decorated window");
     }
-    ValidateTitlebarRegion(options.titlebar_region);
+    RequireRegion(options.titlebar_region);
     ValidateBackdropOptions(options.backdrop);
 
     if (!options.transparent && options.backdrop.material != Window::Backdrop::Material::None)
@@ -185,7 +178,7 @@ static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Windo
 }
 
 Window::Impl::Impl(Window& owner, const Window::Options& options)
-    : transparent_framebuffer_(options.transparent), window(CreateNativeWindow(options)),
+    : transparent_framebuffer_(options.transparent), allow_fullscreen_(options.allow_fullscreen), window(CreateNativeWindow(options)),
       renderer(window.get(), transparent_framebuffer_, options.vsync, options.font, options.device, runtime),
       events(window.get(), options.event_queue_capacity), size_limits_(options.size_limits), owner_(owner)
 {
@@ -196,6 +189,7 @@ void Window::Impl::ConfigureNativeWindow(const Window::Options& options)
     // Applying initial attributes may trigger callbacks synchronously; Window already owns the implementation object at this point.
     events.BindNativeCallbacks();
     ConfigureWindowStyle(window.get(), options);
+    touch_observer_ = ObserveNativeTouchInput(window.get());
     events.SetTitlebarRegion(options.titlebar_region);
     SetWindowContentSize(window.get(), options.width, options.height);
     ApplySizeLimits(options.size_limits);
@@ -235,7 +229,7 @@ void Window::Impl::Show(bool activate)
 {
     if (activate && owner_.IsMinimized()) CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, window.get());
 
-    // Temporarily override GLFW's FOCUS_ON_SHOW so Show(false) does not steal focus.
+    // Temporarily override GLFW's FOCUS_ON_SHOW to implement the requested activation policy.
     const int previous_focus = CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window.get(), GLFW_FOCUS_ON_SHOW);
     try
     {
@@ -285,13 +279,9 @@ Renderer& Window::Impl::SynchronizeScale(std::string_view operation)
     return renderer;
 }
 
-Canvas::RegionRedrawResult Window::Impl::Redraw(Color background, std::optional<Rect> region)
+BeginFrameResult Window::Impl::Redraw(Color background, std::optional<Rect> region)
 {
-    std::string_view operation = "Redraw";
-
-    if (region) operation = "RedrawRegion";
-
-    auto& target = SynchronizeScale(operation);
+    auto& target = SynchronizeScale("Render");
     const bool visible_and_not_minimized = owner_.IsVisible() && !owner_.IsMinimized();
 
     if (visible_and_not_minimized) SynchronizeDrawableSize();
@@ -314,6 +304,12 @@ Window::~Window()
     if (!impl_->runtime.IsMainThread())
     {
         std::fputs("vk_window_lib: Destroy Window on the thread that created it.\n", stderr);
+        std::terminate();
+    }
+
+    if (impl_->renderer.in_render_callback_)
+    {
+        std::fputs("vk_window_lib: Destroy Window after its Render callback returns.\n", stderr);
         std::terminate();
     }
 
@@ -359,11 +355,16 @@ void Window::RequestClose()
     impl_->events.RequestClose();
 }
 
-void Window::Show(bool activate)
+void Window::Show()
 {
-    impl_->runtime.RequireMainThread();
     impl_->renderer.RequireIdle("Show");
-    impl_->Show(activate);
+    impl_->Show(true);
+}
+
+void Window::ShowWithoutActivating()
+{
+    impl_->renderer.RequireIdle("ShowWithoutActivating");
+    impl_->Show(false);
 }
 
 void Window::Hide()
@@ -443,6 +444,89 @@ bool Window::IsFullscreen() const
 {
     impl_->runtime.RequireMainThread();
     return impl_->IsFullscreen();
+}
+
+void Window::SetFullscreen(bool enabled)
+{
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("SetFullscreen");
+
+    if (enabled && !impl_->allow_fullscreen_) throw StateError("This window does not allow fullscreen");
+
+    if (IsFullscreen() == enabled) return;
+
+    std::size_t index = 0;
+
+    if (enabled) index = GetDisplayIndex();
+
+    SetNativeWindowFullscreen(impl_->window.get(), index, enabled);
+    impl_->SynchronizeDrawableSize();
+}
+
+std::size_t Window::GetDisplayIndex() const
+{
+    impl_->runtime.RequireMainThread();
+    const auto displays = QueryNativeDisplays();
+
+    if (displays.empty()) throw WindowError("No display is connected");
+
+    const auto position = GetPosition();
+    int width = 0, height = 0;
+    GetWindowContentSize(impl_->window.get(), width, height);
+    const double scale = GetScreenCoordinateScale();
+    const double right = position.x + width / scale, bottom = position.y + height / scale;
+    double best_area = 0;
+    std::size_t best = 0;
+    for (std::size_t i = 0; i < displays.size(); ++i)
+    {
+        const auto bounds = displays[i].bounds;
+        const auto w = std::min(right, double(bounds.x) + bounds.w) - std::max(position.x, bounds.x);
+        const auto h = std::min(bottom, double(bounds.y) + bounds.h) - std::max(position.y, bounds.y);
+
+        if (w <= 0 || h <= 0) continue;
+
+        if (w * h > best_area)
+        {
+            best = i;
+            best_area = w * h;
+        }
+    }
+    return best;
+}
+
+void Window::SetDisplay(std::size_t index)
+{
+    impl_->runtime.RequireMainThread();
+    impl_->renderer.RequireIdle("SetDisplay");
+    impl_->RequireWindowed();
+    const auto displays = QueryNativeDisplays();
+
+    if (index >= displays.size()) throw ArgumentError("Invalid display index");
+
+    const auto area = displays[index].work_area;
+    const double scale = GetScreenCoordinateScale();
+    const bool maximized = IsMaximized();
+
+    if (maximized || IsMinimized()) Restore();
+
+    // The client size in native coordinates may change while moving between monitors with different scales.
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        int w = 0, h = 0;
+        GetWindowContentSize(impl_->window.get(), w, h);
+        const auto left = std::round((double(area.x) + area.w * 0.5) * scale - w * 0.5);
+        const auto top = std::round((double(area.y) + area.h * 0.5) * scale - h * 0.5);
+        if (left < std::numeric_limits<int>::min() || left > std::numeric_limits<int>::max() || top < std::numeric_limits<int>::min() ||
+            top > std::numeric_limits<int>::max())
+        {
+            throw WindowError("Display center exceeds the native window coordinate range");
+        }
+        SetNativeClientPosition(impl_->window.get(), static_cast<int>(left), static_cast<int>(top));
+    }
+
+    if (maximized) Maximize();
+
+    impl_->SynchronizeDrawableSize();
 }
 
 void Window::SetFloating(bool enabled)
@@ -569,24 +653,7 @@ void Window::SetLiveResizeCallback(std::function<void()> callback)
 {
     impl_->runtime.RequireMainThread();
 
-    if (!callback)
-    {
-        impl_->events.SetLiveResizeCallback({});
-        return;
-    }
-
-    // A callback may start a frame and then throw. Cancel that frame before the native event layer defers the error.
-    impl_->events.SetLiveResizeCallback([this, callback = std::move(callback)] {
-        try
-        {
-            callback();
-        }
-        catch (...)
-        {
-            impl_->renderer.Cancel();
-            throw;
-        }
-    });
+    impl_->events.SetLiveResizeCallback(std::move(callback));
 }
 
 void Window::SetTitle(std::string_view title)
@@ -601,7 +668,7 @@ void Window::SetTitle(std::string_view title)
 void Window::SetTitlebarRegion(Rect region)
 {
     impl_->runtime.RequireMainThread();
-    ValidateTitlebarRegion(region);
+    RequireRegion(region);
     impl_->events.SetTitlebarRegion(region);
 }
 

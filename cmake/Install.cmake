@@ -10,6 +10,8 @@ install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
 install(FILES "${PROJECT_SOURCE_DIR}/deps/glfw/LICENSE.md"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/vk_window_lib"
     RENAME GLFW-LICENSE.md)
+install(FILES "${PROJECT_SOURCE_DIR}/deps/miniaudio/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/vk_window_lib" RENAME miniaudio-LICENSE.txt)
 # Locate the exported targets relative to the installed config file so the install tree stays relocatable.
 configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/vk_window_libConfig.cmake.in"

@@ -2,7 +2,7 @@
 
 English · [中文](#中文)
 
-A C++20 library for drawing into native windows on macOS and Windows. Each window exposes a canvas for shapes, UTF-8 text and images, and an input interface for events. Rendering uses MoltenVK on macOS and the Vulkan loader on Windows. The desktop example uses these interfaces to run Conway’s Game of Life on a grid with wraparound edges. It draws the static grid into a render texture and reuses it as the cells evolve.
+A C++20 library for drawing into native windows on macOS and Windows. Pass a drawing function to `Canvas::Render` to draw shapes, UTF-8 text and images on a window or a `RenderTexture`. Each window provides an ordered event queue and an input snapshot updated by `Application::PumpEvents`. Rendering uses MoltenVK on macOS and the Vulkan loader on Windows. The desktop example uses these interfaces to run Conway’s Game of Life on a grid with wraparound edges. It draws the static grid into a render texture and reuses it as the cells evolve.
 
 ### Run Game of Life
 
@@ -36,19 +36,19 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 0.5 CONFIG REQUIRED)
+find_package(vk_window_lib 1.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
 [API reference](docs/API.md)
 
-Project code is distributed under the [zlib license](LICENSE). The bundled GLFW sources carry the [GLFW license](deps/glfw/LICENSE.md).
+Project code is distributed under the [zlib license](LICENSE). The bundled GLFW sources carry the [GLFW license](deps/glfw/LICENSE.md). Bundled audio uses [miniaudio 0.11.23](deps/miniaudio/LICENSE).
 
 ## 中文
 
 [English](#vk-window-lib) · 中文
 
-这是一个用于 macOS 和 Windows 原生窗口的 C++20 二维绘图库。每个窗口通过画布绘制图形、UTF-8 文字和图像，通过输入接口读取事件。macOS 通过 MoltenVK 渲染，Windows 通过 Vulkan 加载器渲染。桌面示例使用这些接口，在上下、左右边缘相连的网格上运行康威生命游戏。示例将静态网格绘制到渲染纹理，细胞演化时复用这张纹理。
+这是一个用于 macOS 和 Windows 原生窗口的 C++20 二维绘图库。把绘制函数传给 `Canvas::Render`，即可在窗口或 `RenderTexture` 上绘制图形、UTF-8 文字和图像。每个窗口提供按顺序排列的事件队列，以及由 `Application::PumpEvents` 更新的输入快照。macOS 通过 MoltenVK 渲染，Windows 通过 Vulkan 加载器渲染。桌面示例使用这些接口，在上下、左右边缘相连的网格上运行康威生命游戏。示例将静态网格绘制到渲染纹理，细胞演化时复用这张纹理。
 
 ### 运行生命游戏
 
@@ -82,10 +82,10 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 0.5 CONFIG REQUIRED)
+find_package(vk_window_lib 1.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
 [API 文档](docs/API.md#中文)
 
-项目代码采用 [zlib 许可证](LICENSE)。随库编译的 GLFW 使用 [GLFW 许可证](deps/glfw/LICENSE.md)。
+项目代码采用 [zlib 许可证](LICENSE)。随库编译的 GLFW 使用 [GLFW 许可证](deps/glfw/LICENSE.md)。音频使用 [miniaudio 0.11.23](deps/miniaudio/LICENSE)。

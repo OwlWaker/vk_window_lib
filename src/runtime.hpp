@@ -5,10 +5,38 @@
 #include <memory>
 #include <optional>
 
+#include <vk_window_lib/application.hpp>
+
 namespace vk_window_lib
 {
 class WindowEvents;
 struct VulkanSharedResources;
+
+// Native event dispatch must not replace input snapshots while any drawing callback is on the stack.
+class RenderCallbackScope
+{
+  public:
+    explicit RenderCallbackScope(bool& recording) noexcept : recording_(recording)
+    {
+        recording_ = true;
+        ++depth_;
+    }
+    ~RenderCallbackScope()
+    {
+        --depth_;
+        recording_ = false;
+    }
+    RenderCallbackScope(const RenderCallbackScope&) = delete;
+    RenderCallbackScope& operator=(const RenderCallbackScope&) = delete;
+    static bool IsActive() noexcept
+    {
+        return depth_ != 0;
+    }
+
+  private:
+    bool& recording_;
+    inline static thread_local unsigned depth_ = 0;
+};
 
 // Owns the GLFW runtime shared by all Application and Window instances.
 class Runtime
@@ -25,6 +53,7 @@ class Runtime
     void UnregisterWindow(WindowEvents& events) noexcept;
     // Pumps GLFW events, publishes input for all windows and finally reports the first pending exception.
     void PumpEventsAndPublishInput() const;
+    std::span<const Application::GamepadSnapshot> GetGamepadSnapshots() const;
     // Waits for GLFW events; an empty timeout means no time limit. Waiting never publishes snapshots.
     void WaitEvents(std::optional<double> timeout) const;
     // Rejects event loop calls from threads other than the creator.

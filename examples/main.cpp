@@ -36,7 +36,7 @@ class Demo
             Handle(*event);
         }
 
-        if (input.IsMouseButtonUp(vk_window_lib::Input::MouseButton::Left)) EndGesture();
+        if (!input.GetSnapshot().GetState(vk_window_lib::Input::MouseButton::Left).down) EndGesture();
 
         SyncPointer();
 
@@ -74,6 +74,11 @@ class Demo
     void LiveResize()
     {
         Resize(window_.GetSize());
+        const auto& input = window_.GetInput();
+
+        if (input.QueryHoveredNow()) MovePointer(input.QueryMousePositionNow());
+
+        else MovePointer({-1, -1});
 
         if (window_.IsVisible() && !window_.IsMinimized()) Paint();
     }
@@ -84,7 +89,6 @@ class Demo
 
         layout_ = Layout(size);
         EndGesture();
-        SyncPointer();
         dirty_ = true;
     }
 
@@ -169,7 +173,7 @@ class Demo
     {
         const auto& input = window_.GetInput();
 
-        if (input.IsHovered()) MovePointer(input.GetMousePosition());
+        if (input.GetSnapshot().IsHovered()) MovePointer(input.GetSnapshot().GetMousePosition());
 
         else MovePointer({-1, -1});
     }

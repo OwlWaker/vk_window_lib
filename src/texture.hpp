@@ -5,20 +5,12 @@
 #include <string_view>
 #include <vector>
 
-#include <vk_window_lib/types.hpp>
+#include <vk_window_lib/image.hpp>
 
 namespace vk_window_lib
 {
-struct DecodedImage
-{
-    // Pixel dimensions of the image.
-    PixelSize size;
-    // Straight-alpha RGBA8 pixels with the origin at the top-left.
-    std::vector<std::uint8_t> rgba8;
-};
-
 void ApplyImageOrientation(std::vector<std::uint8_t>& pixels, std::size_t& width, std::size_t& height, int orientation);
-DecodedImage LoadImageFile(std::string_view path);
+std::vector<std::uint8_t> EncodeImagePng(const Image& image);
 
 class GraphicsDevice;
 struct VulkanSharedResources;
@@ -34,7 +26,7 @@ struct DeviceAccess
 };
 }
 
-class Texture;
+class TextureView;
 struct VulkanTexture;
 
 namespace detail
@@ -42,7 +34,7 @@ namespace detail
 // Bridges the public Texture handle to its private backend resource.
 struct TextureAccess
 {
-    static std::shared_ptr<VulkanTexture> GetResource(const Texture& texture);
+    static std::shared_ptr<VulkanTexture> GetResource(const TextureView& texture);
 };
 }
 }

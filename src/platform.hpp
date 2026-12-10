@@ -1,7 +1,9 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
+#include <vk_window_lib/application.hpp>
 #include <vk_window_lib/types.hpp>
 #include <vk_window_lib/window.hpp>
 
@@ -19,6 +21,8 @@ void SetNativeSizeLimits(GLFWwindow* window, const Window::SizeLimits& limits);
 
 // Queries the native fullscreen state.
 bool IsNativeWindowFullscreen(GLFWwindow* window);
+std::vector<Application::Display> QueryNativeDisplays();
+void SetNativeWindowFullscreen(GLFWwindow* window, std::size_t display_index, bool enabled);
 // Determines whether native interactive resizing is active.
 bool IsNativeWindowLiveResizing(GLFWwindow* window);
 
@@ -35,6 +39,12 @@ Color GetNativeWindowBackground(GLFWwindow* window);
 float GetNativeDisplayScale(GLFWwindow* window);
 // Processes a custom title bar press. Returns true when native dragging consumed the release.
 bool HandleNativeTitlebarPress(GLFWwindow* window);
+
+struct TouchObserverRelease
+{
+    void operator()(void* observer) const noexcept;
+};
+std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* window);
 
 // Releases an owned native backdrop view on platforms that use one.
 struct BackdropRelease

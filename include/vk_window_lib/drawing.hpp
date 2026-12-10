@@ -1,13 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <vk_window_lib/color_palette.hpp>
-#include <vk_window_lib/shader.hpp>
+#include <vk_window_lib/texture.hpp>
 #include <vk_window_lib/types.hpp>
 
 // Windows headers may define DrawText as an alias for the Win32 GDI function.
@@ -19,8 +22,36 @@
 
 namespace vk_window_lib
 {
-class Texture;
 class Window;
+class Frame;
+struct TextFont;
+
+enum class FrameResult
+{
+    Submitted,
+    Empty,
+    Retry,
+    NeedsFullRedraw,
+    Cancelled
+};
+
+struct WindowFrameOptions
+{
+    std::optional<Rect> region{};
+    std::optional<Color> background{};
+};
+
+struct PatchInsets
+{
+    float left = 0, top = 0, right = 0, bottom = 0;
+};
+
+struct NinePatchOptions
+{
+    std::optional<PixelRect> source_pixels{};
+    PatchInsets insets{};
+    Color tint = color_white;
+};
 
 // Records frames and prepares text for one window.
 class Canvas
@@ -36,22 +67,6 @@ class Canvas
         uint64_t recorded_draws = 0;
         // Total pixels covered by recorded canvas-to-swapchain conversions.
         uint64_t presentation_copy_pixels = 0;
-    };
-
-    enum class RegionRedrawResult
-    {
-        Started,         // Draw the region, then present or cancel the frame.
-        Empty,           // The requested region covers no pixels.
-        NeedsFullRedraw, // Redraw the complete window to establish its contents.
-        Retry            // Keep the request until the window can draw again.
-    };
-
-    enum class PresentResult
-    {
-        // The queue accepted the window or render texture frame.
-        Presented,
-        // The swapchain was out of date. Start a new full redraw when the window can draw again.
-        Retry
     };
 
     // Controls how each line's layout width is placed within the horizontal region.
@@ -84,6 +99,21 @@ class Canvas
         float width = 1.0f;
     };
 
+    // Captured for each draw. All three modes operate in linear color space.
+    enum class BlendMode
+    {
+        Alpha,
+        Additive,
+        Multiply
+    };
+
+    struct Vertex2D
+    {
+        Point position{};
+        Point uv{};
+        Color color = color_white;
+    };
+
     enum class Filter
     {
         Linear,
@@ -93,7 +123,7 @@ class Canvas
     struct TextureOptions
     {
         // An empty source selects the entire texture.
-        std::optional<Rect> source_pixels{};
+        std::optional<PixelRect> source_pixels{};
         float rotation_degrees = 0.0f;
         Filter filter = Filter::Linear;
         Color tint = color_white;
@@ -110,6 +140,22 @@ class Canvas
         bool eager = false;
     };
 
+    // Copies share a font and its explicit glyph cache on the creating graphics device.
+    class FontFace
+    {
+      public:
+        FontFace(const FontFace&) noexcept = default;
+        FontFace& operator=(const FontFace&) noexcept = default;
+        GraphicsDevice GetDevice() const noexcept;
+
+      private:
+        friend class Canvas;
+        friend class Renderer;
+        struct Impl;
+        explicit FontFace(std::shared_ptr<Impl> impl);
+        std::shared_ptr<Impl> impl_;
+    };
+
     // Single-line measurements in logical points.
     struct TextMetrics
     {
@@ -121,53 +167,67 @@ class Canvas
         float ink_bottom = 0.0f;
     };
 
-    // Begins a full redraw with the native window background resolved for its current appearance.
-    bool Redraw();
-
-    // Attempts to begin a full-frame draw, resetting transform and clipping and compositing the background.
-    // Returns true on success, after which Present or CancelDrawing must be called; false when drawing is temporarily unavailable.
-    bool Redraw(Color background);
-
-    // Begins a full offscreen frame on a render texture from this device, using the window's logical point scale and glyph cache.
-    // Present submits it for sampling without presenting the window. CancelDrawing preserves the last submitted texture contents.
-    void RedrawTexture(const Texture& target, Color background = color_transparent);
-
-    // Begins a partial redraw with the same native background used by Redraw().
-    [[nodiscard]] RegionRedrawResult RedrawRegion(Rect region);
-
-    // Redraws one rectangle in window logical coordinates, filling the background and preserving previously presented pixels outside the region.
-    [[nodiscard]] RegionRedrawResult RedrawRegion(Rect region, Color background);
-
-    // Submits the active frame. Recording ends whether this returns or throws.
-    // Call after a successful Redraw, RedrawRegion or RedrawTexture. Offscreen submission returns Presented.
-    [[nodiscard]] PresentResult Present();
-
-    // Aborts unsubmitted drawing. Safe while idle. Cancelling a window frame may require a full Redraw before the next RedrawRegion.
-    // Cancelling a texture frame preserves its last submitted pixels.
-    void CancelDrawing() noexcept;
-
-    // Queries the health of the Vulkan drawing backend and its resources.
+    // Calls draw synchronously at most once. Normal return submits; an escaping exception cancels and propagates.
+    [[nodiscard]] FrameResult Render(const std::function<void(Frame&)>& draw);
+    [[nodiscard]] FrameResult Render(const WindowFrameOptions& options, const std::function<void(Frame&)>& draw);
+    [[nodiscard]] FrameResult Render(const RenderTexture& target, const std::function<void(Frame&)>& draw);
+    [[nodiscard]] FrameResult Render(const RenderTexture& target, Color background, const std::function<void(Frame&)>& draw);
     bool IsDrawingUsable() const noexcept;
+
+    FontFace LoadFont(std::string_view path, int atlas_size = 1024);
+    void CacheText(std::string_view text, const TextFont& font);
+    void RemoveTextCache(std::string_view text, const TextFont& font);
+    bool IsFontCached(std::string_view text, const TextFont& font);
+    TextMetrics MeasureText(std::string_view text, const TextFont& font, bool include_ink = false);
+
+    // The window canvas extent in physical pixels. Readback requires an idle, previously presented window canvas.
+    PixelSize GetCanvasSize() const;
+    Image ReadPixels(PixelRegion region) const;
+    Image ReadPixels() const;
+    Stats GetStats() const;
+
+  private:
+    friend class Window;
+    explicit Canvas(Window& window) noexcept : window_(window) {}
+    FrameResult DrawFrame(const std::function<void(Frame&)>& draw);
+    Window& window_;
+};
+
+// Font selection shared by cache management, measurement and drawing. An absent face selects the window font.
+struct TextFont
+{
+    float size = 16;
+    std::optional<Canvas::FontFace> face{};
+};
+
+// Borrowed recording context, valid only inside the synchronous Render callback.
+class Frame
+{
+  public:
+    Frame(const Frame&) = delete;
+    Frame& operator=(const Frame&) = delete;
+    void Cancel();
+    PixelSize GetPixelSize() const;
 
     // Clears the intersection of the given logical region and this frame's redraw region to transparent black.
     // Ignores the current transform and user clipping.
-    void ClearRect(Rect rect);
+    void ClearTargetRegion(Rect rect);
 
     // Fills the entire rectangle and composites an optional inward border over the fill.
     // An explicit border color defaults to one logical point wide.
-    void DrawRect(Rect rect, Color fill, Border border = {color_transparent, 0});
+    void DrawRect(Rect rect, Color fill, Canvas::Border border = {color_transparent, 0});
 
     // Draws the rectangle's four corners with the same radius. Radius and border width are measured in logical points.
-    void DrawRoundedRect(Rect rect, float radius, Color fill, Border border = {color_transparent, 0});
+    void DrawRoundedRect(Rect rect, float radius, Color fill, Canvas::Border border = {color_transparent, 0});
 
     // Draws a rectangle with individually specified corner radii, including an optional inward border.
-    void DrawRoundedRect(Rect rect, CornerRadii radii, Color fill, Border border = {color_transparent, 0});
+    void DrawRoundedRect(Rect rect, Canvas::CornerRadii radii, Color fill, Canvas::Border border = {color_transparent, 0});
 
     // Draws the rectangle's inner outline with the same corner radius.
     void DrawRoundedOutline(Rect rect, float radius, Color color, float thickness = 1);
 
     // Draws the rectangle's inner outline with four independent corner radii.
-    void DrawRoundedOutline(Rect rect, CornerRadii radii, Color color, float thickness = 1);
+    void DrawRoundedOutline(Rect rect, Canvas::CornerRadii radii, Color color, float thickness = 1);
 
     // Draws a filled circle in the active frame. Center and radius retain logical subpixel precision.
     // Throws UsageError if the radius is negative or cannot participate in effective drawing.
@@ -179,47 +239,28 @@ class Canvas
     // Draws an antialiased triangle based on destination pixel area coverage. Collinear vertices produce no shape.
     void DrawTriangle(Point a, Point b, Point c, Color color);
 
+    // Draws triangles from logical positions, normalized UVs, and interpolated vertex colors. Empty indices select consecutive vertex triples.
+    // Optional textures use linear filtering. The draw copies all vertices and indices and retains its texture.
+    void DrawMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices = {},
+                    const std::optional<TextureView>& texture = std::nullopt);
+
+    // Selects the blend mode for subsequent draws in the active frame. Each new frame starts in Alpha mode.
+    void SetBlendMode(Canvas::BlendMode mode);
+    Canvas::BlendMode GetBlendMode() const;
+
     // Draws a round-capped line segment in logical points. Identical endpoints produce a round dot.
     // `thickness` — Full width between both sides of the segment.
     void DrawLine(Point from, Point to, Color color, float thickness = 1);
 
-    // Prepares, outside a frame, the code points, layout glyphs, and horizontal subpixel phase for a whole UTF-8 text run.
-    // Glyphs prepared at the same pixel size can be reused by other runs that require the same glyph keys.
-    // `font_size` — Logical font size, converted to an integer pixel font size using the current display scale.
-    // Throws FontUsageError if the pixel font size is outside the allowed range, or the font lacks required glyphs.
-    // Atlas pages are added as needed. Throws FontCapacityError if a glyph exceeds the page size or the font face limit is reached.
-    // Existing glyphs stay cached.
-    void CacheText(std::string_view text, float font_size);
-
-    // Removes cached codepoints and shaped glyph keys for the given logical font size, outside a frame. Other text sharing those keys is affected
-    // too.
-    void RemoveTextCache(std::string_view text, float font_size);
-
-    // Checks, outside a frame, the code points and layout glyphs required by the whole text.
-    // Returns true when the cache is complete. Empty text is also true when the font size is valid.
-    bool IsFontCached(std::string_view text, float font_size);
-
-    // Measures a single line outside a frame. Requesting ink bounds requires CacheText first.
-    TextMetrics MeasureText(std::string_view text, float font_size, bool include_ink = false);
-
-    // Draws UTF-8 text using pre-cached glyphs, splitting lines on LF or CRLF.
-    // Each line is aligned within alignment_width logical points starting at top_left.x. The first line starts at top_left.y.
-    // `font_size` — Must correspond to the logical font size used when the glyphs were prepared.
-    // `align` — Horizontal alignment of each line.
-    // `line_spacing` — Positive ratio of adjacent baseline spacing to the line height.
-    // Throws FontUsageError before any text command is recorded when the whole text run has missing glyphs.
-    void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, float font_size, Align align = Align::Left,
-                  float line_spacing = 1);
-
-    // Shades a logical rectangle in the active frame. An omitted source samples as opaque white.
-    void DrawShader(Rect destination, const Shader& shader, const Texture* source = nullptr, const Shader::Parameters& parameters = {});
-
-    // Draws the entire texture with linear filtering and a white tint.
-    void DrawTexture(Rect destination, const Texture& texture);
-
-    // Draws a texture into a logical rectangle. Source coordinates are in pixels, and rotation is clockwise around the destination center.
-    void DrawTexture(Rect destination, const Texture& texture, const TextureOptions& options);
-
+    void DrawNinePatch(Rect destination, const TextureView& texture, const NinePatchOptions& options);
+    void DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness = 1, int segments = 32);
+    // Validates the glyphs for all lines before recording this run.
+    void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, const TextFont& font,
+                  Canvas::Align align = Canvas::Align::Left, float line_spacing = 1);
+    void DrawShader(Rect destination, const Shader& shader, const Shader::Parameters& parameters = {});
+    void DrawShader(Rect destination, const Shader& shader, const TextureView& source, const Shader::Parameters& parameters = {});
+    void DrawShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters = {});
+    void DrawTexture(Rect destination, const TextureView& texture, const Canvas::TextureOptions& options = {});
     // Right-multiplies a local transform onto the current matrix in the active frame. Translation components are in logical points.
     void PushTransform(const Transform2D& transform);
 
@@ -227,7 +268,7 @@ class Canvas
     // Throws UsageError if the transform stack is empty.
     void PopTransform();
 
-    // Clears the transform stack and restores the identity matrix.
+    // Restores the current transform to identity. Saved transforms remain available.
     void ResetTransform();
 
     // Reads the active frame's current affine transform, with translation expressed in logical points.
@@ -246,22 +287,10 @@ class Canvas
     // Restores the current clipping region to this frame's redraw region; pushed regions can still be restored.
     void ClearScissor();
 
-    // Reads the active render texture's physical extent, or the window canvas extent outside a texture frame.
-    PixelSize GetCanvasSize() const;
-
-    // Reads back the window canvas outside a frame as top-left-origin straight sRGB RGBA8.
-    // `region` — Canvas physical pixel region, which must lie entirely inside GetCanvasSize().
-    // Throws UsageError if the window is drawing, no frame has been presented yet, or the region is out of bounds.
-    std::vector<std::uint8_t> ReadPixels(PixelRegion region) const;
-
-    // Reads cumulative drawing and presentation statistics for this window.
-    Stats GetStats() const;
-
   private:
-    friend class Window;
-    explicit Canvas(Window& window) noexcept : window_(window) {}
-
-    Window& window_;
+    friend class Canvas;
+    explicit Frame(Renderer& renderer) noexcept : renderer_(renderer) {}
+    Renderer& renderer_;
 };
 }
 

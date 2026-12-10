@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -13,6 +14,9 @@ namespace vk_window_lib
 {
 class Shader;
 class Texture;
+class TextureView;
+class RenderTexture;
+struct Image;
 class Renderer;
 struct VulkanShader;
 
@@ -63,15 +67,14 @@ class GraphicsDevice
     std::uint64_t GetGeneration() const noexcept;
     // Determines whether two handles reference the same device.
     bool IsSameDevice(const GraphicsDevice& other) const noexcept;
-    // Determines whether this device is usable and the texture was created by the same device.
-    bool CanUse(const Texture& texture) const noexcept;
-    // Checks that this device is usable and owns the compiled shader.
-    bool CanUse(const Shader& shader) const noexcept;
+    // Checks resource ownership and sampling readiness on the device thread.
+    bool CanSample(const TextureView& texture) const;
 
+    Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const;
     // Creates an RGBA8 sRGB texture on the device and submits a pixel upload.
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const;
     // Creates a single-level drawing target in physical pixels. Submit its first frame before sampling it.
-    Texture CreateRenderTexture(PixelSize size) const;
+    RenderTexture CreateRenderTexture(PixelSize size) const;
     // Compiles GLSL shade() and optional vertex() functions for DrawShader on this device.
     Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const;
     // Decodes an image file and creates a texture on the device.
@@ -92,6 +95,8 @@ class GraphicsDevice
 class Shader
 {
   public:
+    static constexpr std::size_t max_sources = 4;
+
     // Four GLSL vec4 values, copied into each draw command.
     typedef std::array<std::array<float, 4>, 4> Parameters;
 

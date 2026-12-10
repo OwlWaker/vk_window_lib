@@ -156,6 +156,8 @@ void RequireRadii(Canvas::CornerRadii radii)
     RequireFinite(radii.top_right);
     RequireFinite(radii.bottom_right);
     RequireFinite(radii.bottom_left);
+
+    if (std::min({radii.top_left, radii.top_right, radii.bottom_left, radii.bottom_right}) < 0) throw ArgumentError("Negative corner radius");
 }
 
 void RequireRect(Rect rect)
@@ -172,7 +174,7 @@ void RequireRegion(Rect rect)
 {
     RequireRect(rect);
 
-    if (rect.w < 0 || rect.h < 0) throw ArgumentError("Drawing regions require non-negative size");
+    if (rect.w < 0 || rect.h < 0) throw ArgumentError("Rectangle width and height must be nonnegative");
 }
 
 void RequireColor(Color color)

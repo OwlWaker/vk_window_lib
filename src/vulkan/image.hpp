@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "vulkan/common.hpp"
 
@@ -43,9 +44,19 @@ struct VulkanTexture
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     // Set from the start of offscreen recording until its submission or cancellation on the owning thread.
     bool recording = false;
+    // Number of unsubmitted sampling references in all renderers on the owner thread.
+    std::size_t pending_reads = 0;
+    bool CanSample() const noexcept
+    {
+        return !recording && layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
     // Number of mip levels in the image view, at least one.
     std::uint32_t mip_levels = 1;
 };
+
+// Synchronously copies the base mip and restores the original layout.
+std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device, VkImage image, VkImageLayout layout, int bytes_per_pixel,
+                                          PixelRegion region);
 
 // Records an image access barrier that can also change the layout. The caller supplies the access masks and pipeline stages.
 void TransitionImage(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkAccessFlags src_access,

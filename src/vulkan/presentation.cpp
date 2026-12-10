@@ -28,7 +28,7 @@ void GeometryBatch::Reset(VkRect2D scissor) noexcept
     scissor_dirty_ = true;
     bound_pipeline_ = VK_NULL_HANDLE;
     bound_layout_ = VK_NULL_HANDLE;
-    bound_descriptor_ = VK_NULL_HANDLE;
+    bound_descriptors_ = {};
 }
 
 void GeometryBatch::Discard() noexcept
@@ -58,7 +58,7 @@ uint64_t GeometryBatch::Flush(VkCommandBuffer cmd)
 
     const auto pipeline = pending.pipeline;
     const auto layout = pending.layout;
-    const auto descriptor = pending.descriptor;
+    const auto& descriptors = pending.descriptors;
     const auto buffer = pending.buffer;
     const auto offset = pending.offset;
 
@@ -76,26 +76,36 @@ uint64_t GeometryBatch::Flush(VkCommandBuffer cmd)
     }
     vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
     // Switching to a pipeline with a different layout can require rebinding the previously bound descriptor set.
-    if (descriptor != VK_NULL_HANDLE && (pipeline_changed || bound_descriptor_ != descriptor || bound_layout_ != layout))
+    if (descriptors.front() != VK_NULL_HANDLE && (pipeline_changed || bound_descriptors_ != descriptors || bound_layout_ != layout))
     {
-        bound_descriptor_ = descriptor;
+        bound_descriptors_ = descriptors;
         bound_layout_ = layout;
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &descriptor, 0, nullptr);
+        const auto end = std::find(descriptors.begin(), descriptors.end(), VkDescriptorSet{});
+        const auto count = static_cast<std::uint32_t>(end - descriptors.begin());
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, count, descriptors.data(), 0, nullptr);
     }
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, pending.push_size, pending.push.data());
-    vkCmdDraw(cmd, pending.count, 1, 0, 0);
+    if (pending.indices.buffer)
+    {
+        vkCmdBindIndexBuffer(cmd, pending.indices.buffer, pending.indices.offset, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(cmd, pending.count, 1, 0, 0, 0);
+    }
+
+    else vkCmdDraw(cmd, pending.count, 1, 0, 0);
+
     pending.count = 0;
     return 1;
 }
 
-uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, VkBuffer buffer,
-                                      VkDeviceSize offset, VkDeviceSize vertex_bytes, uint32_t vertex_count, const void* push, uint32_t push_size)
+uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, VkPipelineLayout layout, const DrawDescriptorSets& descriptors,
+                                      VkBuffer buffer, VkDeviceSize offset, VkDeviceSize vertex_bytes, uint32_t vertex_count, const void* push,
+                                      uint32_t push_size, GeometrySlice indices)
 {
     ValidatePushSize(push_size);
     auto& pending = pending_geometry_;
     // Only merge consecutive vertex ranges with identical state, preserving the order of translucent primitives.
-    if (pending.count > 0 && pending.pipeline == pipeline && pending.layout == layout && pending.descriptor == descriptor &&
-        pending.buffer == buffer && pending.offset + pending.bytes == offset && pending.push_size == push_size &&
+    if (pending.count > 0 && pending.pipeline == pipeline && pending.layout == layout && pending.descriptors == descriptors && !indices.buffer &&
+        !pending.indices.buffer && pending.buffer == buffer && pending.offset + pending.bytes == offset && pending.push_size == push_size &&
         std::memcmp(pending.push.data(), push, push_size) == 0 && uint64_t(pending.count) + uint64_t(vertex_count) <= UINT32_MAX)
     {
         pending.count += static_cast<uint32_t>(vertex_count);
@@ -105,7 +115,8 @@ uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, 
     const auto draws = Flush(cmd);
     pending.pipeline = pipeline;
     pending.layout = layout;
-    pending.descriptor = descriptor;
+    pending.descriptors = descriptors;
+    pending.indices = indices;
     pending.buffer = buffer;
     pending.offset = offset;
     pending.bytes = vertex_bytes;
@@ -202,7 +213,7 @@ void FrameScheduler::SetScissor(VkRect2D scissor)
     stats_.recorded_draws += geometry_.SetScissor(GetRecordingSlot().command_buffer, scissor);
 }
 
-FrameScheduler::VertexSlice FrameScheduler::AllocateVertices(const DeviceResources& device, const void* data, std::size_t bytes)
+GeometrySlice FrameScheduler::AllocateVertices(const DeviceResources& device, const void* data, std::size_t bytes)
 {
     auto& slot = GetRecordingSlot();
     const VkDeviceSize aligned = (vertex_cursor_ + 3) & ~VkDeviceSize(3);
@@ -220,11 +231,12 @@ FrameScheduler::VertexSlice FrameScheduler::AllocateVertices(const DeviceResourc
     return {slot.vertex_buffer.buffer.Get(), offset};
 }
 
-void FrameScheduler::QueueGeometry(VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet descriptor, VkBuffer buffer, VkDeviceSize offset,
-                                   VkDeviceSize bytes, uint32_t count, const void* push, uint32_t push_size)
+void FrameScheduler::QueueGeometry(VkPipeline pipeline, VkPipelineLayout layout, const DrawDescriptorSets& descriptors, VkBuffer buffer,
+                                   VkDeviceSize offset, VkDeviceSize bytes, uint32_t count, const void* push, uint32_t push_size,
+                                   GeometrySlice indices)
 {
-    stats_.recorded_draws +=
-        geometry_.QueueGeometry(GetRecordingSlot().command_buffer, pipeline, layout, descriptor, buffer, offset, bytes, count, push, push_size);
+    stats_.recorded_draws += geometry_.QueueGeometry(GetRecordingSlot().command_buffer, pipeline, layout, descriptors, buffer, offset, bytes, count,
+                                                     push, push_size, indices);
 }
 
 void FrameScheduler::FlushGeometry()
@@ -342,8 +354,9 @@ void FrameScheduler::Recycle(FrameSlot& slot)
 
 void FrameScheduler::ReplaceVertexBuffer(const DeviceResources& device, FrameSlot& slot, VkDeviceSize size)
 {
-    BufferAllocation allocation = CreateBuffer(device.GetPhysicalDevice(), device.GetDevice(), size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    BufferAllocation allocation =
+        CreateBuffer(device.GetPhysicalDevice(), device.GetDevice(), size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     if (slot.vertex_buffer.buffer != VK_NULL_HANDLE) slot.retired_vertex_buffers.push_back(std::move(slot.vertex_buffer));
 
@@ -475,7 +488,7 @@ VkResult SwapchainResources::Acquire(VkDevice device, VkSemaphore available)
     return result;
 }
 
-Canvas::PresentResult SwapchainResources::Present(VkQueue queue, bool full_frame)
+FrameResult SwapchainResources::Present(VkQueue queue, bool full_frame)
 {
     const VkSemaphore finished = GetRenderFinished();
     const VkSwapchainKHR chain = swapchain_.handle.Get();
@@ -493,7 +506,7 @@ Canvas::PresentResult SwapchainResources::Present(VkQueue queue, bool full_frame
 
         if (result == VK_SUBOPTIMAL_KHR) surface_extent_check_pending_ = true;
 
-        return Canvas::PresentResult::Presented;
+        return FrameResult::Submitted;
     }
 
     InvalidateCanvas();
@@ -501,7 +514,7 @@ Canvas::PresentResult SwapchainResources::Present(VkQueue queue, bool full_frame
 
     if (result != VK_ERROR_OUT_OF_DATE_KHR) Check(result, "Cannot present the frame");
 
-    return Canvas::PresentResult::Retry;
+    return FrameResult::NeedsFullRedraw;
 }
 
 static VkExtent2D ChooseSwapchainExtent(const VkSurfaceCapabilitiesKHR& caps, PixelSize drawable_size)

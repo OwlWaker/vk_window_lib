@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <span>
 #include <vector>
 #include <windows.h>
 #include <windowsx.h>
@@ -36,6 +37,7 @@ struct WindowStyle
     bool resizing = false;
     bool backdrop = false;
     bool has_drawable = false;
+    WINDOWPLACEMENT windowed_placement{};
 };
 
 LONG TrackSize(int logical, UINT dpi, LONG frame)
@@ -67,6 +69,45 @@ void ApplyTrackLimits(HWND hwnd, const WindowStyle& style, MINMAXINFO& info)
     }
 }
 
+void HandleTouchMessage(HWND hwnd, const WindowStyle& style, UINT message, WPARAM wparam)
+{
+    auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(style.window));
+
+    if (!events) return;
+
+    const UINT32 id = GET_POINTERID_WPARAM(wparam);
+    Input::TouchPoint point{.id = id};
+    if (message == WM_POINTERCAPTURECHANGED)
+    {
+        events->OnTouch(Input::Event::Type::TouchCancelled, point);
+        return;
+    }
+
+    POINTER_INFO info{};
+
+    if (!GetPointerInfo(id, &info) || info.pointerType != PT_TOUCH) return;
+
+    if (info.pointerFlags & POINTER_FLAG_CANCELED)
+    {
+        events->OnTouch(Input::Event::Type::TouchCancelled, point);
+        return;
+    }
+
+    POINT position = info.ptPixelLocation;
+
+    if (!ScreenToClient(hwnd, &position)) return;
+
+    const float scale = static_cast<float>(style.dpi) / 96;
+    point.position = {position.x / scale, position.y / scale};
+    Input::Event::Type type = Input::Event::Type::TouchMoved;
+
+    if (message == WM_POINTERDOWN) type = Input::Event::Type::TouchBegan;
+
+    else if (message == WM_POINTERUP) type = Input::Event::Type::TouchEnded;
+
+    events->OnTouch(type, point);
+}
+
 LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
     auto& style = *reinterpret_cast<WindowStyle*>(data);
@@ -76,9 +117,13 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         delete &style;
         return DefSubclassProc(hwnd, message, wparam, lparam);
     }
+    if (message == WM_POINTERDOWN || message == WM_POINTERUPDATE || message == WM_POINTERUP || message == WM_POINTERCAPTURECHANGED)
+    {
+        HandleTouchMessage(hwnd, style, message, wparam);
+    }
     if (message == WM_DPICHANGED) style.dpi = HIWORD(wparam);
 
-    if (message == WM_GETMINMAXINFO)
+    if (message == WM_GETMINMAXINFO && !glfwGetWindowMonitor(style.window))
     {
         const LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
         ApplyTrackLimits(hwnd, style, *reinterpret_cast<MINMAXINFO*>(lparam));
@@ -105,7 +150,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         }
         return result;
     }
-    if (message == WM_NCHITTEST)
+    if (message == WM_NCHITTEST && !glfwGetWindowMonitor(style.window))
     {
         LRESULT hit = HTCLIENT;
 
@@ -235,6 +280,77 @@ bool IsNativeWindowFullscreen(GLFWwindow* window)
     return CallWindowApi("glfwGetWindowMonitor", &glfwGetWindowMonitor, window) != nullptr;
 }
 
+static std::span<GLFWmonitor*> GetConnectedMonitors()
+{
+    int count = 0;
+    auto** monitors = CallWindowApi("glfwGetMonitors", &glfwGetMonitors, &count);
+    return {monitors, static_cast<std::size_t>(count)};
+}
+
+std::vector<Application::Display> QueryNativeDisplays()
+{
+    std::vector<Application::Display> displays;
+    const auto monitors = GetConnectedMonitors();
+
+    if (monitors.empty()) return displays;
+
+    const float scale = GetScreenCoordinateScale();
+    for (auto* monitor : monitors)
+    {
+        Application::Display display{};
+        const char* name = CallWindowApi("glfwGetMonitorName", &glfwGetMonitorName, monitor);
+
+        if (name) display.name = name;
+
+        const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+
+        if (!mode) throw WindowError("Cannot query the monitor video mode");
+
+        int x = 0, y = 0, width = 0, height = 0;
+        CallWindowApi("glfwGetMonitorPos", &glfwGetMonitorPos, monitor, &x, &y);
+        display.bounds = {x / scale, y / scale, mode->width / scale, mode->height / scale};
+        if (mode->refreshRate > 0) display.refresh_rate = mode->refreshRate;
+
+        CallWindowApi("glfwGetMonitorWorkarea", &glfwGetMonitorWorkarea, monitor, &x, &y, &width, &height);
+        display.work_area = {x / scale, y / scale, width / scale, height / scale};
+        CallWindowApi("glfwGetMonitorContentScale", &glfwGetMonitorContentScale, monitor, &display.scale.x, &display.scale.y);
+        displays.push_back(std::move(display));
+    }
+    return displays;
+}
+
+void SetNativeWindowFullscreen(GLFWwindow* window, std::size_t display_index, bool enabled)
+{
+    HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
+    auto& placement = GetStyle(hwnd).windowed_placement;
+    if (enabled)
+    {
+        const auto monitors = GetConnectedMonitors();
+
+        if (display_index >= monitors.size()) throw WindowError("The selected display is disconnected");
+
+        auto* monitor = monitors[display_index];
+        const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+
+        if (!mode) throw WindowError("Cannot query the display mode for fullscreen");
+
+        placement.length = sizeof(placement);
+
+        if (!GetWindowPlacement(hwnd, &placement)) throw WindowError("Cannot save window placement");
+
+        CallWindowApi("glfwSetWindowMonitor", &glfwSetWindowMonitor, window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+        return;
+    }
+
+    // Give GLFW a windowed client area before restoring the OS-managed normal or maximized placement.
+    int width = 0, height = 0;
+    CallWindowApi("glfwGetWindowSize", &glfwGetWindowSize, window, &width, &height);
+    CallWindowApi("glfwSetWindowMonitor", &glfwSetWindowMonitor, window, nullptr, placement.rcNormalPosition.left, placement.rcNormalPosition.top,
+                  std::max(1, width), std::max(1, height), GLFW_DONT_CARE);
+
+    if (!SetWindowPlacement(hwnd, &placement)) throw WindowError("Cannot restore window placement");
+}
+
 bool IsNativeWindowLiveResizing(GLFWwindow* window)
 {
     return GetStyle(static_cast<HWND>(GetNativeWindowHandle(window))).resizing;
@@ -318,6 +434,14 @@ void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
     {
         throw WindowError("Cannot apply the window frame");
     }
+}
+
+void TouchObserverRelease::operator()(void*) const noexcept {}
+
+std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow*)
+{
+    // Windows delivers WM_POINTER to the installed window subclass.
+    return {};
 }
 
 void BackdropRelease::operator()(void*) const noexcept

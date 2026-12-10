@@ -25,6 +25,7 @@ layout(push_constant, std430) uniform CanvasParameters
 {
     vec2 targetSize;
     float sourcePremultiplied;
+    uint premultipliedSources;
     layout(offset = 16) vec4 params[4];
 } canvas;
 )";
@@ -34,13 +35,30 @@ layout(location = 0) in vec2 canvasUV;
 layout(location = 0) out vec4 canvasColor;
 layout(set = 0, binding = 0) uniform sampler2D canvasSource;
 
-vec4 sampleSource(vec2 uv)
-{
-    vec4 color = texture(canvasSource, uv);
+layout(set = 1, binding = 0) uniform sampler2D canvasSource1;
+layout(set = 2, binding = 0) uniform sampler2D canvasSource2;
+layout(set = 3, binding = 0) uniform sampler2D canvasSource3;
 
-    if (canvas.sourcePremultiplied > 0.5 && color.a > 0.0) color.rgb /= color.a;
+vec4 sampleSource(int index, vec2 uv)
+{
+    vec4 color;
+    switch (index)
+    {
+        case 0: color = texture(canvasSource, uv); break;
+        case 1: color = texture(canvasSource1, uv); break;
+        case 2: color = texture(canvasSource2, uv); break;
+        case 3: color = texture(canvasSource3, uv); break;
+        default: return vec4(1.0);
+    }
+
+    if ((canvas.premultipliedSources & (1u << uint(index))) != 0u && color.a > 0.0) color.rgb /= color.a;
 
     return color;
+}
+
+vec4 sampleSource(vec2 uv)
+{
+    return sampleSource(0, uv);
 }
 
 vec4 shade(vec2 uv);
@@ -85,7 +103,8 @@ static void CheckShaderInterface(std::span<const uint32_t> words, std::string_vi
         {
             const std::string_view name(reinterpret_cast<const char*>(&words[i + 2]));
             if (name == "canvas" || name == "canvasUV" || (stage == "vertex" && name == "canvasVertex") ||
-                (stage == "fragment" && (name == "canvasColor" || name == "canvasSource")))
+                (stage == "fragment" &&
+                 (name == "canvasColor" || name == "canvasSource" || name == "canvasSource1" || name == "canvasSource2" || name == "canvasSource3")))
             {
                 canvas_variables.insert(words[i + 1]);
             }
@@ -149,11 +168,6 @@ GraphicsDevice Shader::GetDevice() const noexcept
     return resource_->device;
 }
 
-bool GraphicsDevice::CanUse(const Shader& shader) const noexcept
-{
-    return IsUsable() && shader.IsValid() && IsSameDevice(shader.GetDevice());
-}
-
 Shader GraphicsDevice::CreateShader(std::string_view fragment, std::string_view vertex) const
 {
     const auto shared = detail::DeviceAccess::Get(*this);
@@ -183,11 +197,7 @@ Shader GraphicsDevice::CreateShader(std::string_view fragment, std::string_view 
         auto resource = std::make_shared<VulkanShader>();
         resource->device = *this;
         resource->pipeline = shared->pipelines.CreateShaderPipeline(shared->device_resources->GetDevice(), fs, vs);
-        if (!shared->white_texture)
-        {
-            constexpr std::array<unsigned char, 4> white{255, 255, 255, 255};
-            shared->white_texture = shared->CreateTexture({1, 1}, white);
-        }
+        shared->GetWhiteTexture();
         Shader shader;
         shader.resource_ = std::move(resource);
         return shader;

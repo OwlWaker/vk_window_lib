@@ -31,6 +31,12 @@ struct Size
     float height = 0.0f;
 };
 
+// Floating-point source rectangle in texture pixels. Fractional texel coordinates are preserved.
+struct PixelRect
+{
+    float x = 0, y = 0, width = 0, height = 0;
+};
+
 // Integer pixel rectangle in the destination image, with open right and bottom bounds.
 struct PixelRegion
 {

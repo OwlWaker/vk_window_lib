@@ -4,6 +4,8 @@ file(MAKE_DIRECTORY "${SPV_DIR}")
 
 # The left side of each equals sign is the C++ array name referenced by the Vulkan pipelines.
 set(SHADER_ENTRIES
+    "kMeshVertSpv=mesh.vert"
+    "kMeshFragSpv=mesh.frag"
     "kShapeVertSpv=shape.vert"
     "kShapeFragSpv=shape.frag"
     "kCoverageVertSpv=coverage.vert"
@@ -30,12 +32,12 @@ foreach(entry IN LISTS SHADER_ENTRIES)
 endforeach()
 
 set(EMBED_HEADER "${PROJECT_BINARY_DIR}/vk_window_lib_spirv.h")
-# Regenerate the private header when the SPIR-V files or the embedding script change.
+# Regenerate the private header when a shader, the entry list or the embedding script changes.
 add_custom_command(
     OUTPUT "${EMBED_HEADER}"
     COMMAND ${CMAKE_COMMAND} "-DOUT=${EMBED_HEADER}" "-DSPV_DIR=${SPV_DIR}" "-DENTRIES=${SHADER_ENTRIES}"
             -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSpirv.cmake"
-    DEPENDS ${SPV_OUTPUTS} "${PROJECT_SOURCE_DIR}/cmake/EmbedSpirv.cmake"
+    DEPENDS ${SPV_OUTPUTS} "${CMAKE_CURRENT_LIST_FILE}" "${PROJECT_SOURCE_DIR}/cmake/EmbedSpirv.cmake"
     COMMENT "Embedding the SPIR-V into vk_window_lib_spirv.h"
     VERBATIM)
 

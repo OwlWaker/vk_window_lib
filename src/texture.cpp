@@ -1,9 +1,7 @@
 #include <algorithm>
-#include <chrono>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +14,7 @@
 #include <vk_window_lib/texture.hpp>
 #include <vk_window_lib/types.hpp>
 
+#include "geometry.hpp"
 #include "texture.hpp"
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
@@ -134,9 +133,14 @@ bool GraphicsDevice::IsSameDevice(const GraphicsDevice& other) const noexcept
     return shared_ && shared_ == other.shared_;
 }
 
-bool GraphicsDevice::CanUse(const Texture& texture) const noexcept
+bool GraphicsDevice::CanSample(const TextureView& texture) const
 {
-    return IsUsable() && texture.IsValid() && IsSameDevice(texture.GetDevice());
+    RequireMainThread();
+
+    if (!IsUsable() || !IsSameDevice(texture.GetDevice())) return false;
+
+    const auto resource = detail::TextureAccess::GetResource(texture);
+    return resource && resource->CanSample();
 }
 
 Texture GraphicsDevice::LoadTexture(std::string_view path, bool generate_mipmaps) const
@@ -147,7 +151,12 @@ Texture GraphicsDevice::LoadTexture(std::string_view path, bool generate_mipmaps
 
     if (!IsUsable()) throw DeviceUnavailableError("GraphicsDevice is not usable");
 
-    const DecodedImage image = LoadImageFile(path);
+    const Image image = Image::Load(path);
+    return CreateTexture(image, generate_mipmaps);
+}
+
+Texture GraphicsDevice::CreateTexture(const Image& image, bool generate_mipmaps) const
+{
     return CreateTexture(image.size, image.rgba8, generate_mipmaps);
 }
 
@@ -161,10 +170,10 @@ Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8
 
     if (!IsUsable()) throw DeviceUnavailableError("GraphicsDevice is not usable");
 
-    return Texture(*this, resources->CreateTexture(size, rgba8, generate_mipmaps));
+    return Texture(TextureView(*this, resources->CreateTexture(size, rgba8, generate_mipmaps)));
 }
 
-Texture GraphicsDevice::CreateRenderTexture(PixelSize size) const
+RenderTexture GraphicsDevice::CreateRenderTexture(PixelSize size) const
 {
     const auto resources = detail::DeviceAccess::Get(*this);
 
@@ -174,22 +183,24 @@ Texture GraphicsDevice::CreateRenderTexture(PixelSize size) const
 
     if (!IsUsable()) throw DeviceUnavailableError("CreateRenderTexture requires a usable graphics device");
 
-    return Texture(*this, resources->CreateRenderTexture(size));
+    return RenderTexture(TextureView(*this, resources->CreateRenderTexture(size)));
 }
 
-Texture::Texture(GraphicsDevice device, std::shared_ptr<void> resource) noexcept : device_(std::move(device)), resource_(std::move(resource)) {}
+TextureView::TextureView(GraphicsDevice device, std::shared_ptr<void> resource) noexcept : device_(std::move(device)), resource_(std::move(resource))
+{
+}
 
-bool Texture::IsValid() const noexcept
+bool TextureView::IsValid() const noexcept
 {
     return resource_ != nullptr;
 }
 
-GraphicsDevice Texture::GetDevice() const noexcept
+GraphicsDevice TextureView::GetDevice() const noexcept
 {
     return device_;
 }
 
-PixelSize Texture::GetSize() const
+PixelSize TextureView::GetSize() const
 {
     const auto resource = detail::TextureAccess::GetResource(*this);
 
@@ -200,75 +211,48 @@ PixelSize Texture::GetSize() const
 
 void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8)
 {
-    const auto resource = detail::TextureAccess::GetResource(*this);
-    const auto resources = detail::DeviceAccess::Get(device_);
+    const auto resource = detail::TextureAccess::GetResource(view_);
+    const auto resources = detail::DeviceAccess::Get(GetDevice());
 
-    if (!resource || !resources) throw TextureUsageError("Texture::Update requires a valid texture");
+    if (!resource || !resources) throw StateError("Texture::Update requires a valid texture");
 
-    detail::DeviceAccess::RequireMainThread(device_);
+    detail::DeviceAccess::RequireMainThread(GetDevice());
     resources->UpdateTexture(resource, region, rgba8);
 }
 
-void Texture::Reset() noexcept
+Image TextureView::ReadPixels(PixelRegion region) const
 {
-    resource_.reset();
-    device_ = GraphicsDevice{};
-}
+    const auto texture = detail::TextureAccess::GetResource(*this);
 
-struct Texture::LoadTask::Impl
-{
-    explicit Impl(std::string path, bool generate_mipmaps)
-        : future(std::async(std::launch::async, [path = std::move(path)] { return LoadImageFile(path); })), generate_mipmaps(generate_mipmaps)
+    if (!texture) throw StateError("ReadPixels requires a valid texture");
+
+    detail::DeviceAccess::RequireMainThread(device_);
+
+    if (!device_.IsUsable()) throw DeviceUnavailableError("ReadPixels requires a usable graphics device");
+
+    if (!PixelRegionFits(region, texture->size)) throw ArgumentError("Readback region exceeds the texture");
+
+    if (!texture->CanSample())
     {
+        throw StateError("Submit the texture before reading its pixels");
     }
 
-    std::future<DecodedImage> future;
-    bool generate_mipmaps;
-};
-
-Texture::LoadTask::LoadTask() noexcept = default;
-Texture::LoadTask::~LoadTask() = default;
-Texture::LoadTask::LoadTask(LoadTask&& other) noexcept = default;
-Texture::LoadTask& Texture::LoadTask::operator=(LoadTask&& other) noexcept = default;
-
-Texture::LoadTask::LoadTask(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
-
-Texture::LoadTask Texture::LoadTask::Start(std::string path, bool generate_mipmaps)
-{
-    return LoadTask(std::make_unique<Impl>(std::move(path), generate_mipmaps));
+    try
+    {
+        return {{region.width, region.height},
+                ReadImagePixels(*texture->device_owner, texture->attachment.image, texture->layout, texture->bytes_per_pixel, region)};
+    }
+    catch (const VulkanError& error)
+    {
+        texture->device_owner->ObserveResult(static_cast<VkResult>(error.GetResult()));
+        throw;
+    }
 }
 
-bool Texture::LoadTask::IsValid() const noexcept
+Image TextureView::ReadPixels() const
 {
-    return impl_ && impl_->future.valid();
-}
-
-bool Texture::LoadTask::IsReady() const
-{
-    if (!IsValid()) throw StateError("Texture::LoadTask is not valid");
-
-    return impl_->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-}
-
-Texture Texture::LoadTask::Wait(const GraphicsDevice& device)
-{
-    if (!IsValid()) throw StateError("Texture::LoadTask is not valid");
-
-    if (!device.IsValid()) throw StateError("Texture::LoadTask requires a valid graphics device");
-
-    detail::DeviceAccess::RequireMainThread(device);
-
-    if (!device.IsUsable()) throw DeviceUnavailableError("Texture::LoadTask requires a usable graphics device");
-
-    DecodedImage image = impl_->future.get();
-    return device.CreateTexture(image.size, image.rgba8, impl_->generate_mipmaps);
-}
-
-std::optional<Texture> Texture::LoadTask::TryTake(const GraphicsDevice& device)
-{
-    if (!IsReady()) return std::nullopt;
-
-    return Wait(device);
+    const PixelSize size = GetSize();
+    return ReadPixels({0, 0, size.width, size.height});
 }
 
 }
@@ -290,7 +274,7 @@ void DeviceAccess::RequireMainThread(const GraphicsDevice& device)
     if (auto resources = Get(device)) resources->device_resources->RequireMainThread("GraphicsDevice");
 }
 
-std::shared_ptr<VulkanTexture> TextureAccess::GetResource(const Texture& texture)
+std::shared_ptr<VulkanTexture> TextureAccess::GetResource(const TextureView& texture)
 {
     return std::static_pointer_cast<VulkanTexture>(texture.resource_);
 }

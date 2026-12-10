@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -71,33 +72,19 @@ class InputState
     void RecordText(char32_t codepoint);
     // Accumulates both axes of one native scroll event.
     void RecordScroll(Point delta, bool precise);
-    // Publishes pending input, keeping hold states for the next round and clearing transient values.
-    void PublishSnapshot();
-    // Clears unpublished hold and transient input, used when the window loses focus.
+    void RecordMotion(Point delta);
+    Input::Snapshot& PublishSnapshot();
+    const Input::Snapshot& GetSnapshot() const noexcept
+    {
+        return current_;
+    }
     void ClearPendingInput();
 
-    // Returns a view of the text from the latest published round; valid until the next publish.
-    std::string_view GetTextInput() const;
-    // Returns the total two-axis scroll from the latest published round.
-    Input::ScrollDelta GetScrollDelta() const;
-    // Looks up a physical key's state in the published snapshot.
-    const Input::State& GetKeyState(Input::Key key) const;
-    // Looks up a mouse button's state in the published snapshot.
-    const Input::State& GetMouseButtonState(Input::MouseButton button) const;
-
   private:
-    struct Snapshot
-    {
-        std::array<Input::State, static_cast<std::size_t>(Input::Key::Count)> keys{};
-        std::array<Input::State, static_cast<std::size_t>(Input::MouseButton::Count)> buttons{};
-        Input::ScrollDelta scroll{};
-        std::string text;
-    };
-
     // Updated continuously by native callbacks and published by the next PumpEvents call.
-    Snapshot pending_;
+    Input::Snapshot pending_;
     // Input published in the previous round; fixed for the duration of queries.
-    Snapshot current_;
+    Input::Snapshot current_;
 };
 
 // Converts GLFW's integer content-area size to a public floating-point logical size.
@@ -122,6 +109,15 @@ class WindowEvents
     // Sets or clears the native live-resize callback.
     void SetLiveResizeCallback(std::function<void()> callback);
     InputState input;
+    void PublishSnapshot();
+
+    void SetCursorShape(Input::CursorShape shape);
+    void SetCursorMode(Input::CursorMode mode);
+    Input::CursorMode GetCursorMode() const;
+    void OnDrop(int count, const char** paths);
+    // Native code delivers touch and gesture events across callback boundaries.
+    void OnTouch(Input::Event::Type type, Input::TouchPoint point) noexcept;
+    void OnGesture(Input::Event::Type type, float delta) noexcept;
 
     // Installs the GLFW callbacks and binds this object as the user pointer.
     void BindNativeCallbacks();
@@ -194,9 +190,10 @@ class WindowEvents
     }
 
     // Appends an event, coalescing consecutive pointer moves, repeated refreshes and close requests.
-    void EnqueueEvent(const Input::Event& event);
+    void EnqueueEvent(Input::Event event);
     // Stores the first pending exception for the event loop to report after publishing input snapshots.
     void DeferError(std::exception_ptr error) noexcept;
+    void RecordTwoFingerGestures(Point previous, Point current, Point other);
 
     // Prefers the current native event's position and falls back to GLFW's cursor position when needed.
     Point GetEventPosition() const;
@@ -207,6 +204,14 @@ class WindowEvents
     bool invoking_live_resize_ = false;
     Rect titlebar_region_{};
     std::deque<Input::Event> events_;
+    std::vector<Input::TouchPoint> contacts_;
+    struct CursorRelease
+    {
+        void operator()(GLFWcursor* cursor) const noexcept;
+    };
+    std::unique_ptr<GLFWcursor, CursorRelease> cursor_;
+    std::optional<std::array<double, 2>> previous_cursor_;
+    void ResetCursorBaseline();
     std::size_t capacity_;
     std::size_t dropped_ = 0;
     std::exception_ptr event_error_;

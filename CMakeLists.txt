@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 0.5.0 LANGUAGES CXX)
+project(vk_window_lib VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -27,7 +27,7 @@ else()
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    enable_language(OBJCXX)
+    enable_language(OBJC OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 20)
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
     find_path(VULKAN_INCLUDE_DIR vulkan/vulkan_core.h HINTS /opt/homebrew/include /usr/local/include REQUIRED)
@@ -58,13 +58,23 @@ set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/device.cpp
     src/vulkan/presentation.cpp
     src/vulkan/pipelines.cpp
+    src/vulkan/readback.cpp
     src/vulkan/resources.cpp)
 
+add_library(vk_window_lib_audio_backend OBJECT src/miniaudio.c)
+target_include_directories(vk_window_lib_audio_backend PRIVATE deps/miniaudio)
+target_compile_definitions(vk_window_lib_audio_backend PRIVATE MA_NO_NULL)
+set_target_properties(vk_window_lib_audio_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 add_library(vk_window_lib STATIC
+    $<TARGET_OBJECTS:vk_window_lib_audio_backend>
     src/application.cpp
+    src/audio.cpp
     src/canvas.cpp
     src/geometry.cpp
+    src/image.cpp
     src/input.cpp
+    src/scene2d.cpp
     src/shader.cpp
     src/text.cpp
     src/texture.cpp
@@ -74,6 +84,8 @@ add_library(vk_window_lib STATIC
 add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
 add_dependencies(vk_window_lib vk_window_lib_spirv_header)
+target_include_directories(vk_window_lib SYSTEM PRIVATE deps/miniaudio)
+set_property(SOURCE src/audio.cpp APPEND PROPERTY COMPILE_DEFINITIONS MA_NO_NULL)
 target_compile_features(vk_window_lib PUBLIC cxx_std_20)
 target_compile_options(vk_window_lib PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
 set_property(SOURCE src/vulkan/pipelines.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${PROJECT_BINARY_DIR}")

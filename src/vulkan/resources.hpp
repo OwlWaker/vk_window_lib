@@ -19,18 +19,29 @@ namespace vk_window_lib
 struct DeviceResources;
 struct VulkanTexture;
 
+// Pipelines share shader stages and differ only in their fixed-function blending.
+struct BlendPipelines
+{
+    std::array<PipelineOwner, 3> modes{};
+
+    VkPipeline Get(Canvas::BlendMode mode) const noexcept
+    {
+        return modes[static_cast<std::size_t>(mode)].Get();
+    }
+};
+
 struct VulkanShader
 {
     // The device and its shared layouts must outlive the pipeline.
     GraphicsDevice device;
-    PipelineOwner pipeline;
+    BlendPipelines pipeline;
 };
 
 struct ShaderUniform
 {
     Vec2 target_size;
-    float premultiplied;
-    float padding;
+    float premultiplied = 0;
+    std::uint32_t premultiplied_sources = 0;
     Shader::Parameters parameters;
 };
 
@@ -118,7 +129,7 @@ class PipelineResources
 
     // Creates the linear canvas render pass and all draw pipelines, publishing them at once on success.
     void Initialize(VkDevice device, VkFormat format, VkDescriptorSetLayout font_set_layout);
-    PipelineOwner CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const;
+    BlendPipelines CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const;
 
     // Checks whether the render pass required for drawing has been created.
     bool IsReady() const noexcept;
@@ -135,21 +146,25 @@ class PipelineResources
     {
         return font_layout_.Get();
     }
-    VkPipeline GetCoveragePipeline() const noexcept
+    VkPipeline GetMeshPipeline(Canvas::BlendMode blend) const noexcept
     {
-        return coverage_pipeline_.Get();
+        return mesh_pipeline_.Get(blend);
     }
-    VkPipeline GetShapePipeline() const noexcept
+    VkPipeline GetCoveragePipeline(Canvas::BlendMode blend) const noexcept
     {
-        return shape_pipeline_.Get();
+        return coverage_pipeline_.Get(blend);
     }
-    VkPipeline GetFontPipeline() const noexcept
+    VkPipeline GetShapePipeline(Canvas::BlendMode blend) const noexcept
     {
-        return font_pipeline_.Get();
+        return shape_pipeline_.Get(blend);
     }
-    VkPipeline GetTexturePipeline() const noexcept
+    VkPipeline GetFontPipeline(Canvas::BlendMode blend) const noexcept
     {
-        return texture_pipeline_.Get();
+        return font_pipeline_.Get(blend);
+    }
+    VkPipeline GetTexturePipeline(Canvas::BlendMode blend) const noexcept
+    {
+        return texture_pipeline_.Get(blend);
     }
 
   private:
@@ -165,10 +180,11 @@ class PipelineResources
     RenderPassOwner render_pass_;
     PipelineLayoutOwner shape_layout_;
     PipelineLayoutOwner font_layout_;
-    PipelineOwner coverage_pipeline_;
-    PipelineOwner shape_pipeline_;
-    PipelineOwner font_pipeline_;
-    PipelineOwner texture_pipeline_;
+    BlendPipelines coverage_pipeline_;
+    BlendPipelines shape_pipeline_;
+    BlendPipelines font_pipeline_;
+    BlendPipelines texture_pipeline_;
+    BlendPipelines mesh_pipeline_;
 };
 
 struct GlyphUpload;
@@ -182,6 +198,7 @@ struct VulkanSharedResources
     PipelineResources pipelines;
     // Shared source for procedural shaders, allocated on the first custom shader creation.
     std::shared_ptr<VulkanTexture> white_texture;
+    std::shared_ptr<VulkanTexture> GetWhiteTexture();
     // Shared command pool, released after its upload command buffers.
     CommandPoolOwner upload_pool;
     // Upload slot shared by all windows and textures.

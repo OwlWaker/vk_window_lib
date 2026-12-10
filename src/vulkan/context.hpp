@@ -30,11 +30,11 @@ class VulkanContext
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     // Reports whether recording started and supplies its clipped pixel region on success.
-    Canvas::RegionRedrawResult BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region);
+    BeginFrameResult BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region);
     PixelRegion BeginTextureFrame(const std::shared_ptr<VulkanTexture>& target);
     // Executes the semantic draw list, submits GPU work, and requests presentation.
     // `full_frame` — Whether the recording covers the whole canvas, which allows the next partial redraw.
-    Canvas::PresentResult SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
+    FrameResult SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
     // Abandons an unsubmitted recording, marking the swapchain and synchronization objects for recovery when needed.
     void AbortFrame() noexcept;
 
@@ -44,6 +44,7 @@ class VulkanContext
     void InvalidateCanvas() noexcept;
     // Returns the pixel extent actually used by the swapchain.
     PixelSize GetCanvasSize() const;
+    PixelSize GetWindowCanvasSize() const;
     // Checks whether the device, frame slots, and upload state are still usable.
     bool IsUsable() const noexcept;
     // Reads cumulative draw and presentation counters for this window.
@@ -63,7 +64,7 @@ class VulkanContext
     // Executes one frame of commands in order, selecting the Vulkan pipeline each draw operation needs.
     void ExecuteDrawList(std::span<const DrawCommand> commands);
     // Records the canvas transition, submits this frame, and hands the acquired image to the present queue.
-    Canvas::PresentResult SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
+    FrameResult SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
 
     std::unique_ptr<VulkanContextState> state_;
 };
