@@ -85,6 +85,4 @@ find_package(vk_window_lib 1.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
-[API reference](docs/API.md)
-
-[Project license (zlib)](LICENSE) · [GLFW license](deps/glfw/LICENSE.md) · [miniaudio license](deps/miniaudio/LICENSE)
+[GLFW license](deps/glfw/LICENSE.md) · [miniaudio license](deps/miniaudio/LICENSE)

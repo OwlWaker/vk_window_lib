@@ -85,6 +85,4 @@ find_package(vk_window_lib 1.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
-[API 文档](docs/API.md#中文)
-
-[项目许可证（zlib）](LICENSE) · [GLFW 许可证](deps/glfw/LICENSE.md) · [miniaudio 许可证](deps/miniaudio/LICENSE)
+[GLFW 许可证](deps/glfw/LICENSE.md) · [miniaudio 许可证](deps/miniaudio/LICENSE)
