@@ -1,4 +1,4 @@
-[English](README.md) · 中文
+[English](README.md) · 中文 · [API](docs/zh-CN/API.md) · [示例目录](docs/zh-CN/examples/README.md)
 
 <h1 align="center" id="vk-window-lib">VK Window Lib</h1>
 
@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/API.md#中文"><img alt="API 文档"
+  <a href="docs/zh-CN/API.md"><img alt="API 文档"
     src="https://img.shields.io/badge/Docs-API_Reference-629807?style=plastic&amp;logo=readthedocs&amp;logoColor=white"></a>
-  <a href="examples/"><img alt="生命游戏示例"
+  <a href="docs/zh-CN/examples/game-of-life.md"><img alt="生命游戏示例"
     src="https://img.shields.io/badge/Example-Game_of_Life-7951A1?style=plastic&amp;logo=github&amp;logoColor=white"></a>
   <a href="https://github.com/OwlWaker/vk_window_lib/issues"><img alt="未关闭的议题"
     src="https://img.shields.io/github/issues/OwlWaker/vk_window_lib?style=plastic&amp;logo=github&amp;logoColor=white&amp;label=Issues&amp;color=5865A6"></a>
@@ -32,27 +32,27 @@
 
 VK Window Lib 是一个基于 Vulkan 的 C++20 二维绘图库，支持 macOS 和 Windows 原生窗口。**如果你用 raylib 写过应用，想沿用熟悉的即时绘制方式开发桌面工具或编辑器，这个项目很适合你。**
 
-### 从 raylib 到 VK Window Lib
+## 从 raylib 到 VK Window Lib
 
 原来写在 `BeginDrawing` 和 `EndDrawing` 之间的绘制逻辑，在这里写进 `Canvas::Render` 回调。回调收到的 `Frame` 可以在窗口或 `RenderTexture` 上绘制图形、文字和图像。
 
 | 桌面应用中的需求 | VK Window Lib 的处理方式 |
 | --- | --- |
-| 另开预览窗口，复用主窗口的纹理。 | 每个窗口有独立的画布和输入队列。[共享图形设备](docs/API.md#取得与共享设备)后，两个窗口可共用纹理和着色器。 |
-| 复用带有 `time` 和 `resolution` 的 raylib 片元着色器。 | 用 [`device.LoadShader("effect.fs")`](docs/API.md#shader-管线与-glsl) 加载一次，每帧调用 `frame.DrawShader(rect, shader, {.time = seconds})`。库会按矩形尺寸填入分辨率。 |
-| 两次查询 `IsMouseButtonDown` 之间，鼠标已经按下又松开。 | [`NextEvent`](docs/API.md#读取事件队列) 按顺序返回按下和松开事件，各自带有当时的指针位置。`GetSnapshot` 可读取最近一次 `PumpEvents` 发布的状态。 |
-| 把离屏图像画回窗口时，容易忘记[将源矩形高度取负](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52)。 | 窗口和[渲染纹理](docs/API.md#rendertexture-离屏绘制目标)都以左上角为原点，直接用 `DrawTexture` 绘制即可。 |
-| 编辑器里只有光标在闪。 | 用带超时的 `WaitEvents` 等待输入或下次闪烁，再[局部重绘](docs/API.md#用-render-提交一帧)光标区域。收到 `NeedsFullRedraw` 时重绘整个窗口。 |
+| 另开预览窗口，复用主窗口的纹理。 | 每个窗口有独立的画布和输入队列。[共享图形设备](docs/zh-CN/API.md#取得与共享设备)后，两个窗口可共用纹理和着色器。 |
+| 复用带有 `time` 和 `resolution` 的 raylib 片元着色器。 | 用 [`device.LoadShader("effect.fs")`](docs/zh-CN/API.md#shader-管线与-glsl) 加载一次，每帧调用 `frame.DrawShader(rect, shader, {.time = seconds})`。库会按矩形尺寸填入分辨率。 |
+| 两次查询 `IsMouseButtonDown` 之间，鼠标已经按下又松开。 | [`NextEvent`](docs/zh-CN/API.md#读取事件队列) 按顺序返回按下和松开事件，各自带有当时的指针位置。`GetSnapshot` 可读取最近一次 `PumpEvents` 发布的状态。 |
+| 把离屏图像画回窗口时，容易忘记[将源矩形高度取负](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52)。 | 窗口和[渲染纹理](docs/zh-CN/API.md#rendertexture-离屏绘制目标)都以左上角为原点，直接用 `DrawTexture` 绘制即可。 |
+| 编辑器里只有光标在闪。 | 用带超时的 `WaitEvents` 等待输入或下次闪烁，再[局部重绘](docs/zh-CN/examples/partial-redraw.md)光标区域。收到 `NeedsFullRedraw` 时重绘整个窗口。 |
 
-### 变化最大的是文字绘制
+## 变化最大的是文字绘制
 
-[raylib 的字体示例](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51)先收集码点，再调用 `LoadFontEx`。用 VK Window Lib 绘制文字，无需预先列出用户可能输入的字符。比如用户把 `notes.txt` 改名为 `杭州游记.txt`，在画布空闲时将完整的 UTF-8 文件名传给 [`CacheText`](docs/API.md#选择字体与准备字形)，它只会补充尚未缓存的字形。
+[raylib 的字体示例](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51)先收集码点，再调用 `LoadFontEx`。用 VK Window Lib 绘制文字，无需预先列出用户可能输入的字符。比如用户把 `notes.txt` 改名为 `杭州游记.txt`，在画布空闲时将完整的 UTF-8 文件名传给 [`CacheText`](docs/zh-CN/API.md#缓存与移除字形)，它只会补充尚未缓存的字形。
 
 - **系统字体与排版。** 默认使用系统界面字体。macOS 的 Core Text 和 Windows 的 DirectWrite 负责处理连字、随上下文变化的字形和字体回退。
-- **测量与对齐。** [`MeasureText`](docs/API.md#用-measuretext-测量文字) 可测量单行排版宽度、基线上下的高度和可选的墨迹范围。[`DrawText`](docs/API.md#绘制已缓存的文字) 支持逐行对齐和自定义行距。
+- **测量与对齐。** [`MeasureText`](docs/zh-CN/API.md#用-measuretext-测量文字) 可测量单行排版宽度、基线上下的高度和可选的墨迹范围。[`DrawText`](docs/zh-CN/API.md#绘制已缓存的文字) 支持逐行对齐和自定义行距。
 - **字形复用。** 文字、字体或像素字号变化后，可用 `IsFontCached` 检查缓存。`DrawText` 不会临时栅格化字形。只要有一个字形未缓存，就会在录制整段文字前抛出 `FontUsageError`。
 
-### 运行生命游戏
+## 运行生命游戏
 
 [示例](examples/main.cpp)复用静态网格纹理，并按当前像素字号[缓存十个数字](examples/view.hpp#L158-L180)。代数从 99 变成 100 时，无需再缓存字形。拖动鼠标绘制或擦除细胞，按空格键播放或暂停，按右方向键推进一代。
 
@@ -95,7 +95,7 @@ cmake --build --preset windows
 ./out/windows/vk_window_lib.exe
 ```
 
-### 平台实现与测试
+## 平台实现与测试
 
 公共 API 位于 [include/vk_window_lib](include/vk_window_lib)。`src/` 中的公共代码负责校验参数、管理状态和处理图像方向。[src/platform](src/platform) 下的头文件声明窗口、输入、图像、音频和字体的内部接口。CMake 按目标系统选择 [Windows](src/platform/windows) 或 [macOS](src/platform/macos) 实现。字体通过 `FontSource::Impl` 保存原生状态，窗口通过 [WindowPresenter](src/vulkan/presentation.hpp) 选择呈现后端。
 
@@ -109,7 +109,7 @@ cmake --build --preset windows
 
 本地检查同步时，先安装 Khronos 验证层，设置 `VK_WINDOW_LIB_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，再运行 CTest。macOS 启用验证时还需配置 `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON`。
 
-### 安装与链接
+## 安装与链接
 
 使用 MSVC 时，将 `out/macos` 改为 `out/windows-msvc` 并加上 `--config Release`。使用 MSYS2 时，改为 `out/windows`。配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。
 

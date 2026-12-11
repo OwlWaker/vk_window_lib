@@ -1,4 +1,4 @@
-English · [中文](README.zh-CN.md)
+English · [中文](README.zh-CN.md) · [API](docs/en/API.md) · [Examples](docs/en/examples/README.md)
 
 <h1 align="center" id="vk-window-lib">VK Window Lib</h1>
 
@@ -15,9 +15,9 @@ English · [中文](README.zh-CN.md)
 </p>
 
 <p align="center">
-  <a href="docs/API.md"><img alt="API reference"
+  <a href="docs/en/API.md"><img alt="API reference"
     src="https://img.shields.io/badge/Docs-API_Reference-629807?style=plastic&amp;logo=readthedocs&amp;logoColor=white"></a>
-  <a href="examples/"><img alt="Game of Life example"
+  <a href="docs/en/examples/game-of-life.md"><img alt="Game of Life example"
     src="https://img.shields.io/badge/Example-Game_of_Life-7951A1?style=plastic&amp;logo=github&amp;logoColor=white"></a>
   <a href="https://github.com/OwlWaker/vk_window_lib/issues"><img alt="Open issues"
     src="https://img.shields.io/github/issues/OwlWaker/vk_window_lib?style=plastic&amp;logo=github&amp;logoColor=white&amp;label=Issues&amp;color=5865A6"></a>
@@ -32,27 +32,27 @@ English · [中文](README.zh-CN.md)
 
 VK Window Lib is a C++20 library for Vulkan-based 2D drawing in native windows on macOS and Windows. **It’s designed for developers who’ve built apps with raylib and want the same immediate-mode workflow for desktop tools and editors.**
 
-### From raylib to VK Window Lib
+## From raylib to VK Window Lib
 
 The drawing logic between `BeginDrawing` and `EndDrawing` goes in a `Canvas::Render` callback. Its `Frame` draws shapes, text and images into a window or a `RenderTexture`.
 
 | Desktop app task | How VK Window Lib handles it |
 | --- | --- |
-| Open a preview window without uploading textures twice. | Each window has its own canvas and input. [Share a graphics device](docs/API.md#obtain-and-share-a-device) to reuse textures and shaders. |
-| Reuse a raylib fragment shader with `time` and `resolution`. | Call [`device.LoadShader("effect.fs")`](docs/API.md#shader-pipelines-and-glsl) once, then `frame.DrawShader(rect, shader, {.time = seconds})` each frame. The rectangle supplies the resolution. |
-| Catch a click that starts and ends between two calls to `IsMouseButtonDown`. | [`NextEvent`](docs/API.md#read-the-event-queue) returns press and release events in order, each with its own pointer position. `GetSnapshot` gives the state at the last event pump. |
-| Draw an offscreen image without [negating the source height](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52). | A window and a [render texture](docs/API.md#rendertexture-offscreen-targets) both use a top-left origin. Draw the texture directly with `DrawTexture`. |
-| Redraw only a blinking caret. | Use `WaitEvents` with a timeout, then [redraw the caret region](docs/API.md#submit-a-frame-with-render). Repaint the whole window if you get `NeedsFullRedraw`. |
+| Open a preview window without uploading textures twice. | Each window has its own canvas and input. [Share a graphics device](docs/en/API.md#obtain-and-share-a-device) to reuse textures and shaders. |
+| Reuse a raylib fragment shader with `time` and `resolution`. | Call [`device.LoadShader("effect.fs")`](docs/en/API.md#shader-pipelines-and-glsl) once, then `frame.DrawShader(rect, shader, {.time = seconds})` each frame. The rectangle supplies the resolution. |
+| Catch a click that starts and ends between two calls to `IsMouseButtonDown`. | [`NextEvent`](docs/en/API.md#read-the-event-queue) returns press and release events in order, each with its own pointer position. `GetSnapshot` gives the state at the last event pump. |
+| Draw an offscreen image without [negating the source height](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52). | A window and a [render texture](docs/en/API.md#rendertexture-offscreen-targets) both use a top-left origin. Draw the texture directly with `DrawTexture`. |
+| Redraw only a blinking caret. | Use `WaitEvents` with a timeout, then [redraw the caret region](docs/en/examples/partial-redraw.md). Repaint the whole window if you get `NeedsFullRedraw`. |
 
-### The biggest change is text rendering
+## The biggest change is text rendering
 
-In [raylib’s font example](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51), you collect code points before calling `LoadFontEx`. With VK Window Lib, you don’t need to predict what users will type. When someone renames `notes.txt` to `杭州游记.txt`, pass the full UTF-8 filename to [`CacheText`](docs/API.md#choose-a-font-and-prepare-glyphs) while the canvas is idle. It adds only the glyphs missing from the cache.
+In [raylib’s font example](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51), you collect code points before calling `LoadFontEx`. With VK Window Lib, you don’t need to predict what users will type. When someone renames `notes.txt` to `杭州游记.txt`, pass the full UTF-8 filename to [`CacheText`](docs/en/API.md#cache-and-remove-glyphs) while the canvas is idle. It adds only the glyphs missing from the cache.
 
 - **System fonts and shaping.** The default is the system UI font. Core Text on macOS and DirectWrite on Windows handle ligatures, contextual forms and font fallback.
-- **Measurement and alignment.** [`MeasureText`](docs/API.md#measure-text-with-measuretext) reports a line’s advance width, ascent, descent and optional ink bounds. [`DrawText`](docs/API.md#draw-cached-text) aligns each line independently and lets you set the line spacing.
+- **Measurement and alignment.** [`MeasureText`](docs/en/API.md#measure-text-with-measuretext) reports a line’s advance width, ascent, descent and optional ink bounds. [`DrawText`](docs/en/API.md#draw-cached-text) aligns each line independently and lets you set the line spacing.
 - **Glyph reuse.** When the text, font or pixel size changes, `IsFontCached` tells you whether the glyphs are ready. If any are missing, `DrawText` throws `FontUsageError` before recording the text. It never rasterizes glyphs during drawing.
 
-### Run Game of Life
+## Run Game of Life
 
 The [demo](examples/main.cpp) reuses a static grid texture and [caches the ten digits](examples/view.hpp#L158-L180) at the current pixel size, so the counter can go from 99 to 100 without caching more glyphs. Drag to draw or erase cells. Space toggles playback and the right arrow advances one generation.
 
@@ -95,7 +95,7 @@ cmake --build --preset windows
 ./out/windows/vk_window_lib.exe
 ```
 
-### Platform implementations and tests
+## Platform implementations and tests
 
 The [public API](include/vk_window_lib) delegates to shared code in `src/` for validation, state management and image orientation. Headers in [src/platform](src/platform) declare internal window, input, image, audio and font interfaces. CMake selects the [Windows](src/platform/windows) or [macOS](src/platform/macos) implementations for the target system. Fonts keep native state in `FontSource::Impl`. Windows select their presentation backend through [WindowPresenter](src/vulkan/presentation.hpp).
 
@@ -109,7 +109,7 @@ Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON`. Run `ctest --te
 
 To check synchronization locally, install the Khronos validation layer and set `VK_WINDOW_LIB_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` before running CTest. On macOS, configure with `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON` for validation.
 
-### Install and link
+## Install and link
 
 For MSVC, use `out/windows-msvc` and add `--config Release`. For MSYS2, use `out/windows`. Set `CMAKE_PREFIX_PATH` to the install prefix when configuring your app.
 
