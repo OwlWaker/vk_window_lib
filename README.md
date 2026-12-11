@@ -106,7 +106,7 @@ Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON`. Run `ctest --te
 | `-L gpu` | Offscreen pixels, filtering, curves, shaders, glyph caches, shared uploads, cancellation and simulated device loss. Requires a desktop session and Vulkan. |
 | `-L desktop` | Windows appearance, input, presentation and canvas readback. |
 
-[CI](.github/workflows/ci.yml) checks formatting, builds and installs on both platforms, runs CPU tests on both and runs the Windows offscreen tests on SwiftShader. To check synchronization locally, install the Khronos validation layer and set `VK_WINDOW_LIB_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` before running CTest. On macOS, configure with `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON` for validation.
+To check synchronization locally, install the Khronos validation layer and set `VK_WINDOW_LIB_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` before running CTest. On macOS, configure with `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON` for validation.
 
 ### Install and link
 

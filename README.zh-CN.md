@@ -106,7 +106,7 @@ cmake --build --preset windows
 | `-L gpu` | 离屏像素、纹理过滤、曲线、着色器、字形缓存、跨窗口上传、绘制取消和模拟设备丢失。需要桌面会话和 Vulkan。 |
 | `-L desktop` | Windows 窗口外观、输入、呈现及画布读回。 |
 
-[CI](.github/workflows/ci.yml) 检查代码格式，在两端构建、安装并执行 CPU 测试，另在 Windows 上用 SwiftShader 运行离屏测试。本地检查同步时，先安装 Khronos 验证层，设置 `VK_WINDOW_LIB_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，再运行 CTest。macOS 启用验证时还需配置 `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON`。
+本地检查同步时，先安装 Khronos 验证层，设置 `VK_WINDOW_LIB_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，再运行 CTest。macOS 启用验证时还需配置 `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON`。
 
 ### 安装与链接
 
