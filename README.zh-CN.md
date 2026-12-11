@@ -3,6 +3,8 @@
 <h1 align="center" id="vk-window-lib">VK Window Lib</h1>
 
 <p align="center">
+  <a href="https://github.com/OwlWaker/vk_window_lib/tags"><img alt="最新 Git 标签"
+    src="https://img.shields.io/github/v/tag/OwlWaker/vk_window_lib?sort=semver&amp;style=plastic&amp;label=Tag&amp;color=1976A2"></a>
   <a href="LICENSE"><img alt="zlib 许可证"
     src="https://img.shields.io/badge/License-zlib-25833F?style=plastic&amp;logo=opensourceinitiative&amp;logoColor=white"></a>
   <img alt="C++20" src="https://img.shields.io/badge/Language-C%2B%2B20-00599C?style=plastic&amp;logo=cplusplus&amp;logoColor=white">
