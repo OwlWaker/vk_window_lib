@@ -6,7 +6,7 @@
 
 #include <vk_window_lib/errors.hpp>
 
-#include "texture.hpp"
+#include "platform/image.hpp"
 
 namespace vk_window_lib
 {
@@ -63,7 +63,7 @@ struct ImagingContext
     }
 };
 
-static Image DecodeStream(IWICImagingFactory* factory, IWICStream* stream)
+static DecodedImage DecodeStream(IWICImagingFactory* factory, IWICStream* stream)
 {
     Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
     CheckDecode(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder));
@@ -72,7 +72,7 @@ static Image DecodeStream(IWICImagingFactory* factory, IWICStream* stream)
     UINT width = 0, height = 0;
     CheckDecode(frame->GetSize(&width, &height));
 
-    if (!width || !height || width > static_cast<UINT>(INT_MAX) / 4 / height) throw ImageFormatError("Image dimensions are not supported");
+    const auto bytes = CheckedImageByteCount(width, height);
 
     Microsoft::WRL::ComPtr<IWICBitmapSource> source;
     UINT count = 0;
@@ -117,17 +117,13 @@ static Image DecodeStream(IWICImagingFactory* factory, IWICStream* stream)
     }
     if (!source) CheckDecode(WICConvertBitmapSource(GUID_WICPixelFormat32bppRGBA, frame.Get(), &source));
 
-    std::vector<std::uint8_t> pixels(std::size_t(width) * height * 4);
+    std::vector<std::uint8_t> pixels(bytes);
     CheckDecode(source->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data()));
-    std::size_t oriented_width = width, oriented_height = height;
-    ApplyImageOrientation(pixels, oriented_width, oriented_height, ReadOrientation(frame.Get()));
-    return {{static_cast<int>(oriented_width), static_cast<int>(oriented_height)}, std::move(pixels)};
+    return {{{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)}, ReadOrientation(frame.Get())};
 }
 
-Image Image::Load(std::string_view path)
+DecodedImage LoadNativeImage(std::string_view path)
 {
-    if (path.empty() || path.find('\0') != path.npos) throw ArgumentError("Image path must not be empty or contain NUL");
-
     ImagingContext context;
     Microsoft::WRL::ComPtr<IWICStream> stream;
     CheckDecode(context.factory->CreateStream(&stream));
@@ -145,9 +141,9 @@ Image Image::Load(std::string_view path)
     return DecodeStream(context.factory.Get(), stream.Get());
 }
 
-Image Image::Decode(std::span<const std::uint8_t> encoded)
+DecodedImage DecodeNativeImage(std::span<const std::uint8_t> encoded)
 {
-    if (encoded.empty() || encoded.size() > MAXDWORD) throw ArgumentError("Invalid encoded image size");
+    if (encoded.size() > MAXDWORD) throw ArgumentError("Invalid encoded image size");
 
     ImagingContext context;
     Microsoft::WRL::ComPtr<IWICStream> stream;
@@ -161,7 +157,7 @@ static void CheckEncode(HRESULT result)
     if (FAILED(result)) throw ImageError("Windows Imaging Component could not encode the PNG");
 }
 
-std::vector<std::uint8_t> EncodeImagePng(const Image& image)
+std::vector<std::uint8_t> EncodeNativePng(const Image& image)
 {
     ImagingContext context;
     Microsoft::WRL::ComPtr<IStream> stream;
@@ -208,5 +204,10 @@ std::vector<std::uint8_t> EncodeImagePng(const Image& image)
     if (bytes != result.size()) throw ImageError("Incomplete encoded PNG");
 
     return result;
+}
+
+std::FILE* OpenNativePngOutput(const std::filesystem::path& path)
+{
+    return _wfopen(path.c_str(), L"wbx");
 }
 }

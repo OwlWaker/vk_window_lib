@@ -66,8 +66,11 @@ class Application
         std::string name;
         std::array<ButtonState, static_cast<std::size_t>(GamepadButton::Count)> buttons{};
         std::array<float, static_cast<std::size_t>(GamepadAxis::Count)> axes{};
+        std::array<bool, static_cast<std::size_t>(GamepadButton::Count)> mapped_buttons{};
 
         ButtonState GetState(GamepadButton button) const;
+        // Whether this device mapping provides a source for the requested button.
+        bool IsButtonMapped(GamepadButton button) const;
         float GetAxis(GamepadAxis axis) const;
     };
 

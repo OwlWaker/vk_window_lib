@@ -3,10 +3,10 @@
 #include <string>
 #include <utility>
 
-#include <miniaudio.h>
-
 #include <vk_window_lib/audio.hpp>
 #include <vk_window_lib/errors.hpp>
+
+#include "platform/audio.hpp"
 
 namespace vk_window_lib
 {
@@ -59,11 +59,7 @@ struct Sound::Impl
         {
             throw ArgumentError("Invalid audio file path");
         }
-#ifdef _WIN32
-        CheckAudio(ma_sound_init_from_file_w(&device->engine, filename.c_str(), flags, nullptr, nullptr, &voice), "Cannot load audio");
-#else
-        CheckAudio(ma_sound_init_from_file(&device->engine, filename.c_str(), flags, nullptr, nullptr, &voice), "Cannot load audio");
-#endif
+        CheckAudio(InitNativeSound(device->engine, filename, flags, voice), "Cannot load audio");
     }
 
     ~Impl()

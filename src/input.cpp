@@ -16,7 +16,8 @@
 #include <vk_window_lib/errors.hpp>
 
 #include "input.hpp"
-#include "platform.hpp"
+#include "platform/input.hpp"
+#include "platform/window.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
@@ -70,6 +71,19 @@ bool Input::IsRawMouseMotionSupported() const
 {
     window_.impl_->runtime.RequireMainThread();
     return CallWindowApi("glfwRawMouseMotionSupported", &glfwRawMouseMotionSupported) == GLFW_TRUE;
+}
+
+bool Input::IsMouseButtonSupported(MouseButton button) const
+{
+    window_.impl_->runtime.RequireMainThread();
+    if (button < MouseButton::Left || button >= MouseButton::Count) throw ArgumentError("Invalid mouse button");
+    return IsNativeMouseButtonSupported(button);
+}
+
+bool Input::IsTrackpadInputSupported() const
+{
+    window_.impl_->runtime.RequireMainThread();
+    return window_.impl_->touch_observer_ != nullptr;
 }
 
 bool Input::QueryHoveredNow() const
@@ -439,7 +453,7 @@ constexpr std::array kButtonBindings{
 // Checks at compile time that the mapping covers every public enum value and that logical entries and native codes are each unique.
 template <class Enum, size_t N> constexpr bool HasCompleteInputBindings(const std::array<std::pair<Enum, int>, N>& bindings)
 {
-    if (N != static_cast<size_t>(Enum::Count)) return false;
+    if constexpr (N != static_cast<size_t>(Enum::Count)) return false;
 
     std::array<bool, static_cast<size_t>(Enum::Count)> seen{};
     for (size_t i = 0; i < N; ++i)
@@ -630,7 +644,9 @@ void WindowEvents::OnTouch(Input::Event::Type type, Input::TouchPoint point) noe
     const EventDispatchScope dispatch;
     try
     {
-        auto contact = std::ranges::find(contacts_, point.id, &Input::TouchPoint::id);
+        auto contact = std::ranges::find_if(contacts_, [point](const auto& candidate) {
+            return candidate.surface == point.surface && candidate.id == point.id;
+        });
         if (type == Input::Event::Type::TouchBegan)
         {
             if (contact != contacts_.end()) return;
@@ -648,10 +664,16 @@ void WindowEvents::OnTouch(Input::Event::Type type, Input::TouchPoint point) noe
                 const Point previous = contact->position;
                 *contact = point;
                 EnqueueEvent({.type = type, .touch = point});
-                if (point.surface == Input::TouchSurface::Screen && contacts_.size() == 2)
+                if (point.surface == Input::TouchSurface::Screen)
                 {
-                    const auto other = std::ranges::find_if(contacts_, [point](const auto& candidate) { return candidate.id != point.id; });
-                    RecordTwoFingerGestures(previous, point.position, other->position);
+                    const Input::TouchPoint* other = nullptr;
+                    for (const auto& candidate : contacts_)
+                    {
+                        if (candidate.surface != point.surface || candidate.id == point.id) continue;
+                        if (other) return;
+                        other = &candidate;
+                    }
+                    if (other) RecordTwoFingerGestures(previous, point.position, other->position);
                 }
                 return;
             }
@@ -680,6 +702,20 @@ void WindowEvents::RecordTwoFingerGestures(Point previous, Point current, Point 
     if (zoom != 0) EnqueueEvent({.type = Input::Event::Type::Magnify, .position = center, .gesture_delta = zoom});
 
     if (rotation != 0) EnqueueEvent({.type = Input::Event::Type::Rotate, .position = center, .gesture_delta = rotation});
+}
+
+void WindowEvents::OnPreciseScroll(Point delta) noexcept
+{
+    const EventDispatchScope dispatch;
+    try
+    {
+        input.RecordScroll(delta, true);
+        EnqueueEvent({.type = Input::Event::Type::Scroll, .position = GetCursorPosition(), .scroll = delta, .precise = true});
+    }
+    catch (...)
+    {
+        DeferError(std::current_exception());
+    }
 }
 
 void WindowEvents::OnGesture(Input::Event::Type type, float delta) noexcept

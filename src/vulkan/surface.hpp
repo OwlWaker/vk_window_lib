@@ -23,13 +23,12 @@ struct WindowSurface
 
   private:
     GLFWwindow* window_ = nullptr;
-#ifdef __APPLE__
-    struct ReleaseLayer
+    // Optional native drawable, released after the Vulkan surface.
+    struct ReleaseDrawable
     {
         void operator()(void* object) const noexcept;
     };
-    std::unique_ptr<void, ReleaseLayer> layer_;
-#endif
+    std::unique_ptr<void, ReleaseDrawable> drawable_;
 
   public:
     SurfaceOwner handle;

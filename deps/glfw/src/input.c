@@ -1370,6 +1370,24 @@ GLFWAPI const char* glfwGetGamepadName(int jid)
     return js->mapping->name;
 }
 
+GLFWAPI unsigned int glfwGetGamepadButtonMask(int jid)
+{
+    unsigned int mask = 0;
+    _GLFW_REQUIRE_INIT_OR_RETURN(0);
+    if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST)
+        return 0;
+
+    const _GLFWjoystick* js = _glfw.joysticks + jid;
+    if (!js->connected || !js->mapping)
+        return 0;
+    for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i)
+    {
+        if (js->mapping->buttons[i].type)
+            mask |= 1u << i;
+    }
+    return mask;
+}
+
 GLFWAPI int glfwGetGamepadState(int jid, GLFWgamepadstate* state)
 {
     int i;

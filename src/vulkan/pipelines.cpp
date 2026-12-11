@@ -344,7 +344,7 @@ void PipelineResources::CreatePipelines(VkDevice device, VkDescriptorSetLayout f
     VkPushConstantRange font_range{};
     font_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     font_range.offset = 0;
-    font_range.size = std::max(sizeof(ShaderUniform), sizeof(TextUniform));
+    font_range.size = uint32_t{std::max(sizeof(ShaderUniform), sizeof(TextUniform))};
 
     VkPipelineLayoutCreateInfo font_layout_ci{};
     font_layout_ci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

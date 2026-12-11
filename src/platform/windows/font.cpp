@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <limits>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 #include <windows.h>
 #include <dwrite_3.h>
@@ -10,7 +12,7 @@
 
 #include <vk_window_lib/errors.hpp>
 
-#include "text.hpp"
+#include "platform/font.hpp"
 
 namespace vk_window_lib
 {
@@ -177,35 +179,35 @@ struct FontSource::Impl
         {
             return 1;
         }
-        HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*, BOOL* value) override
+        HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*, BOOL* value) noexcept override
         {
             *value = TRUE;
             return S_OK;
         }
-        HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* value) override
+        HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* value) noexcept override
         {
             *value = {1, 0, 0, 1, 0, 0};
             return S_OK;
         }
-        HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, float* value) override
+        HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, float* value) noexcept override
         {
             *value = 1;
             return S_OK;
         }
-        HRESULT STDMETHODCALLTYPE DrawUnderline(void*, float, float, const DWRITE_UNDERLINE*, IUnknown*) override
+        HRESULT STDMETHODCALLTYPE DrawUnderline(void*, float, float, const DWRITE_UNDERLINE*, IUnknown*) noexcept override
         {
             return E_NOTIMPL;
         }
-        HRESULT STDMETHODCALLTYPE DrawStrikethrough(void*, float, float, const DWRITE_STRIKETHROUGH*, IUnknown*) override
+        HRESULT STDMETHODCALLTYPE DrawStrikethrough(void*, float, float, const DWRITE_STRIKETHROUGH*, IUnknown*) noexcept override
         {
             return E_NOTIMPL;
         }
-        HRESULT STDMETHODCALLTYPE DrawInlineObject(void*, float, float, IDWriteInlineObject*, BOOL, BOOL, IUnknown*) override
+        HRESULT STDMETHODCALLTYPE DrawInlineObject(void*, float, float, IDWriteInlineObject*, BOOL, BOOL, IUnknown*) noexcept override
         {
             return E_NOTIMPL;
         }
         HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*, float x, float y, DWRITE_MEASURING_MODE, const DWRITE_GLYPH_RUN* run,
-                                               const DWRITE_GLYPH_RUN_DESCRIPTION* description, IUnknown*) override
+                                               const DWRITE_GLYPH_RUN_DESCRIPTION* description, IUnknown*) noexcept override
         {
             try
             {

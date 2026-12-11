@@ -2,6 +2,42 @@
     "version": 6,
     "configurePresets": [
         {
+            "name": "windows-msvc",
+            "displayName": "Windows x64 (Visual Studio 2022)",
+            "generator": "Visual Studio 17 2022",
+            "architecture": "x64",
+            "binaryDir": "${sourceDir}/out/${presetName}",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-msvc-asan",
+            "inherits": "windows-msvc",
+            "displayName": "Windows x64 (MSVC AddressSanitizer)",
+            "cacheVariables": {
+                "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded",
+                "CMAKE_C_FLAGS_RELWITHDEBINFO": "/O2 /DNDEBUG /fsanitize=address",
+                "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "/O2 /DNDEBUG /fsanitize=address",
+                "CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO": "/DEBUG /INCREMENTAL:NO"
+            }
+        },
+        {
+            "name": "windows-clangcl-ubsan",
+            "inherits": "windows",
+            "displayName": "Windows x64 (clang-cl UndefinedBehaviorSanitizer)",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+                "CMAKE_C_COMPILER": "clang-cl",
+                "CMAKE_CXX_COMPILER": "clang-cl",
+                "CMAKE_C_FLAGS_RELWITHDEBINFO": "/O2 /Zi /DNDEBUG /clang:-fsanitize=undefined /clang:-fno-sanitize-recover=all",
+                "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "/O2 /Zi /DNDEBUG /clang:-fsanitize=undefined /clang:-fno-sanitize-recover=all"
+            }
+        },
+        {
             "name": "windows",
             "displayName": "Windows x64 (Ninja)",
             "generator": "Ninja",
@@ -65,6 +101,20 @@
         }
     ],
     "buildPresets": [
+        {
+            "name": "windows-msvc-asan",
+            "configurePreset": "windows-msvc-asan",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "windows-clangcl-ubsan",
+            "configurePreset": "windows-clangcl-ubsan"
+        },
+        {
+            "name": "windows-msvc",
+            "configurePreset": "windows-msvc",
+            "configuration": "Release"
+        },
         {
             "name": "windows",
             "configurePreset": "windows"

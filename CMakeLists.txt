@@ -7,6 +7,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(VK_WINDOW_LIB_BUILD_DESKTOP_DEMO "Build the desktop example" OFF)
+option(VK_WINDOW_LIB_BUILD_TESTS "Build regression tests for the current platform" OFF)
 set(werror_default ON)
 if(MSVC)
     set(werror_default OFF)
@@ -15,7 +16,7 @@ option(VK_WINDOW_LIB_WERROR "Treat project warnings as errors" ${werror_default}
 option(VK_WINDOW_LIB_USE_VULKAN_LOADER "Link the Vulkan loader instead of MoltenVK directly" OFF)
 
 if(MSVC)
-    set(VK_WINDOW_LIB_WARNING_FLAGS /W4 /utf-8 /permissive-)
+    set(VK_WINDOW_LIB_WARNING_FLAGS /W4 /utf-8 /permissive- /Zc:__cplusplus)
     if(VK_WINDOW_LIB_WERROR)
         list(APPEND VK_WINDOW_LIB_WARNING_FLAGS /WX)
     endif()
@@ -32,15 +33,45 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
     find_path(VULKAN_INCLUDE_DIR vulkan/vulkan_core.h HINTS /opt/homebrew/include /usr/local/include REQUIRED)
     include(cmake/MoltenVK.cmake)
-    set(platform_sources src/platform_macos.mm src/font_macos.cpp src/image_macos.mm src/vulkan/presentation_macos.cpp)
+    set(platform_objcxx_sources
+        src/platform/macos/window.mm
+        src/platform/macos/input.mm
+        src/platform/macos/image.mm
+        src/platform/macos/surface.mm)
+    set(platform_sources
+        ${platform_objcxx_sources}
+        src/platform/macos/audio.cpp
+        src/platform/macos/font.cpp
+        src/platform/macos/presentation.cpp)
     set(platform_libraries "-framework Cocoa" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreFoundation"
         "-framework CoreText" "-framework ImageIO" MoltenVK::MoltenVK)
-    set_source_files_properties(src/platform_macos.mm src/image_macos.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
+    set_source_files_properties(${platform_objcxx_sources} PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
 elseif(WIN32)
     find_package(Vulkan REQUIRED)
-    set(platform_sources src/platform_win32.cpp src/font_win32.cpp src/image_win32.cpp
-        src/vulkan/presentation_win32.cpp src/vulkan/composition_win32.cpp)
-    set(platform_libraries Vulkan::Vulkan d3d11 dxgi dcomp dwrite windowscodecs ole32 dwmapi comctl32 uxtheme)
+    set(platform_sources
+        src/platform/windows/window.cpp
+        src/platform/windows/input.cpp
+        src/platform/windows/touchpad.cpp
+        src/platform/windows/image.cpp
+        src/platform/windows/audio.cpp
+        src/platform/windows/font.cpp
+        src/platform/windows/surface.cpp
+        src/platform/windows/presentation.cpp
+        src/platform/windows/composition.cpp)
+    set(platform_libraries Vulkan::Vulkan d3d11 dxgi dcomp dwrite windowscodecs ole32 dwmapi comctl32 uxtheme advapi32)
+    # Some MinGW SDKs lack the optional Interaction Context headers or import library.
+    include(CheckCXXSourceCompiles)
+    block()
+        set(CMAKE_REQUIRED_LIBRARIES ninput)
+        check_cxx_source_compiles("#include <windows.h>
+            #include <interactioncontext.h>
+            int main() { HINTERACTIONCONTEXT c{}; POINTER_TYPE_INFO p{}; return CreateInteractionContext(&c); }"
+            VK_WINDOW_LIB_HAS_INTERACTION_CONTEXT)
+    endblock()
+    if(VK_WINDOW_LIB_HAS_INTERACTION_CONTEXT)
+        list(APPEND platform_libraries ninput)
+        set_property(SOURCE src/platform/windows/touchpad.cpp APPEND PROPERTY COMPILE_DEFINITIONS VK_WINDOW_LIB_HAS_INTERACTION_CONTEXT)
+    endif()
 else()
     message(FATAL_ERROR "vk_window_lib supports macOS and Windows.")
 endif()
@@ -64,7 +95,7 @@ set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/readback.cpp
     src/vulkan/resources.cpp)
 
-add_library(vk_window_lib_audio_backend OBJECT deps/miniaudio/miniaudio.h)
+add_library(vk_window_lib_audio_backend OBJECT src/miniaudio.c)
 target_include_directories(vk_window_lib_audio_backend PRIVATE deps/miniaudio)
 target_compile_definitions(vk_window_lib_audio_backend PRIVATE MA_NO_NULL)
 set_target_properties(vk_window_lib_audio_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -88,7 +119,7 @@ add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
 add_dependencies(vk_window_lib vk_window_lib_spirv_header)
 target_include_directories(vk_window_lib SYSTEM PRIVATE deps/miniaudio)
-set_property(SOURCE src/audio.cpp APPEND PROPERTY COMPILE_DEFINITIONS MA_NO_NULL)
+target_compile_definitions(vk_window_lib PRIVATE MA_NO_NULL)
 target_compile_features(vk_window_lib PUBLIC cxx_std_20)
 target_compile_options(vk_window_lib PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
 set_property(SOURCE src/vulkan/pipelines.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${PROJECT_BINARY_DIR}")
@@ -107,10 +138,44 @@ endif()
 
 include(cmake/Install.cmake)
 
+function(vk_window_lib_stage_runtime target)
+    if(WIN32 AND VK_WINDOW_LIB_SHADERC_LIBRARY)
+        get_filename_component(shaderc_dir "${VK_WINDOW_LIB_SHADERC_LIBRARY}" DIRECTORY)
+        find_file(VK_WINDOW_LIB_SHADERC_DLL shaderc_shared.dll HINTS "${shaderc_dir}/../Bin" "${shaderc_dir}" NO_DEFAULT_PATH NO_CACHE)
+        if(VK_WINDOW_LIB_SHADERC_DLL)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VK_WINDOW_LIB_SHADERC_DLL}" "$<TARGET_FILE_DIR:${target}>"
+                VERBATIM)
+        endif()
+    endif()
+endfunction()
+
 if(VK_WINDOW_LIB_BUILD_DESKTOP_DEMO)
     add_executable(vk_window_lib_example examples/main.cpp)
     target_link_libraries(vk_window_lib_example PRIVATE vk_window_lib::vk_window_lib)
     target_compile_options(vk_window_lib_example PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
     set_target_properties(vk_window_lib_example PROPERTIES
-        OUTPUT_NAME vk_window_lib RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+        OUTPUT_NAME vk_window_lib RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        # Keep the linker's import library separate from the real static library.
+        ARCHIVE_OUTPUT_NAME vk_window_lib_example)
+    vk_window_lib_stage_runtime(vk_window_lib_example)
+endif()
+
+if(VK_WINDOW_LIB_BUILD_TESTS)
+    enable_testing()
+    add_executable(vk_window_lib_image_tests tests/image.cpp)
+    target_link_libraries(vk_window_lib_image_tests PRIVATE vk_window_lib::vk_window_lib)
+    target_compile_options(vk_window_lib_image_tests PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
+    vk_window_lib_stage_runtime(vk_window_lib_image_tests)
+    add_test(NAME image_io COMMAND vk_window_lib_image_tests)
+endif()
+
+if(WIN32 AND VK_WINDOW_LIB_BUILD_TESTS)
+    add_executable(vk_window_lib_windows_tests tests/windows.cpp)
+    target_include_directories(vk_window_lib_windows_tests PRIVATE src)
+    target_link_libraries(vk_window_lib_windows_tests PRIVATE vk_window_lib::vk_window_lib glfw)
+    target_compile_options(vk_window_lib_windows_tests PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
+    vk_window_lib_stage_runtime(vk_window_lib_windows_tests)
+    add_test(NAME windows_desktop COMMAND vk_window_lib_windows_tests)
+    set_tests_properties(windows_desktop PROPERTIES TIMEOUT 45)
 endif()

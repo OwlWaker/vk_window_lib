@@ -5,6 +5,16 @@
             "label": "build with CMake",
             "type": "shell",
             "command": "cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON && cmake --build --preset macos --target vk_window_lib_example",
+            "windows": {
+                "command": ".\\.vscode\\build-msvc.cmd",
+                "options": {
+                    "shell": {
+                        "executable": "cmd.exe",
+                        "args": ["/d", "/c"]
+                    }
+                },
+                "problemMatcher": ["$msCompile"]
+            },
             "options": {
                 "cwd": "${workspaceFolder}"
             },

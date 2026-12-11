@@ -5898,6 +5898,9 @@ GLFWAPI const char* glfwGetGamepadName(int jid);
  */
 GLFWAPI int glfwGetGamepadState(int jid, GLFWgamepadstate* state);
 
+// Local extension for vk_window_lib. Reports mapped controls without a second device poll.
+GLFWAPI unsigned int glfwGetGamepadButtonMask(int jid);
+
 /*! @brief Sets the clipboard to the specified string.
  *
  *  This function sets the system clipboard to the specified, UTF-8 encoded

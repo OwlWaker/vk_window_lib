@@ -65,7 +65,27 @@ cmake --build --preset macos
 ./out/macos/vk_window_lib
 ```
 
-**Windows 11 x64** 需要支持 Vulkan 1.1 的显卡驱动。在同一个 MSYS2 CLANG64 终端中构建和运行，确保能通过 `PATH` 找到运行时 DLL。分发应用时，将所需的可再发行 DLL 放在可执行文件旁。
+**Windows 11 x64（MSVC）**。安装 Visual Studio 2022，勾选“使用 C++ 的桌面开发”和 Windows 11 SDK（10.0.22621 或更高版本），并安装 CMake 3.25+ 与 [Windows x64 版 Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows)。安装后打开新的 VS 2022 开发者 PowerShell，使 CMake 能读取 `VULKAN_SDK`。构建时会将 SDK 的 `shaderc_shared.dll` 复制到示例和测试程序旁。运行示例需要支持 Vulkan 1.1 的显卡驱动。
+
+```powershell
+cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+cmake --build --preset windows-msvc
+.\out\windows-msvc\Release\vk_window_lib.exe
+```
+
+在 VS Code 中打开仓库根目录，安装 Microsoft 的 C/C++ 扩展。在“运行和调试”下拉框中选择 **Debug Desktop Demo (Windows / MSVC)**，按 **F5**。此配置会自动构建并启动带调试符号的 Debug 示例。构建任务优先使用环境变量 `VULKAN_SDK`，也可以使用仓库中的 `out/VulkanSDK`。
+
+在带 Vulkan 驱动的 Windows 11 桌面会话中运行回归测试。
+
+```powershell
+cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_TESTS=ON
+cmake --build --preset windows-msvc
+ctest --test-dir out/windows-msvc -C Release --output-on-failure
+```
+
+在 x64 开发者 PowerShell 中，可将上述命令中的 `windows-msvc` 换成 `windows-msvc-asan`（需安装 VS AddressSanitizer）或 `windows-clangcl-ubsan`（需 LLVM 和 Ninja），并将 `Release` 换成 `RelWithDebInfo`。
+
+**Windows 11 x64（MSYS2 CLANG64）**。在同一个 CLANG64 终端中构建和运行，确保能通过 `PATH` 找到运行时 DLL。分发应用时，将所需的可再发行 DLL 放在可执行文件旁。
 
 ```sh
 pacman -S --needed mingw-w64-clang-x86_64-{clang,cmake,ninja,vulkan-headers,vulkan-loader,shaderc,spirv-headers}
@@ -74,9 +94,15 @@ cmake --build --preset windows
 ./out/windows/vk_window_lib.exe
 ```
 
+### 平台实现与测试
+
+公共 API 位于 [include/vk_window_lib](include/vk_window_lib)。`src/` 中的公共代码负责校验参数、管理状态和处理图像方向。[src/platform](src/platform) 下的头文件声明窗口、输入、图像、音频和字体的内部接口。CMake 按目标系统选择 [Windows](src/platform/windows) 或 [macOS](src/platform/macos) 实现。字体通过 `FontSource::Impl` 保存原生状态，窗口通过 [WindowPresenter](src/vulkan/presentation.hpp) 选择呈现后端。
+
+两端配置时加上 `-DVK_WINDOW_LIB_BUILD_TESTS=ON`，构建后可用 CTest 运行 `image_io`，检查 UTF-8 路径、PNG 文件替换和 EXIF 方向。macOS 下运行 `ctest --test-dir out/macos --output-on-failure`。Windows 另有 `windows_desktop` 测试，覆盖窗口外观、输入和 Vulkan 像素读回。
+
 ### 安装与链接
 
-Windows 下将 `out/macos` 改为 `out/windows`。配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。
+使用 MSVC 时，将 `out/macos` 改为 `out/windows-msvc` 并加上 `--config Release`。使用 MSYS2 时，改为 `out/windows`。配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。
 
 ```sh
 cmake --install out/macos --prefix "$HOME/vk-window-install"

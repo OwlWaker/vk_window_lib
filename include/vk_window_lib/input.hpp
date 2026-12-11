@@ -345,6 +345,9 @@ class Input
     CursorMode GetCursorMode() const;
     // Locked mode automatically enables unaccelerated motion where the platform supports it.
     bool IsRawMouseMotionSupported() const;
+    // Backend capabilities, independent of which devices are currently connected.
+    bool IsMouseButtonSupported(MouseButton button) const;
+    bool IsTrackpadInputSupported() const;
 
     // Reads the number of events dropped by this window because of the event queue capacity limit.
     // Call on the main thread.

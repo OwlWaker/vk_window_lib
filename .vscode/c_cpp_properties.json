@@ -1,6 +1,23 @@
 {
     "configurations": [
         {
+            "name": "Win32",
+            "includePath": [
+                "${workspaceFolder}/include",
+                "${workspaceFolder}/src",
+                "${workspaceFolder}/examples",
+                "${workspaceFolder}/deps/glfw/include",
+                "${workspaceFolder}/deps/miniaudio",
+                "${workspaceFolder}/out/windows-msvc",
+                "${env:VULKAN_SDK}/Include",
+                "${workspaceFolder}/out/VulkanSDK/Include"
+            ],
+            "defines": ["NOMINMAX", "WIN32_LEAN_AND_MEAN", "UNICODE", "_UNICODE", "_WIN32_WINNT=0x0A00", "NODRAWTEXT"],
+            "intelliSenseMode": "windows-msvc-x64",
+            "cStandard": "c17",
+            "cppStandard": "c++20"
+        },
+        {
             "name": "Mac",
             "includePath": [
                 "${workspaceFolder}/src",

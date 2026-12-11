@@ -13,22 +13,105 @@
 #include <vk_window_lib/image.hpp>
 
 #include "geometry.hpp"
-#include "texture.hpp"
+#include "platform/image.hpp"
 
 namespace vk_window_lib
 {
-static std::size_t PixelBytes(PixelSize size)
+std::size_t CheckedImageByteCount(std::size_t width, std::size_t height)
 {
-    if (size.width <= 0 || size.height <= 0 || std::int64_t(size.width) * size.height > std::numeric_limits<int>::max() / 4)
+    if (!width || !height || width > static_cast<std::size_t>(std::numeric_limits<int>::max()) / 4 / height)
     {
         throw ImageFormatError("Image dimensions exceed the supported RGBA8 size");
     }
-    return static_cast<std::size_t>(size.width) * size.height * 4;
+    return width * height * 4;
+}
+
+static std::size_t PixelBytes(PixelSize size)
+{
+    return CheckedImageByteCount(static_cast<std::size_t>(size.width), static_cast<std::size_t>(size.height));
 }
 
 static void RequirePixels(const Image& image)
 {
     if (PixelBytes(image.size) != image.rgba8.size()) throw ImageFormatError("Image dimensions do not match the RGBA8 data");
+}
+
+static Image FinishDecoding(DecodedImage decoded)
+{
+    auto& [image, orientation] = decoded;
+    RequirePixels(image);
+    auto& pixels = image.rgba8;
+    const auto width = static_cast<std::size_t>(image.size.width);
+    const auto height = static_cast<std::size_t>(image.size.height);
+    if (orientation < 2 || orientation > 8) return std::move(image);
+
+    const bool swaps_axes = orientation >= 5;
+    std::size_t destination_width = width;
+    std::size_t destination_height = height;
+
+    if (swaps_axes)
+    {
+        destination_width = height;
+        destination_height = width;
+    }
+    std::vector<std::uint8_t> rotated(pixels.size());
+
+    for (std::size_t y = 0; y < destination_height; ++y)
+    {
+        for (std::size_t x = 0; x < destination_width; ++x)
+        {
+            std::size_t source_x = x;
+            std::size_t source_y = y;
+
+            switch (orientation)
+            {
+            case 2: source_x = width - 1 - x; break;
+            case 3:
+                source_x = width - 1 - x;
+                source_y = height - 1 - y;
+                break;
+            case 4: source_y = height - 1 - y; break;
+            case 5:
+                source_x = y;
+                source_y = x;
+                break;
+            case 6:
+                source_x = y;
+                source_y = height - 1 - x;
+                break;
+            case 7:
+                source_x = width - 1 - y;
+                source_y = height - 1 - x;
+                break;
+            case 8:
+                source_x = width - 1 - y;
+                source_y = x;
+                break;
+            default: break;
+            }
+
+            const std::size_t destination_index = (y * destination_width + x) * 4;
+            const std::size_t source_index = (source_y * width + source_x) * 4;
+
+            std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(source_index), 4,
+                        rotated.begin() + static_cast<std::ptrdiff_t>(destination_index));
+        }
+    }
+    return {{static_cast<int>(destination_width), static_cast<int>(destination_height)}, std::move(rotated)};
+}
+
+Image Image::Load(std::string_view path)
+{
+    if (path.empty() || path.find('\0') != path.npos) throw ArgumentError("Image path must not be empty or contain NUL");
+
+    return FinishDecoding(LoadNativeImage(path));
+}
+
+Image Image::Decode(std::span<const std::uint8_t> encoded)
+{
+    if (encoded.empty()) throw ArgumentError("Invalid encoded image size");
+
+    return FinishDecoding(DecodeNativeImage(encoded));
 }
 
 Image Image::Crop(PixelRegion region) const
@@ -69,7 +152,7 @@ Image Image::ResizeNearest(PixelSize destination) const
 std::vector<std::uint8_t> Image::EncodePng() const
 {
     RequirePixels(*this);
-    return EncodeImagePng(*this);
+    return EncodeNativePng(*this);
 }
 
 void Image::SavePng(std::string_view path) const
@@ -96,11 +179,7 @@ void Image::SavePng(std::string_view path) const
 
         if (temporary == destination) continue;
 
-#ifdef _WIN32
-        file.reset(_wfopen(temporary.c_str(), L"wbx"));
-#else
-        file.reset(std::fopen(temporary.c_str(), "wbx"));
-#endif
+        file.reset(OpenNativePngOutput(temporary));
         if (!file && errno != EEXIST) throw ImageOpenError("Cannot open PNG output");
     }
 

@@ -12,7 +12,14 @@ namespace vk_window_lib
 {
 struct DeviceResources;
 struct FrameScheduler;
-enum class WindowPresentationPath;
+// The native window hints and its presenter must describe the same path.
+enum class WindowPresentationPath
+{
+    OpaqueSurface,
+    TransparentSurface,
+    NativeComposition
+};
+void SetPresentationWindowHints(WindowPresentationPath path);
 
 // Owns the persistent linear canvas. Each window selects its presentation backend once, before its first frame.
 class WindowPresenter

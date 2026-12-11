@@ -17,7 +17,8 @@
 
 #include "geometry.hpp"
 #include "input.hpp"
-#include "platform.hpp"
+#include "platform/input.hpp"
+#include "platform/window.hpp"
 #include "runtime.hpp"
 #include "text.hpp"
 #include "vulkan/context.hpp"

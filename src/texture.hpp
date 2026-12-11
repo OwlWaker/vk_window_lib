@@ -1,17 +1,9 @@
 #pragma once
 
-#include <cstdint>
 #include <memory>
-#include <string_view>
-#include <vector>
-
-#include <vk_window_lib/image.hpp>
 
 namespace vk_window_lib
 {
-void ApplyImageOrientation(std::vector<std::uint8_t>& pixels, std::size_t& width, std::size_t& height, int orientation);
-std::vector<std::uint8_t> EncodeImagePng(const Image& image);
-
 class GraphicsDevice;
 struct VulkanSharedResources;
 

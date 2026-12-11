@@ -118,6 +118,7 @@ class WindowEvents
     // Native code delivers touch and gesture events across callback boundaries.
     void OnTouch(Input::Event::Type type, Input::TouchPoint point) noexcept;
     void OnGesture(Input::Event::Type type, float delta) noexcept;
+    void OnPreciseScroll(Point delta) noexcept;
 
     // Installs the GLFW callbacks and binds this object as the user pointer.
     void BindNativeCallbacks();

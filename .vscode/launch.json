@@ -2,10 +2,24 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Run Desktop Demo (macOS / LLDB)",
+            "name": "Debug Desktop Demo (Windows / MSVC)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/out/windows-msvc/Debug/vk_window_lib.exe",
+            "osx": {
+                "presentation": { "hidden": true }
+            },
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "build with CMake"
+        },
+        {
+            "name": "Debug Desktop Demo (macOS / LLDB)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/out/macos/vk_window_lib",
+            "windows": {
+                "presentation": { "hidden": true }
+            },
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}",

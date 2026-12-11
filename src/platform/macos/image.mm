@@ -15,7 +15,7 @@
 #include <vk_window_lib/errors.hpp>
 #include <vk_window_lib/types.hpp>
 
-#include "texture.hpp"
+#include "platform/image.hpp"
 
 namespace vk_window_lib
 {
@@ -82,7 +82,7 @@ static bool CopyStraightPng(CGImageSourceRef source, CGImageRef image, std::vect
     return true;
 }
 
-static Image DecodeSource(CGImageSourceRef source)
+static DecodedImage DecodeSource(CGImageSourceRef source)
 {
     std::unique_ptr<CGImage, decltype(&CGImageRelease)> image(CGImageSourceCreateImageAtIndex(source, 0, nullptr), CGImageRelease);
     int orientation = 1;
@@ -102,13 +102,7 @@ static Image DecodeSource(CGImageSourceRef source)
     std::size_t width = CGImageGetWidth(image.get());
     std::size_t height = CGImageGetHeight(image.get());
 
-    if (width == 0 || height == 0 || width > static_cast<std::size_t>(INT_MAX) || height > static_cast<std::size_t>(INT_MAX) ||
-        width > static_cast<std::size_t>(INT_MAX) / 4 / height)
-    {
-        throw ImageFormatError("Image dimensions are not supported");
-    }
-
-    std::vector<std::uint8_t> pixels(width * height * 4);
+    std::vector<std::uint8_t> pixels(CheckedImageByteCount(width, height));
     if (!CopyStraightPng(source, image.get(), pixels))
     {
         CGColorSpaceRef color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -127,17 +121,13 @@ static Image DecodeSource(CGImageSourceRef source)
         CGContextRelease(context);
         Unpremultiply(pixels.data(), pixels.size());
     }
-    ApplyImageOrientation(pixels, width, height, orientation);
-
-    return {PixelSize{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)};
+    return {{{static_cast<int>(width), static_cast<int>(height)}, std::move(pixels)}, orientation};
 }
 
-Image Image::Load(std::string_view path)
+DecodedImage LoadNativeImage(std::string_view path)
 {
     @autoreleasepool
     {
-        if (path.empty() || path.find('\0') != path.npos) throw ArgumentError("Image path must not be empty or contain NUL");
-
         std::unique_ptr<const __CFURL, decltype(&CFRelease)> url(CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault,
                                                                                                          reinterpret_cast<const UInt8*>(path.data()),
                                                                                                          static_cast<CFIndex>(path.size()), false),
@@ -153,11 +143,11 @@ Image Image::Load(std::string_view path)
     }
 }
 
-Image Image::Decode(std::span<const std::uint8_t> encoded)
+DecodedImage DecodeNativeImage(std::span<const std::uint8_t> encoded)
 {
     @autoreleasepool
     {
-        if (encoded.empty() || encoded.size() > LONG_MAX) throw ArgumentError("Invalid encoded image size");
+        if (encoded.size() > LONG_MAX) throw ArgumentError("Invalid encoded image size");
 
         std::unique_ptr<const __CFData, decltype(&CFRelease)> data(
             CFDataCreateWithBytesNoCopy(nullptr, encoded.data(), static_cast<CFIndex>(encoded.size()), kCFAllocatorNull), CFRelease);
@@ -172,7 +162,7 @@ Image Image::Decode(std::span<const std::uint8_t> encoded)
     }
 }
 
-std::vector<std::uint8_t> EncodeImagePng(const Image& image)
+std::vector<std::uint8_t> EncodeNativePng(const Image& image)
 {
     @autoreleasepool
     {
@@ -202,5 +192,10 @@ std::vector<std::uint8_t> EncodeImagePng(const Image& image)
         const auto* bytes = CFDataGetBytePtr(data.get());
         return {bytes, bytes + CFDataGetLength(data.get())};
     }
+}
+
+std::FILE* OpenNativePngOutput(const std::filesystem::path& path)
+{
+    return std::fopen(path.c_str(), "wbx");
 }
 }

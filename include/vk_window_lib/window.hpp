@@ -12,6 +12,15 @@
 #include <vk_window_lib/input.hpp>
 #include <vk_window_lib/types.hpp>
 
+// windowsx.h aliases also rewrite member calls at the call site. Use the
+// equivalent Win32 functions IsIconic and IsZoomed for native HWNDs.
+#ifdef IsMinimized
+#undef IsMinimized
+#endif
+#ifdef IsMaximized
+#undef IsMaximized
+#endif
+
 namespace vk_window_lib
 {
 // Owns the native window, per-window input, and drawing resources.
@@ -107,6 +116,20 @@ class Window
         bool interactive = false;
     };
 
+    // The selected native effect and which Backdrop fields it can apply.
+    struct BackdropSupport
+    {
+        enum class Effect { None, VisualEffect, LiquidGlass, Mica, DesktopAcrylic };
+        Effect effect = Effect::None;
+        bool within_window = false;
+        bool state = false;
+        bool emphasized = false;
+        bool corner_radius = false;
+        bool clear_glass = false;
+        bool tint = false;
+        bool interactive = false;
+    };
+
     // Size, native style, and drawing configuration used when the window is first created.
     struct Options
     {
@@ -194,6 +217,9 @@ class Window
     // Returns a borrowed NSWindow pointer on macOS or HWND on Windows for native integration.
     // Returns the handle as void*, valid until the Window is destroyed.
     void* GetNativeHandle() const;
+
+    // Current straight sRGB background used by Canvas::Render when no color is supplied.
+    Color GetDefaultBackground() const;
 
     // Requests closure and wakes the event loop. Consecutive queued CloseRequested events coalesce.
     // Throws UsageError if called from another thread.
@@ -318,8 +344,10 @@ class Window
     // Throws Error if the replacement native view could not be created. The previous effect is kept.
     void SetBackdrop(const Backdrop& options);
 
-    // Reads the window backdrop effect configuration.
+    // Reads the last accepted request, including fields ignored by the native effect.
     Backdrop GetBackdrop() const;
+    // Describes the selected effect. System accessibility and power settings may still suppress it.
+    BackdropSupport GetBackdropSupport() const;
 
   private:
     friend class Canvas;

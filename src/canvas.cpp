@@ -11,7 +11,6 @@
 #include <vk_window_lib/errors.hpp>
 
 #include "geometry.hpp"
-#include "platform.hpp"
 #include "runtime.hpp"
 #include "text.hpp"
 #include "texture.hpp"
@@ -36,7 +35,7 @@ FrameResult Canvas::Render(const WindowFrameOptions& options, const std::functio
 
     if (options.background) background = *options.background;
 
-    else background = GetNativeWindowBackground(window_.impl_->window.get());
+    else background = window_.GetDefaultBackground();
 
     switch (window_.impl_->Redraw(background, options.region))
     {

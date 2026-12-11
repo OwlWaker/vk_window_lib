@@ -159,10 +159,13 @@ Construct `Window` with no arguments for the defaults, or pass `Window::Options`
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | Borrows the window’s input interface. The const overload returns `const Input&`. |
 | `GraphicsDevice GetDevice() const` | Returns a shared handle to the graphics device that owns this window’s GPU resources. |
 | `void* GetNativeHandle() const` | Returns a borrowed `NSWindow*` on macOS or `HWND` on Windows as `void*`. Its lifetime is bounded by this window. |
+| `Color GetDefaultBackground() const` | Returns the clear color used by the next window frame without an explicit background. |
 
 **`Window::Options` at construction**
 
 An ordinary window shows its native background before the first frame. Setting `transparent = true` gives it a clear native background.
+
+Windows follows the app color preference for the title bar and the default background. Dark mode uses `#202020`. Light mode, high contrast and unavailable settings use `COLOR_WINDOW`. Theme changes request a repaint. An explicit frame background takes precedence.
 
 For a clear overlay, set `transparent = true` and leave the backdrop at its default, `None`. On Windows, Vulkan draws the canvas and shares a GPU texture with Direct3D 11 on the same adapter through `VK_KHR_external_memory_win32` and `VK_KHR_win32_keyed_mutex`. DirectComposition blends the premultiplied DXGI swapchain with the desktop. This path also works when the Vulkan window surface reports only `OPAQUE`.
 
@@ -260,7 +263,7 @@ Call `ShowWithoutActivating()` to show a tool window without taking keyboard foc
 | `bool IsMinimized() const` | Reports whether the window is minimized. |
 | `void Maximize()` | While idle, maximizes a resizable window in windowed mode. |
 | `bool IsMaximized() const` | Reports whether the window is maximized. |
-| `void Restore()` | While idle, restores the window from minimized or maximized state. |
+| `void Restore()` | While idle, restores the window from minimized or maximized state. An ordinary hidden window stays hidden. |
 | `void SetFloating(bool enabled)` | Switches between normal and floating window levels. |
 | `bool IsFloating() const` | Reports whether the window is at the floating level. |
 | `void SetMousePassthrough(bool enabled)` | Chooses whether pointer input reaches the windows below. |
@@ -282,6 +285,7 @@ At window construction, set `transparent = true` to allow a native material behi
 | --- | --- |
 | `void SetBackdrop(const Backdrop& options)` | While idle, changes the native backdrop. Non-`None` requires a transparent framebuffer enabled when the window was created. Failed native creation keeps the previous effect. |
 | `Backdrop GetBackdrop() const` | Returns the current requested backdrop configuration. |
+| `BackdropSupport GetBackdropSupport() const` | Reports the selected native `effect` and a support flag for each of the seven other backdrop fields. |
 
 **`Window::Backdrop`**
 
@@ -299,6 +303,8 @@ At window construction, set `transparent = true` to allow a native material behi
 **`Window::Backdrop::Material`**
 
 On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
+
+`BackdropSupport::Effect` is `None`, `VisualEffect`, `LiquidGlass`, `Mica` or `DesktopAcrylic`. On Windows, `within_window`, `state`, `emphasized`, `corner_radius`, `clear_glass`, `tint` and `interactive` all report false. The OS can still suppress effects for accessibility or power settings. On macOS the flags reflect the selected AppKit implementation and SDK availability.
 
 | Material | Description |
 | --- | --- |
@@ -383,14 +389,16 @@ Each window has an event queue and an input snapshot. Read the queue when the or
 
 ##### Track touch contacts and gestures
 
-Track a contact by `event.touch.id` from `TouchBegan` through `TouchEnded` or `TouchCancelled`. Losing focus cancels the window’s active contacts. Hardware that produces only pointer or scroll events and gestures reserved by the OS may yield no touch events.
+Track a contact by the pair `(event.touch.surface, event.touch.id)` from `TouchBegan` through `TouchEnded` or `TouchCancelled`. Losing focus cancels the window’s active contacts. Hardware that produces only pointer or scroll events and gestures reserved by the OS may yield no touch events.
 
 | `Input::TouchSurface` | Meaning of `event.touch.position` |
 | --- | --- |
 | `Screen` | Windows touchscreen position in logical points from the top left of the window’s content area. |
-| `Trackpad` | macOS indirect touch position on the trackpad surface, normalized to [0, 1] on both axes from the top left. |
+| `Trackpad` | Indirect touch position on the trackpad surface, normalized to [0, 1] on both axes from the top left. |
 
-For `Magnify`, multiply the current zoom by `1 + event.gesture_delta`. To rotate a `Camera2D` with the gesture, subtract the `Rotate` event’s counterclockwise delta from `rotation_degrees`. Both gestures use `event.position` as the anchor in window logical points. On Windows the anchor is the midpoint of two active screen contacts. On macOS the system delivers the gesture at the pointer.
+For `Magnify`, multiply the current zoom by `1 + event.gesture_delta`. To rotate a `Camera2D` with the gesture, subtract the `Rotate` event’s counterclockwise delta from `rotation_degrees`. Both gestures use `event.position` as the anchor in window logical points. Windows touchscreen gestures use the midpoint of two active screen contacts. Trackpad gestures use the pointer location.
+
+When the Windows precision touchpad APIs are available, the window registers for native two-finger input. The recognizer can emit precise scrolling, magnification and rotation. Contact positions require device bounds. System-reserved gestures may be unavailable. Compatibility wheel messages, including fractional steps, stay in `wheel_steps` when native handling is unavailable.
 
 ##### Query the live pointer
 
@@ -411,6 +419,8 @@ Use `SetCursorShape` to show a text cursor over an editing area or a resize curs
 | `void SetCursorMode(CursorMode mode)` | `Normal` shows the system cursor. `Hidden` hides it over the window. `Locked` hides and captures it while the window has focus. |
 | `CursorMode GetCursorMode() const` | Returns the selected mode. |
 | `bool IsRawMouseMotionSupported() const` | Reports whether locked mode can use unaccelerated motion. The library enables it automatically when available. |
+| `bool IsMouseButtonSupported(MouseButton button) const` | Checks backend support. The Windows mouse path supports Left, Right, Middle, Button4 and Button5. |
+| `bool IsTrackpadInputSupported() const` | Reports whether the native trackpad observer is installed for this window. Hardware presence is independent. |
 
 `Input::CursorShape` accepts `Arrow`, `Text`, `Crosshair`, `Hand`, `ResizeHorizontal`, `ResizeVertical`, `ResizeNWSE`, `ResizeNESW`, `ResizeAll` and `NotAllowed`. Invalid shape or mode values raise `ArgumentError`.
 
@@ -481,6 +491,7 @@ Each `PumpEvents()` samples mapped gamepads once for the whole runtime. A native
 | --- | --- |
 | `std::span<const Application::GamepadSnapshot> Application::GetGamepadSnapshots() const` | Returns the published list on the main thread. It is empty before the first pump and when no mapped device was sampled. |
 | `ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const` | Reads the held state and edges from the same sample as the axes. |
+| `bool Application::GamepadSnapshot::IsButtonMapped(GamepadButton button) const` | Reports whether the active mapping has a source for this button. The built-in Windows XInput mapping omits Guide. |
 | `float Application::GamepadSnapshot::GetAxis(GamepadAxis axis) const` | Returns an axis value in [−1, 1]. A released trigger reads −1. |
 
 `Application::GamepadButton` includes `A`, `B`, `X`, `Y`, `LeftBumper`, `RightBumper`, `Back`, `Start`, `Guide`, `LeftThumb`, `RightThumb`, `DpadUp`, `DpadRight`, `DpadDown` and `DpadLeft`. `Application::GamepadAxis` includes `LeftX`, `LeftY`, `RightX`, `RightY`, `LeftTrigger` and `RightTrigger`. Passing `Count` or another invalid value to either accessor raises `ArgumentError`.
@@ -824,7 +835,7 @@ Pass the prepared text and `TextFont` to `frame.DrawText`. [Font configuration a
 
 `Canvas::Align` sets horizontal placement for each line independently. `Left` aligns to the left boundary, `Center` centers the line and `Right` aligns to the right boundary.
 
-If Windows GDI headers define the `DrawText` macro, place `#undef DrawText` after those headers to call `Frame::DrawText`. GDI remains available through `DrawTextW` and `DrawTextA`.
+Include `windows.h` and `windowsx.h` before the library headers. The library undefines `DrawText`, `IsMinimized` and `IsMaximized` so these macros cannot rewrite member calls. If Win32 headers define them later, undefine them again. Native code can call `DrawTextW`, `DrawTextA`, `IsIconic` and `IsZoomed`.
 
 ##### Texture sampling and nine-patch drawing
 
@@ -1184,6 +1195,7 @@ A call’s description gives the condition that raises each exception. To handle
 | `ShaderError` → `GraphicsError` | GLSL compilation or shader interface validation failed. |
 | `DeviceUnavailableError` → `GraphicsError` | The device or its configuration cannot perform the requested operation. |
 | `SurfaceError` → `GraphicsError` | The native surface or required presentation support is unavailable. |
+| `CompositionDeviceLostError` → `SurfaceError` | The Windows composition device was removed, reset or hung. `GetCode()` returns the DXGI HRESULT. Recreate the affected window. The shared Vulkan device may still be usable. |
 | `UploadError` → `GraphicsError` | The shared upload context could not continue after a failure. |
 | `GraphicsMemoryError` → `GraphicsError` | Compatible graphics memory could not be allocated. |
 | `FontError` → `Error` | The system font engine or glyph atlas could not complete the requested work. |
@@ -1374,10 +1386,13 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | 借用窗口的输入接口。const 重载返回 `const Input&`。 |
 | `GraphicsDevice GetDevice() const` | 返回共享的图形设备句柄。该设备管理此窗口使用的 GPU 资源。 |
 | `void* GetNativeHandle() const` | 以 `void*` 返回借用的原生句柄，macOS 为 `NSWindow*`，Windows 为 `HWND`，其有效期受窗口生命周期限制。 |
+| `Color GetDefaultBackground() const` | 返回下一帧未指定背景色时将使用的窗口清屏色。 |
 
 **创建窗口时的 `Window::Options`**
 
 首帧呈现前，普通窗口显示原生系统背景色。设置 `transparent = true` 时，原生背景为透明。
+
+Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#202020`，浅色模式、高对比度或无法读取设置时使用 `COLOR_WINDOW`。主题变化会请求重绘。单帧显式指定的背景色优先。
 
 要创建纯透明叠加窗口，设置 `transparent = true`，背景材质保留默认值 `None`。在 Windows 上，Vulkan 绘制画布，通过 `VK_KHR_external_memory_win32` 和 `VK_KHR_win32_keyed_mutex` 与同一显卡上的 Direct3D 11 共享 GPU 纹理。DirectComposition 按预乘 alpha 将 DXGI 交换链中的画面与桌面合成。即使 Vulkan 窗口表面只报告 `OPAQUE`，也可以使用这条路径。
 
@@ -1475,7 +1490,7 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 | `bool IsMinimized() const` | 返回窗口是否最小化。 |
 | `void Maximize()` | 在画布空闲时最大化处于窗口模式且可调整尺寸的窗口。 |
 | `bool IsMaximized() const` | 返回窗口是否最大化。 |
-| `void Restore()` | 在画布空闲时将窗口从最小化或最大化状态恢复。 |
+| `void Restore()` | 在画布空闲时将窗口从最小化或最大化状态恢复。处于普通状态的隐藏窗口会保持隐藏。 |
 | `void SetFloating(bool enabled)` | 在普通和浮动窗口层级间切换。 |
 | `bool IsFloating() const` | 返回窗口是否位于浮动层级。 |
 | `void SetMousePassthrough(bool enabled)` | 设置指针输入是否传给下方窗口。 |
@@ -1497,6 +1512,7 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 | --- | --- |
 | `void SetBackdrop(const Backdrop& options)` | 在画布空闲时更换原生背景效果。非 `None` 材质要求窗口创建时已启用透明帧缓冲。原生效果创建失败时保留原效果。 |
 | `Backdrop GetBackdrop() const` | 返回当前请求的背景配置。 |
+| `BackdropSupport GetBackdropSupport() const` | 返回所选原生效果 `effect`，以及其余七个背景参数各自的支持标志。 |
 
 **`Window::Backdrop`**
 
@@ -1514,6 +1530,8 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 **`Window::Backdrop::Material`**
 
 在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。
+
+`BackdropSupport::Effect` 取值为 `None`、`VisualEffect`、`LiquidGlass`、`Mica` 或 `DesktopAcrylic`。Windows 上 `within_window`、`state`、`emphasized`、`corner_radius`、`clear_glass`、`tint` 和 `interactive` 的支持标志均为假。系统仍可因辅助功能或电源设置关闭效果。macOS 根据实际选用的 AppKit 实现和 SDK 可用性返回标志。
 
 | 材质 | 说明 |
 | --- | --- |
@@ -1598,14 +1616,16 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 
 ##### 跟踪触点与手势
 
-从 `TouchBegan` 到 `TouchEnded` 或 `TouchCancelled`，用 `event.touch.id` 跟踪同一个触点。窗口失焦会取消仍然活跃的触点。只生成指针或滚动事件的硬件，以及系统保留的手势，可能不产生触点事件。
+从 `TouchBegan` 到 `TouchEnded` 或 `TouchCancelled`，用 `(event.touch.surface, event.touch.id)` 跟踪同一个触点。窗口失焦会取消仍然活跃的触点。只生成指针或滚动事件的硬件，以及系统保留的手势，可能不产生触点事件。
 
 | `Input::TouchSurface` | `event.touch.position` 的含义 |
 | --- | --- |
 | `Screen` | Windows 触摸屏上的位置，以窗口内容区左上角为原点，单位为逻辑点。 |
-| `Trackpad` | macOS 触控板上的间接触点位置，以触控板左上角为原点，两轴均归一化到 [0, 1]。 |
+| `Trackpad` | 触控板上的间接触点位置，以触控板左上角为原点，两轴均归一化到 [0, 1]。 |
 
-收到 `Magnify` 时，将当前缩放倍数乘以 `1 + event.gesture_delta`。要让 `Camera2D` 随手势旋转，从 `rotation_degrees` 中减去 `Rotate` 事件报告的逆时针角度增量。两种手势的锚点都在 `event.position` 中，以窗口逻辑点表示。Windows 取两个活跃屏幕触点的中点，macOS 在指针位置报告系统手势。
+收到 `Magnify` 时，将当前缩放倍数乘以 `1 + event.gesture_delta`。要让 `Camera2D` 随手势旋转，从 `rotation_degrees` 中减去 `Rotate` 事件报告的逆时针角度增量。两种手势的锚点都在 `event.position` 中，以窗口逻辑点表示。Windows 触摸屏手势以两个活跃屏幕触点的中点为锚点。触控板手势以指针位置为锚点。
+
+Windows 精确式触控板接口可用时，窗口会注册原生双指输入。手势识别器可报告精确滚动、缩放和旋转。触点位置需要设备提供边界，系统保留的手势可能不可用。原生处理不可用时，兼容滚轮消息（包括小数步数）仍计入 `wheel_steps`。
 
 ##### 即时查询指针
 
@@ -1626,6 +1646,8 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 | `void SetCursorMode(CursorMode mode)` | `Normal` 显示系统光标。`Hidden` 在窗口上方隐藏光标。`Locked` 在窗口获得焦点时隐藏并捕获光标。 |
 | `CursorMode GetCursorMode() const` | 返回当前选定的模式。 |
 | `bool IsRawMouseMotionSupported() const` | 查询锁定模式能否使用未经加速的指针移动，平台支持时库会自动启用。 |
+| `bool IsMouseButtonSupported(MouseButton button) const` | 查询后端按键支持情况。Windows 支持左、右、中键以及 Button4、Button5。 |
+| `bool IsTrackpadInputSupported() const` | 查询当前窗口是否成功安装原生触控板监听器。设备是否已连接需另行判断。 |
 
 `Input::CursorShape` 接受 `Arrow`、`Text`、`Crosshair`、`Hand`、`ResizeHorizontal`、`ResizeVertical`、`ResizeNWSE`、`ResizeNESW`、`ResizeAll` 和 `NotAllowed`。形状或模式无效时抛出 `ArgumentError`。
 
@@ -1696,6 +1718,7 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 | --- | --- |
 | `std::span<const Application::GamepadSnapshot> Application::GetGamepadSnapshots() const` | 在主线程取得已发布的列表。首次分发前或本轮未采集到已映射设备时返回空列表。 |
 | `ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const` | 读取与轴值同次采集的按住状态及两个边沿标记。 |
+| `bool Application::GamepadSnapshot::IsButtonMapped(GamepadButton button) const` | 查询当前映射是否提供该按键。Windows 内置 XInput 映射没有 Guide 键。 |
 | `float Application::GamepadSnapshot::GetAxis(GamepadAxis axis) const` | 返回 [−1, 1] 范围内的轴值。扳机完全松开时为 −1。 |
 
 `Application::GamepadButton` 包含 `A`、`B`、`X`、`Y`、`LeftBumper`、`RightBumper`、`Back`、`Start`、`Guide`、`LeftThumb`、`RightThumb`、`DpadUp`、`DpadRight`、`DpadDown` 和 `DpadLeft`。`Application::GamepadAxis` 包含 `LeftX`、`LeftY`、`RightX`、`RightY`、`LeftTrigger` 和 `RightTrigger`。向对应查询传入 `Count` 或其他无效值会抛出 `ArgumentError`。
@@ -2039,7 +2062,7 @@ if (const auto typed = input.GetSnapshot().GetTextInput(); !typed.empty())
 
 `Canvas::Align` 分别决定每一行的水平位置。`Left` 左对齐，`Center` 居中，`Right` 右对齐。
 
-如果 Windows GDI 头文件定义了 `DrawText` 宏，可在包含这些头文件后写 `#undef DrawText`，然后调用 `Frame::DrawText`。GDI 函数可通过 `DrawTextW` 和 `DrawTextA` 调用。
+建议先包含 `windows.h` 和 `windowsx.h`，再包含库头文件。库会取消定义 `DrawText`、`IsMinimized` 和 `IsMaximized`，以免宏改写成员调用。若之后再引入这些宏，需再次取消定义。原生调用可用 `DrawTextW`、`DrawTextA`、`IsIconic` 和 `IsZoomed`。
 
 ##### 采样纹理与绘制九宫格
 
@@ -2398,6 +2421,7 @@ parameters[0][0] = 0.75f;
 | `ShaderError` → `GraphicsError` | GLSL 编译或着色器接口验证失败。 |
 | `DeviceUnavailableError` → `GraphicsError` | 设备或其配置无法执行所请求的操作。 |
 | `SurfaceError` → `GraphicsError` | 原生 surface 或所需呈现能力不可用。 |
+| `CompositionDeviceLostError` → `SurfaceError` | Windows 合成设备已移除、重置或挂起。`GetCode()` 返回 DXGI HRESULT。应重建受影响的窗口，共享 Vulkan 设备仍可能可用。 |
 | `UploadError` → `GraphicsError` | 共享上传上下文在失败后无法继续。 |
 | `GraphicsMemoryError` → `GraphicsError` | 无法分配兼容的图形内存。 |
 | `FontError` → `Error` | 系统字体引擎或字形图集无法完成所请求的工作。 |

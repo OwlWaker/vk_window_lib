@@ -13,11 +13,9 @@
 #include <vk_window_lib/texture.hpp>
 #include <vk_window_lib/types.hpp>
 
-// Windows headers may define DrawText as an alias for the Win32 GDI function.
+// The Win32 alias also rewrites frame.DrawText(...). Native callers can use DrawTextW or DrawTextA.
 #ifdef DrawText
-#pragma push_macro("DrawText")
 #undef DrawText
-#define VK_WINDOW_LIB_RESTORE_DRAW_TEXT
 #endif
 
 namespace vk_window_lib
@@ -293,8 +291,3 @@ class Frame
     Renderer& renderer_;
 };
 }
-
-#ifdef VK_WINDOW_LIB_RESTORE_DRAW_TEXT
-#pragma pop_macro("DrawText")
-#undef VK_WINDOW_LIB_RESTORE_DRAW_TEXT
-#endif

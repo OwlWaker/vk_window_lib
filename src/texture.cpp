@@ -22,67 +22,6 @@
 
 namespace vk_window_lib
 {
-void ApplyImageOrientation(std::vector<std::uint8_t>& pixels, std::size_t& width, std::size_t& height, int orientation)
-{
-    if (orientation < 2 || orientation > 8) return;
-
-    const bool swaps_axes = orientation >= 5;
-    std::size_t destination_width = width;
-    std::size_t destination_height = height;
-
-    if (swaps_axes)
-    {
-        destination_width = height;
-        destination_height = width;
-    }
-    std::vector<std::uint8_t> rotated(pixels.size());
-
-    for (std::size_t y = 0; y < destination_height; ++y)
-    {
-        for (std::size_t x = 0; x < destination_width; ++x)
-        {
-            std::size_t source_x = x;
-            std::size_t source_y = y;
-
-            switch (orientation)
-            {
-            case 2: source_x = width - 1 - x; break;
-            case 3:
-                source_x = width - 1 - x;
-                source_y = height - 1 - y;
-                break;
-            case 4: source_y = height - 1 - y; break;
-            case 5:
-                source_x = y;
-                source_y = x;
-                break;
-            case 6:
-                source_x = y;
-                source_y = height - 1 - x;
-                break;
-            case 7:
-                source_x = width - 1 - y;
-                source_y = height - 1 - x;
-                break;
-            case 8:
-                source_x = width - 1 - y;
-                source_y = x;
-                break;
-            default: break;
-            }
-
-            const std::size_t destination_index = (y * destination_width + x) * 4;
-            const std::size_t source_index = (source_y * width + source_x) * 4;
-
-            std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(source_index), 4,
-                        rotated.begin() + static_cast<std::ptrdiff_t>(destination_index));
-        }
-    }
-    pixels = std::move(rotated);
-    width = destination_width;
-    height = destination_height;
-}
-
 GraphicsDevice::GraphicsDevice(std::shared_ptr<void> shared) noexcept : shared_(std::move(shared)) {}
 
 bool GraphicsDevice::IsValid() const noexcept

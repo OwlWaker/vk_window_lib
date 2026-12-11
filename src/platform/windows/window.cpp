@@ -12,15 +12,14 @@
 
 #define GLFW_INCLUDE_NONE
 #define GLFW_EXPOSE_NATIVE_WIN32
-#include <vulkan/vulkan_core.h>
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
 #include <vk_window_lib/errors.hpp>
 
 #include "input.hpp"
-#include "platform.hpp"
-#include "vulkan/surface.hpp"
+#include "platform/window.hpp"
+#include "platform/windows/native.hpp"
 
 namespace vk_window_lib
 {
@@ -32,13 +31,40 @@ struct WindowStyle
     bool transparent;
     bool full_content;
     bool hide_controls;
+    bool extend_frame;
     UINT dpi;
     Window::SizeLimits limits;
+    COLORREF background = 0;
     bool resizing = false;
     bool backdrop = false;
     bool has_drawable = false;
     WINDOWPLACEMENT windowed_placement{};
 };
+
+// COLOR_WINDOW tracks the system palette, which can stay white in dark app mode.
+// Preserve the user's actual palette in high contrast and on lookup failure.
+void UpdateAppearance(HWND hwnd, WindowStyle& style)
+{
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    DWORD light = 1;
+    DWORD bytes = sizeof(light);
+    const BOOL dark = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                      !(contrast.dwFlags & HCF_HIGHCONTRASTON) &&
+                      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                                   L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &bytes) == ERROR_SUCCESS &&
+                      light == 0;
+    style.background = dark ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
+    // Older DWM versions can decline the title bar preference.
+    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+}
+
+HRESULT UpdateFrameMargins(HWND hwnd, const WindowStyle& style)
+{
+    if (!style.extend_frame) return S_OK;
+    const MARGINS margins{0, 0, GetSystemMetricsForDpi(SM_CYCAPTION, style.dpi), 0};
+    return DwmExtendFrameIntoClientArea(hwnd, &margins);
+}
 
 LONG TrackSize(int logical, UINT dpi, LONG frame)
 {
@@ -69,45 +95,6 @@ void ApplyTrackLimits(HWND hwnd, const WindowStyle& style, MINMAXINFO& info)
     }
 }
 
-void HandleTouchMessage(HWND hwnd, const WindowStyle& style, UINT message, WPARAM wparam)
-{
-    auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(style.window));
-
-    if (!events) return;
-
-    const UINT32 id = GET_POINTERID_WPARAM(wparam);
-    Input::TouchPoint point{.id = id};
-    if (message == WM_POINTERCAPTURECHANGED)
-    {
-        events->OnTouch(Input::Event::Type::TouchCancelled, point);
-        return;
-    }
-
-    POINTER_INFO info{};
-
-    if (!GetPointerInfo(id, &info) || info.pointerType != PT_TOUCH) return;
-
-    if (info.pointerFlags & POINTER_FLAG_CANCELED)
-    {
-        events->OnTouch(Input::Event::Type::TouchCancelled, point);
-        return;
-    }
-
-    POINT position = info.ptPixelLocation;
-
-    if (!ScreenToClient(hwnd, &position)) return;
-
-    const float scale = static_cast<float>(style.dpi) / 96;
-    point.position = {position.x / scale, position.y / scale};
-    Input::Event::Type type = Input::Event::Type::TouchMoved;
-
-    if (message == WM_POINTERDOWN) type = Input::Event::Type::TouchBegan;
-
-    else if (message == WM_POINTERUP) type = Input::Event::Type::TouchEnded;
-
-    events->OnTouch(type, point);
-}
-
 LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
     auto& style = *reinterpret_cast<WindowStyle*>(data);
@@ -119,9 +106,21 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     }
     if (message == WM_POINTERDOWN || message == WM_POINTERUPDATE || message == WM_POINTERUP || message == WM_POINTERCAPTURECHANGED)
     {
-        HandleTouchMessage(hwnd, style, message, wparam);
+        HandleTouchMessage(hwnd, style.window, style.dpi, message, wparam);
     }
-    if (message == WM_DPICHANGED) style.dpi = HIWORD(wparam);
+    if (message == WM_DPICHANGED)
+    {
+        style.dpi = HIWORD(wparam);
+        UpdateFrameMargins(hwnd, style);
+    }
+    if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE || message == WM_SETTINGCHANGE ||
+        message == WM_DWMCOMPOSITIONCHANGED)
+    {
+        UpdateAppearance(hwnd, style);
+        UpdateFrameMargins(hwnd, style);
+        // WM_PAINT goes through GLFW's refresh callback, including for event-driven apps.
+        InvalidateRect(hwnd, nullptr, !style.has_drawable);
+    }
 
     if (message == WM_GETMINMAXINFO && !glfwGetWindowMonitor(style.window))
     {
@@ -184,7 +183,10 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     {
         RECT client{};
         GetClientRect(hwnd, &client);
-        FillRect(reinterpret_cast<HDC>(wparam), &client, GetSysColorBrush(COLOR_WINDOW));
+        const auto dc = reinterpret_cast<HDC>(wparam);
+        const COLORREF previous = SetDCBrushColor(dc, style.background);
+        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        SetDCBrushColor(dc, previous);
         return 1;
     }
     return DefSubclassProc(hwnd, message, wparam, lparam);
@@ -356,37 +358,13 @@ bool IsNativeWindowLiveResizing(GLFWwindow* window)
     return GetStyle(static_cast<HWND>(GetNativeWindowHandle(window))).resizing;
 }
 
-Point GetNativeScrollDelta(double x, double y, bool& precise)
-{
-    // GLFW reports WM_MOUSEWHEEL and WM_MOUSEHWHEEL offsets in wheel steps, including fractional steps.
-    precise = false;
-    return {static_cast<float>(x), static_cast<float>(y)};
-}
-
-bool TryGetPointerEventPosition(GLFWwindow* window, double& x, double& y)
-{
-    const DWORD pos = GetMessagePos();
-    POINT point{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
-
-    if (!ScreenToClient(static_cast<HWND>(GetNativeWindowHandle(window)), &point)) return false;
-
-    x = point.x;
-    y = point.y;
-    return true;
-}
-
 Color GetNativeWindowBackground(GLFWwindow* window)
 {
-    if (GetStyle(static_cast<HWND>(GetNativeWindowHandle(window))).transparent) return MakeColor(0, 0, 0, 0);
+    const auto& style = GetStyle(static_cast<HWND>(GetNativeWindowHandle(window)));
+    if (style.transparent) return MakeColor(0, 0, 0, 0);
 
-    const COLORREF color = GetSysColor(COLOR_WINDOW);
+    const COLORREF color = style.background;
     return MakeColor(GetRValue(color) / 255.0f, GetGValue(color) / 255.0f, GetBValue(color) / 255.0f, 1);
-}
-
-bool HandleNativeTitlebarPress(GLFWwindow*)
-{
-    // Windows owns caption clicks after WM_NCHITTEST, before client mouse callbacks.
-    return false;
 }
 
 void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
@@ -394,7 +372,10 @@ void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
     auto state =
         std::make_unique<WindowStyle>(WindowStyle{window, options.transparent, options.full_size_content,
-                                                  options.decorated && !options.window_controls_visible, GetDpiForWindow(hwnd), options.size_limits});
+                                                  options.decorated && !options.window_controls_visible,
+                                                  options.decorated && (options.titlebar_transparent || options.full_size_content),
+                                                  GetDpiForWindow(hwnd), options.size_limits});
+    UpdateAppearance(hwnd, *state);
     if (!SetWindowSubclass(hwnd, WindowProcedure, 1, reinterpret_cast<DWORD_PTR>(state.get())))
     {
         throw WindowError("Cannot install the window procedure");
@@ -416,12 +397,7 @@ void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
 
         if (FAILED(SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, &caption, sizeof(caption)))) throw WindowError("Cannot hide the caption text");
     }
-    if (options.decorated && (options.titlebar_transparent || options.full_size_content))
-    {
-        const MARGINS margins{0, 0, GetSystemMetricsForDpi(SM_CYCAPTION, GetDpiForWindow(hwnd)), 0};
-
-        if (FAILED(DwmExtendFrameIntoClientArea(hwnd, &margins))) throw WindowError("Cannot extend the window frame");
-    }
+    if (FAILED(UpdateFrameMargins(hwnd, GetStyle(hwnd)))) throw WindowError("Cannot extend the window frame");
     if (!options.shadow)
     {
         const DWMNCRENDERINGPOLICY policy = DWMNCRP_DISABLED;
@@ -436,38 +412,33 @@ void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
     }
 }
 
-void TouchObserverRelease::operator()(void*) const noexcept {}
-
-std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow*)
-{
-    // Windows delivers WM_POINTER to the installed window subclass.
-    return {};
-}
-
 void BackdropRelease::operator()(void*) const noexcept
 {
     // DWM holds the backdrop as a window attribute.
+}
+
+Window::BackdropSupport GetNativeBackdropSupport(Window::Backdrop::Material material)
+{
+    using Effect = Window::BackdropSupport::Effect;
+    switch (material)
+    {
+    case Window::Backdrop::Material::None: return {};
+    case Window::Backdrop::Material::Menu:
+    case Window::Backdrop::Material::Popover:
+    case Window::Backdrop::Material::ToolTip:
+    case Window::Backdrop::Material::Glass: return {.effect = Effect::DesktopAcrylic};
+    default: return {.effect = Effect::Mica};
+    }
 }
 
 void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, std::unique_ptr<void, BackdropRelease>&)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
     auto& style = GetStyle(hwnd);
-    DWM_SYSTEMBACKDROP_TYPE type = DWMSBT_MAINWINDOW;
-    switch (backdrop.material)
-    {
-    case Window::Backdrop::Material::None:
-
-        if (!style.backdrop) return;
-
-        type = DWMSBT_NONE;
-        break;
-    case Window::Backdrop::Material::Menu:
-    case Window::Backdrop::Material::Popover:
-    case Window::Backdrop::Material::ToolTip:
-    case Window::Backdrop::Material::Glass: type = DWMSBT_TRANSIENTWINDOW; break;
-    default: break;
-    }
+    using Effect = Window::BackdropSupport::Effect;
+    const auto effect = GetNativeBackdropSupport(backdrop.material).effect;
+    if (effect == Effect::None && !style.backdrop) return;
+    const auto type = effect == Effect::None ? DWMSBT_NONE : effect == Effect::Mica ? DWMSBT_MAINWINDOW : DWMSBT_TRANSIENTWINDOW;
     if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type))))
     {
         throw WindowError("The requested DWM backdrop is unavailable");
@@ -475,36 +446,8 @@ void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, s
     style.backdrop = type != DWMSBT_NONE;
 }
 
-std::vector<const char*> GetSurfaceExtensions()
+void MarkWindowDrawable(GLFWwindow* window)
 {
-    uint32_t count = 0;
-    const char** names = glfwGetRequiredInstanceExtensions(&count);
-    if (!names || !count)
-    {
-        (void)glfwGetError(nullptr);
-        throw SurfaceError("No Vulkan Win32 surface extensions are available");
-    }
-    return {names, names + count};
-}
-
-void WindowSurface::Attach(VkInstance instance, GLFWwindow* window, bool transparent)
-{
-    if (transparent && !CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window, GLFW_TRANSPARENT_FRAMEBUFFER))
-    {
-        throw SurfaceError("Window composition does not support framebuffer transparency");
-    }
-    window_ = window;
-    handle.SetDeleter({instance});
-    const VkResult result = glfwCreateWindowSurface(instance, window, nullptr, handle.Put());
-
-    if (result != VK_SUCCESS) (void)glfwGetError(nullptr);
-
-    Check(result, "Cannot create the Win32 surface");
-}
-
-void WindowSurface::SetDrawableSize(PixelSize) {}
-void WindowSurface::OnSwapchainCreated()
-{
-    GetStyle(static_cast<HWND>(GetNativeWindowHandle(window_))).has_drawable = true;
+    GetStyle(static_cast<HWND>(GetNativeWindowHandle(window))).has_drawable = true;
 }
 }

@@ -19,7 +19,7 @@
 #include <vk_window_lib/errors.hpp>
 
 #include "input.hpp"
-#include "platform.hpp"
+#include "platform/window.hpp"
 #include "runtime.hpp"
 #include "text.hpp"
 
@@ -105,6 +105,13 @@ ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const
     if (index >= buttons.size()) throw ArgumentError("Invalid gamepad button");
 
     return buttons[index];
+}
+
+bool Application::GamepadSnapshot::IsButtonMapped(GamepadButton button) const
+{
+    const auto index = static_cast<std::size_t>(button);
+    if (index >= mapped_buttons.size()) throw ArgumentError("Invalid gamepad button");
+    return mapped_buttons[index];
 }
 
 float Application::GamepadSnapshot::GetAxis(GamepadAxis axis) const
@@ -269,10 +276,12 @@ struct Runtime::State
             static_assert(static_cast<int>(Application::GamepadButton::Count) == GLFW_GAMEPAD_BUTTON_LAST + 1);
             static_assert(static_cast<int>(Application::GamepadAxis::Count) == GLFW_GAMEPAD_AXIS_LAST + 1);
             std::ranges::copy(sample.axes, pad.axes.begin());
+            const auto button_mask = CallWindowApi("glfwGetGamepadButtonMask", &glfwGetGamepadButtonMask, id);
             const auto previous = std::ranges::find(gamepads, id, &Application::GamepadSnapshot::id);
             const bool continuous = previous != gamepads.end() && generation == sampled_generation[slot];
             for (std::size_t i = 0; i < pad.buttons.size(); ++i)
             {
+                pad.mapped_buttons[i] = (button_mask & (1u << i)) != 0;
                 const bool down = sample.buttons[i] == GLFW_PRESS;
                 pad.buttons[i].down = down;
                 if (continuous)

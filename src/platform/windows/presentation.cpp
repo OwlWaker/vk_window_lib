@@ -4,8 +4,8 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include "platform.hpp"
-#include "vulkan/composition_win32.hpp"
+#include "vulkan/presentation.hpp"
+#include "platform/windows/composition.hpp"
 #include "vulkan/surface.hpp"
 #include "window.hpp"
 
@@ -25,7 +25,7 @@ std::unique_ptr<Window::Impl> Window::Impl::Create(Window& owner, const Window::
 
     try
     {
-        return std::make_unique<Impl>(owner, options, WindowPresentationPath::DirectComposition);
+        return std::make_unique<Impl>(owner, options, WindowPresentationPath::NativeComposition);
     }
     catch (const Win32CompositionUnavailable&)
     {
@@ -36,13 +36,13 @@ std::unique_ptr<Window::Impl> Window::Impl::Create(Window& owner, const Window::
 
 void SetPresentationWindowHints(WindowPresentationPath path)
 {
-    CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_WIN32_NO_REDIRECTION_BITMAP, path == WindowPresentationPath::DirectComposition);
+    CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_WIN32_NO_REDIRECTION_BITMAP, path == WindowPresentationPath::NativeComposition);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_TRANSPARENT_FRAMEBUFFER, path == WindowPresentationPath::TransparentSurface);
 }
 
 std::unique_ptr<WindowPresenter> CreateWindowPresenter(DeviceResources& device, GLFWwindow* window, WindowPresentationPath path, bool vsync)
 {
-    if (path == WindowPresentationPath::DirectComposition)
+    if (path == WindowPresentationPath::NativeComposition)
     {
         if (auto presenter = Win32Composition::TryCreate(device, window, vsync)) return presenter;
 

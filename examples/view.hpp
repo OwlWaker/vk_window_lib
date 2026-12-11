@@ -50,8 +50,8 @@ constexpr vk_window_lib::Color Rgb(unsigned int hex, float alpha = 1.0f)
     return {static_cast<float>((hex >> 16) & 255) / 255, static_cast<float>((hex >> 8) & 255) / 255, static_cast<float>(hex & 255) / 255, alpha};
 }
 
-// Text drawn directly on the native background needs nearly full opacity to retain contrast on both black and white.
-inline constexpr auto ink = Rgb(0x5d7c6b, 0.995f), muted = Rgb(0x6f7773, 0.994f);
+inline constexpr auto ink = Rgb(0x365847), muted = Rgb(0x53625a);
+inline constexpr auto dark_ink = Rgb(0xd6eddd), dark_muted = Rgb(0xb6c8bd);
 inline constexpr auto field = Rgb(0x192e27), lattice = Rgb(0x85a58e, 0.12f), live = Rgb(0xc4f48a);
 inline constexpr auto rule = Rgb(0x819388, 0.40f);
 inline constexpr auto button_text = Rgb(0x162a20, 0.97f);
@@ -265,16 +265,21 @@ class DemoView
 
         auto& canvas = window_.GetCanvas();
         PrepareResources(canvas, layout);
+        const auto background = window_.GetDefaultBackground();
+        const bool dark = 2 * background.r + 5 * background.g + background.b < 4;
+        const auto counter_color = dark ? dark_ink : ink;
         const auto result = canvas.Render([&](vk_window_lib::Frame& frame) {
             frame.DrawRect(layout.divider, rule);
             frame.DrawTexture(layout.panel, grid_background_, {.source_pixels = grid_source_pixels_});
             DrawCells(frame, layout, board, controls.hovered_cell);
-            for (const auto& caption : layout.captions)
+            for (std::size_t i = 0; i < layout.captions.size(); ++i)
             {
+                auto caption = layout.captions[i];
+                if (dark) caption.color = i == 0 ? dark_ink : dark_muted;
                 DrawCaption(frame, caption);
             }
-            DrawCaption(frame, {layout.generation, std::to_string(board.Generation()), counter_size, ink});
-            DrawCaption(frame, {layout.population, std::to_string(board.Population()), counter_size, ink});
+            DrawCaption(frame, {layout.generation, std::to_string(board.Generation()), counter_size, counter_color});
+            DrawCaption(frame, {layout.population, std::to_string(board.Population()), counter_size, counter_color});
             for (const auto& button : layout.buttons)
             {
                 DrawButton(frame, button, controls);

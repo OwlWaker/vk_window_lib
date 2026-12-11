@@ -141,6 +141,18 @@ class SurfaceError : public GraphicsError
     explicit SurfaceError(const char* message) : GraphicsError(message) {}
 };
 
+// A native compositor device was removed or reset. Recreate the affected window.
+// This does not imply that the shared Vulkan device was lost.
+class CompositionDeviceLostError : public SurfaceError
+{
+  public:
+    CompositionDeviceLostError(const std::string& message, std::int32_t code) : SurfaceError(message), code_(code) {}
+    std::int32_t GetCode() const noexcept { return code_; }
+
+  private:
+    std::int32_t code_;
+};
+
 // The shared upload context cannot continue after a failed operation.
 class UploadError : public GraphicsError
 {

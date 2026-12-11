@@ -65,7 +65,27 @@ cmake --build --preset macos
 ./out/macos/vk_window_lib
 ```
 
-**Windows 11 x64** requires a Vulkan 1.1 driver. Build and run in the same MSYS2 CLANG64 shell so the runtime DLLs are on `PATH`. For distribution, ship the required redistributable DLLs with the executable.
+**Windows 11 x64 with MSVC.** Install Visual Studio 2022 with the Desktop development with C++ workload and a Windows 11 SDK (10.0.22621 or newer), CMake 3.25+, and the [LunarG Vulkan SDK for Windows x64](https://vulkan.lunarg.com/sdk/home#windows). Open a new Developer PowerShell for VS 2022 so CMake can find `VULKAN_SDK`. The build copies the SDK’s `shaderc_shared.dll` next to the demo and test executables. Running the demo requires a Vulkan 1.1 driver.
+
+```powershell
+cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+cmake --build --preset windows-msvc
+.\out\windows-msvc\Release\vk_window_lib.exe
+```
+
+To debug in VS Code, open the repository folder and install Microsoft's C/C++ extension. Select **Debug Desktop Demo (Windows / MSVC)** in Run and Debug and press **F5**. The task builds and launches the Debug demo with symbols. It uses `VULKAN_SDK` when set and also supports a local SDK in `out/VulkanSDK`.
+
+Run the regression tests in a Windows 11 desktop session with a Vulkan driver.
+
+```powershell
+cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_TESTS=ON
+cmake --build --preset windows-msvc
+ctest --test-dir out/windows-msvc -C Release --output-on-failure
+```
+
+In an x64 Developer PowerShell, substitute `windows-msvc-asan` (Visual Studio AddressSanitizer) or `windows-clangcl-ubsan` (LLVM and Ninja) for `windows-msvc` in all three commands, and use `RelWithDebInfo` in place of `Release`.
+
+**Windows 11 x64 with MSYS2 CLANG64.** Build and run in the same CLANG64 shell so the runtime DLLs are on `PATH`. For distribution, ship the required redistributable DLLs with the executable.
 
 ```sh
 pacman -S --needed mingw-w64-clang-x86_64-{clang,cmake,ninja,vulkan-headers,vulkan-loader,shaderc,spirv-headers}
@@ -74,9 +94,15 @@ cmake --build --preset windows
 ./out/windows/vk_window_lib.exe
 ```
 
+### Platform implementations and tests
+
+The [public API](include/vk_window_lib) delegates to shared code in `src/` for validation, state management and image orientation. Headers in [src/platform](src/platform) declare internal window, input, image, audio and font interfaces. CMake selects the [Windows](src/platform/windows) or [macOS](src/platform/macos) implementations for the target system. Fonts keep native state in `FontSource::Impl`. Windows select their presentation backend through [WindowPresenter](src/vulkan/presentation.hpp).
+
+Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON` and build to enable the `image_io` CTest for UTF-8 paths, PNG replacement and EXIF orientation. On macOS run `ctest --test-dir out/macos --output-on-failure`. Windows also runs `windows_desktop` for window appearance, input and Vulkan readback.
+
 ### Install and link
 
-On Windows, replace `out/macos` with `out/windows`. Set `CMAKE_PREFIX_PATH` to the install prefix when configuring your app.
+For MSVC, use `out/windows-msvc` and add `--config Release`. For MSYS2, use `out/windows`. Set `CMAKE_PREFIX_PATH` to the install prefix when configuring your app.
 
 ```sh
 cmake --install out/macos --prefix "$HOME/vk-window-install"

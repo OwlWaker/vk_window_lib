@@ -13,7 +13,7 @@
 
 #include <vk_window_lib/errors.hpp>
 
-#include "text.hpp"
+#include "platform/font.hpp"
 
 namespace vk_window_lib
 {

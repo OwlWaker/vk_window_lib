@@ -5,7 +5,6 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include "platform.hpp"
 #include "vulkan/device.hpp"
 #include "vulkan/presentation.hpp"
 #include "vulkan/surface.hpp"

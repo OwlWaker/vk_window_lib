@@ -13,7 +13,8 @@
 #include <vk_window_lib/errors.hpp>
 
 #include "geometry.hpp"
-#include "platform.hpp"
+#include "platform/window.hpp"
+#include "vulkan/presentation.hpp"
 #include "window.hpp"
 
 namespace vk_window_lib
@@ -424,6 +425,9 @@ void Window::Restore()
 {
     impl_->runtime.RequireMainThread();
     impl_->renderer.RequireIdle("Restore");
+    // SW_RESTORE would also show and activate an ordinary hidden window.
+    if (!IsMinimized() && !IsMaximized()) return;
+
     CallWindowApi("glfwRestoreWindow", &glfwRestoreWindow, impl_->window.get());
     impl_->SynchronizeDrawableSize();
 }
@@ -691,9 +695,21 @@ void Window::SetBackdrop(const Window::Backdrop& options)
     impl_->ApplyBackdrop(options);
 }
 
+Color Window::GetDefaultBackground() const
+{
+    impl_->runtime.RequireMainThread();
+    return GetNativeWindowBackground(impl_->window.get());
+}
+
 Window::Backdrop Window::GetBackdrop() const
 {
     impl_->runtime.RequireMainThread();
     return impl_->backdrop_options_;
+}
+
+Window::BackdropSupport Window::GetBackdropSupport() const
+{
+    impl_->runtime.RequireMainThread();
+    return GetNativeBackdropSupport(impl_->backdrop_options_.material);
 }
 }

@@ -11,8 +11,8 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_win32.h>
 
-#include "platform.hpp"
-#include "vulkan/composition_win32.hpp"
+#include "platform/window.hpp"
+#include "platform/windows/composition.hpp"
 #include "vulkan/frame_scheduler.hpp"
 
 namespace vk_window_lib
@@ -28,7 +28,11 @@ constexpr std::uint64_t kDirect3DKey = 1;
 
 void CheckComposition(HRESULT result, const char* operation)
 {
-    if (result != S_OK) throw SurfaceError(std::format("{} (0x{:08X})", operation, static_cast<std::uint32_t>(result)));
+    if (result == S_OK) return;
+    const auto message = std::format("{} (0x{:08X})", operation, static_cast<std::uint32_t>(result));
+    if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == DXGI_ERROR_DEVICE_HUNG)
+        throw CompositionDeviceLostError(message, result);
+    throw SurfaceError(message);
 }
 
 struct CloseSharedHandle
