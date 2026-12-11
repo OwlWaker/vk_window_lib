@@ -20,7 +20,7 @@
 
 #include "input.hpp"
 #include "platform.hpp"
-#include "vulkan/presentation.hpp"
+#include "vulkan/surface.hpp"
 
 namespace vk_window_lib
 {

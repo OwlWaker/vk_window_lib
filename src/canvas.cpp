@@ -383,8 +383,9 @@ static void ClampRadii(Rect rect, Canvas::CornerRadii& radii)
     radii.bottom_left = fminf(fmaxf(radii.bottom_left, 0.0f), max_r);
 }
 
-Renderer::Renderer(GLFWwindow* window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime)
-    : runtime_(runtime), backend_(window, transparent, vsync, device, runtime_), font_options_(options)
+Renderer::Renderer(GLFWwindow* window, WindowPresentationPath path, bool vsync, const Canvas::Font& options, const GraphicsDevice& device,
+                   Runtime& runtime)
+    : runtime_(runtime), backend_(window, path, vsync, device, runtime_), font_options_(options)
 {
     if (options.eager) GetFont();
 }
@@ -462,7 +463,7 @@ BeginFrameResult Renderer::Redraw(Color background, bool visible_and_not_minimiz
     {
         // Uses the swapchain size only after acquiring the frame, avoiding stale-size clipping initialization during recreation.
         PixelRegion frame_region;
-        const auto result = backend_.BeginFrame(requested, frame_region);
+        const auto result = backend_.BeginWindowFrame(requested, frame_region);
         if (result != BeginFrameResult::Started)
         {
             FinishFrame();

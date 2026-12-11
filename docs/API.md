@@ -164,6 +164,10 @@ Construct `Window` with no arguments for the defaults, or pass `Window::Options`
 
 An ordinary window shows its native background before the first frame. Setting `transparent = true` gives it a clear native background.
 
+For a clear overlay, set `transparent = true` and leave the backdrop at its default, `None`. On Windows, Vulkan draws the canvas and shares a GPU texture with Direct3D 11 on the same adapter through `VK_KHR_external_memory_win32` and `VK_KHR_win32_keyed_mutex`. DirectComposition blends the premultiplied DXGI swapchain with the desktop. This path also works when the Vulkan window surface reports only `OPAQUE`.
+
+If the native composition path is unavailable at startup, the library falls back to the Vulkan window surface. That surface must support `PRE_MULTIPLIED` or `INHERIT` for a transparent window. Missing transparent presentation support raises `SurfaceError` during window creation or frame acquisition.
+
 | Field and default | Description |
 | --- | --- |
 | `int width = 800`, `int height = 450` | Initial content size in logical points. Both must be positive and within `size_limits`. |
@@ -186,7 +190,7 @@ An ordinary window shows its native background before the first frame. Setting `
 | `bool shadow = true` | Enables the native outer window shadow. |
 | `bool transparent = false` | Lets transparent framebuffer pixels reveal what is behind the content. |
 | `Backdrop backdrop{}` | Initial native backdrop configuration. The default material is `None`. Any other material requires `transparent = true` or construction raises `ArgumentError`. |
-| `bool vsync = true` | Uses FIFO presentation. When false, prefers immediate presentation with FIFO as fallback. |
+| `bool vsync = true` | DirectComposition uses a DXGI sync interval of 1 when enabled and 0 when disabled. Vulkan window surfaces use FIFO when enabled and prefer immediate presentation when disabled, with FIFO as fallback. |
 | `Canvas::Font font{}` | Per-window font settings. An empty path selects the system UI font. The font fields and defaults follow the options table. |
 | `GraphicsDevice device{}` | Explicit shared device. An empty handle lets the runtime reuse a usable device or create one. |
 | `std::size_t event_queue_capacity = 4096` | Maximum number of pending events for this window. Must be positive. The default holds 4096 events. |
@@ -294,7 +298,7 @@ At window construction, set `transparent = true` to allow a native material behi
 
 **`Window::Backdrop::Material`**
 
-On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request. Transparent presentation requires desktop composition and compatible swapchain alpha support. Missing support raises `SurfaceError` during window creation or frame acquisition.
+On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
 
 | Material | Description |
 | --- | --- |
@@ -717,7 +721,7 @@ These counters start at zero for each window. Subtract two readings from the sam
 | Field | Description |
 | --- | --- |
 | `uint64_t recorded_draws = 0` | Window and offscreen draw commands recorded after batching. |
-| `uint64_t presentation_copy_pixels = 0` | Pixels covered by recorded canvas-to-swapchain conversions. The current Vulkan backend copies the full canvas on presentation, including after `WindowFrameOptions::region`. |
+| `uint64_t presentation_copy_pixels = 0` | Canvas pixels converted for presentation. Each recorded conversion counts the full canvas once, including after a partial redraw with `WindowFrameOptions::region`. |
 
 For an offscreen target use `layer.ReadPixels()`. The device reports upload counters shared across windows. [Texture readback](#textureview-and-texture-readback) · [Device upload counters](#resource-ownership-and-upload-counters)
 
@@ -1217,7 +1221,7 @@ The message-only exception classes accept `explicit T(const std::string& message
 
 每个 `Window` 都拥有自己的 `Canvas` 和 `Input`。将绘制函数传入 `Canvas::Render`，通过回调收到的 `Frame&` 记录绘制命令。多个窗口可以共用一个 `Application` 来分发事件。接入 C++20 项目时，链接 CMake 目标 `vk_window_lib::vk_window_lib`。
 
-C++ 类型和函数均属于 `vk_window_lib` 命名空间，表中成员签名按所属类型书写。[构建与安装](../README.md#安装与链接)
+C++ 类型和函数均属于 `vk_window_lib` 命名空间，表中成员签名按所属类型书写。[构建与安装](../README.zh-CN.md#安装与链接)
 
 ### 组件树
 
@@ -1316,7 +1320,7 @@ C++ 类型和函数均属于 `vk_window_lib` 命名空间，表中成员签名�
 | `Application()` | 在主线程取得运行环境，必要时初始化。 |
 | `~Application()` | 释放运行环境引用。在其他线程或原生事件分发期间销毁会终止进程。 |
 
-macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。Windows 使用 Vulkan 加载器及已安装的显卡驱动。[构建依赖](../README.md#运行生命游戏)
+macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。Windows 使用 Vulkan 加载器及已安装的显卡驱动。[构建依赖](../README.zh-CN.md#运行生命游戏)
 
 ##### 运行事件循环
 
@@ -1375,6 +1379,10 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 
 首帧呈现前，普通窗口显示原生系统背景色。设置 `transparent = true` 时，原生背景为透明。
 
+要创建纯透明叠加窗口，设置 `transparent = true`，背景材质保留默认值 `None`。在 Windows 上，Vulkan 绘制画布，通过 `VK_KHR_external_memory_win32` 和 `VK_KHR_win32_keyed_mutex` 与同一显卡上的 Direct3D 11 共享 GPU 纹理。DirectComposition 按预乘 alpha 将 DXGI 交换链中的画面与桌面合成。即使 Vulkan 窗口表面只报告 `OPAQUE`，也可以使用这条路径。
+
+如果创建窗口时无法使用原生合成，库会回退到 Vulkan 窗口表面。此时透明窗口要求表面支持 `PRE_MULTIPLIED` 或 `INHERIT`。缺少透明呈现能力时，会在创建窗口或获取绘制帧时抛出 `SurfaceError`。
+
 | 字段与默认值 | 说明 |
 | --- | --- |
 | `int width = 800`, `int height = 450` | 初始内容区尺寸，以逻辑点计。两者都须为正数且满足 `size_limits`。 |
@@ -1397,7 +1405,7 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 | `bool shadow = true` | 启用系统窗口外阴影。 |
 | `bool transparent = false` | 允许透过帧缓冲中的透明像素看到内容区后方。 |
 | `Backdrop backdrop{}` | 初始原生背景配置，默认材质为 `None`。使用其他材质须显式设置 `transparent = true`，否则构造函数抛出 `ArgumentError`。 |
-| `bool vsync = true` | 使用 FIFO 呈现。设为 false 时优先使用即时呈现，必要时回退到 FIFO。 |
+| `bool vsync = true` | DirectComposition 在启用时使用 DXGI 同步间隔 1，关闭时使用 0。Vulkan 窗口表面在启用时使用 FIFO，关闭时优先使用即时呈现，必要时回退到 FIFO。 |
 | `Canvas::Font font{}` | 本窗口的字体设置。路径留空时使用系统界面字体。字体字段及默认值列在选项表之后。 |
 | `GraphicsDevice device{}` | 显式指定的共享设备。空句柄由运行环境复用可用设备或创建新设备。 |
 | `std::size_t event_queue_capacity = 4096` | 此窗口可保存的待处理事件上限，须为正数，默认容纳 4096 条。 |
@@ -1505,7 +1513,7 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 
 **`Window::Backdrop::Material`**
 
-在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。透明呈现要求桌面合成和交换链支持相应的 alpha 模式。缺少支持时，在创建窗口或获取绘制帧时抛出 `SurfaceError`。
+在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。
 
 | 材质 | 说明 |
 | --- | --- |
@@ -1928,7 +1936,7 @@ if (const auto typed = input.GetSnapshot().GetTextInput(); !typed.empty())
 | 字段 | 说明 |
 | --- | --- |
 | `uint64_t recorded_draws = 0` | 窗口和离屏绘制在批处理后实际录制的命令数。 |
-| `uint64_t presentation_copy_pixels = 0` | 已录制的画布到交换链转换所覆盖的像素数。当前 Vulkan 后端每次呈现都复制整张画布，`WindowFrameOptions::region` 开始的局部帧也一样。 |
+| `uint64_t presentation_copy_pixels = 0` | 为呈现而转换的画布像素数。每次录制转换时按整张画布计一次，使用 `WindowFrameOptions::region` 局部重绘时也一样。 |
 
 离屏目标用 `layer.ReadPixels()` 读回，跨窗口共享的上传计数从设备取得。[纹理读回](#textureview-与纹理读回) · [设备上传计数](#资源归属与上传计数)
 

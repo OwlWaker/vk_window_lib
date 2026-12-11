@@ -11,6 +11,15 @@ struct GLFWwindow;
 
 namespace vk_window_lib
 {
+// The native window hints and its presenter must describe the same path.
+enum class WindowPresentationPath
+{
+    OpaqueSurface,
+    TransparentSurface,
+    DirectComposition
+};
+void SetPresentationWindowHints(WindowPresentationPath path);
+
 void* GetNativeWindowHandle(GLFWwindow* window);
 // GLFW units per logical point in client coordinates and virtual desktop coordinates.
 float GetClientCoordinateScale(GLFWwindow* window);

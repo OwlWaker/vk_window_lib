@@ -1,12 +1,61 @@
-# VK Window Lib
+English · [中文](README.zh-CN.md)
 
-English · [中文](#中文)
+<h1 align="center" id="vk-window-lib">VK Window Lib</h1>
 
-A C++20 library for drawing into native windows on macOS and Windows. Pass a drawing function to `Canvas::Render` to draw shapes, UTF-8 text and images on a window or a `RenderTexture`. Each window provides an ordered event queue and an input snapshot updated by `Application::PumpEvents`. Rendering uses MoltenVK on macOS and the Vulkan loader on Windows. The desktop example uses these interfaces to run Conway’s Game of Life on a grid with wraparound edges. It draws the static grid into a render texture and reuses it as the cells evolve.
+<p align="center">
+  <a href="LICENSE"><img alt="zlib license"
+    src="https://img.shields.io/badge/License-zlib-25833F?style=plastic&amp;logo=opensourceinitiative&amp;logoColor=white"></a>
+  <img alt="C++20" src="https://img.shields.io/badge/Language-C%2B%2B20-00599C?style=plastic&amp;logo=cplusplus&amp;logoColor=white">
+  <img alt="Vulkan" src="https://img.shields.io/badge/Graphics-Vulkan-AC162C?style=plastic&amp;logo=vulkan&amp;logoColor=white">
+  <img alt="macOS and Windows" src="https://img.shields.io/badge/Platform-macOS_%7C_Windows-0078D4?style=plastic">
+  <a href="#run-game-of-life"><img alt="CMake 3.25 or later"
+    src="https://img.shields.io/badge/CMake-3.25%2B-18768F?style=plastic&amp;logo=cmake&amp;logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="docs/API.md"><img alt="API reference"
+    src="https://img.shields.io/badge/Docs-API_Reference-629807?style=plastic&amp;logo=readthedocs&amp;logoColor=white"></a>
+  <a href="examples/"><img alt="Game of Life example"
+    src="https://img.shields.io/badge/Example-Game_of_Life-7951A1?style=plastic&amp;logo=github&amp;logoColor=white"></a>
+  <a href="https://github.com/OwlWaker/vk_window_lib/issues"><img alt="Open issues"
+    src="https://img.shields.io/github/issues/OwlWaker/vk_window_lib?style=plastic&amp;logo=github&amp;logoColor=white&amp;label=Issues&amp;color=5865A6"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/OwlWaker/vk_window_lib/stargazers"><img alt="GitHub stars"
+    src="https://img.shields.io/github/stars/OwlWaker/vk_window_lib?style=for-the-badge&amp;color=007ec6"></a>
+  <a href="https://github.com/OwlWaker/vk_window_lib/commits/main/"><img alt="Commits on main"
+    src="https://img.shields.io/github/commit-activity/t/OwlWaker/vk_window_lib?style=for-the-badge&amp;label=Commits&amp;color=44AA00"></a>
+</p>
+
+VK Window Lib is a C++20 library for Vulkan-based 2D drawing in native windows on macOS and Windows. **It’s designed for developers who’ve built apps with raylib and want the same immediate-mode workflow for desktop tools and editors.**
+
+### From raylib to VK Window Lib
+
+The drawing logic between `BeginDrawing` and `EndDrawing` goes in a `Canvas::Render` callback. Its `Frame` draws shapes, text and images into a window or a `RenderTexture`.
+
+| Desktop app task | How VK Window Lib handles it |
+| --- | --- |
+| Open a preview window without uploading textures twice. | Each window has its own canvas and input. [Share a graphics device](docs/API.md#obtain-and-share-a-device) to reuse textures and shaders. |
+| Catch a click that starts and ends between two calls to `IsMouseButtonDown`. | [`NextEvent`](docs/API.md#read-the-event-queue) returns press and release events in order, each with its own pointer position. `GetSnapshot` gives the state at the last event pump. |
+| Draw an offscreen image without [negating the source height](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52). | A window and a [render texture](docs/API.md#rendertexture-offscreen-targets) both use a top-left origin. Draw the texture directly with `DrawTexture`. |
+| Redraw only a blinking caret. | Use `WaitEvents` with a timeout, then [redraw the caret region](docs/API.md#submit-a-frame-with-render). Repaint the whole window if you get `NeedsFullRedraw`. |
+
+### The biggest change is text rendering
+
+In [raylib’s font example](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51), you collect code points before calling `LoadFontEx`. With VK Window Lib, you don’t need to predict what users will type. When someone renames `notes.txt` to `杭州游记.txt`, pass the full UTF-8 filename to [`CacheText`](docs/API.md#choose-a-font-and-prepare-glyphs) while the canvas is idle. It adds only the glyphs missing from the cache.
+
+- **System fonts and shaping.** The default is the system UI font. Core Text on macOS and DirectWrite on Windows handle ligatures, contextual forms and font fallback.
+- **Measurement and alignment.** [`MeasureText`](docs/API.md#measure-text-with-measuretext) reports a line’s advance width, ascent, descent and optional ink bounds. [`DrawText`](docs/API.md#draw-cached-text) aligns each line independently and lets you set the line spacing.
+- **Glyph reuse.** When the text, font or pixel size changes, `IsFontCached` tells you whether the glyphs are ready. If any are missing, `DrawText` throws `FontUsageError` before recording the text. It never rasterizes glyphs during drawing.
 
 ### Run Game of Life
 
-On macOS, run the following from the repository root with Xcode command-line tools, CMake 3.25+, Vulkan headers, MoltenVK, SPIRV-Headers and Shaderc (`glslc` and `libshaderc_shared`) installed:
+The [demo](examples/main.cpp) reuses a static grid texture and [caches the ten digits](examples/view.hpp#L158-L180) at the current pixel size, so the counter can go from 99 to 100 without caching more glyphs. Drag to draw or erase cells. Space toggles playback and the right arrow advances one generation.
+
+Run the commands below from the repository root.
+
+**macOS** requires Xcode Command Line Tools, CMake 3.25+, Vulkan headers, MoltenVK, SPIRV-Headers and Shaderc (`glslc` and `libshaderc_shared`).
 
 ```sh
 cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
@@ -14,7 +63,7 @@ cmake --build --preset macos
 ./out/macos/vk_window_lib
 ```
 
-On Windows 11 x64, install a GPU driver with Vulkan 1.1 support. In the MSYS2 CLANG64 shell, build and run the example with:
+**Windows 11 x64** requires a Vulkan 1.1 driver. Build and run in the same MSYS2 CLANG64 shell so the runtime DLLs are on `PATH`. For distribution, ship the required redistributable DLLs with the executable.
 
 ```sh
 pacman -S --needed mingw-w64-clang-x86_64-{clang,cmake,ninja,vulkan-headers,vulkan-loader,shaderc,spirv-headers}
@@ -23,13 +72,9 @@ cmake --build --preset windows
 ./out/windows/vk_window_lib.exe
 ```
 
-Run from the same shell so the Shaderc and compiler runtime DLLs are on `PATH`. For distribution, include the required redistributable DLLs alongside the executable.
-
-Choose the pulsars (脉冲星), the glider gun (滑翔机枪) or a blank grid (空白). Drag from an empty cell to draw or from a live cell to erase. Editing pauses the simulation. Space toggles playback and the right arrow advances one generation. Reset (重置) restores the selected pattern. Click the speed control to cycle through 2, 6 and 12 generations per second.
-
 ### Install and link
 
-Set `CMAKE_PREFIX_PATH` to the installation prefix when configuring your application. On Windows use `out/windows` as the build directory in the install command.
+On Windows, replace `out/macos` with `out/windows`. Set `CMAKE_PREFIX_PATH` to the install prefix when configuring your app.
 
 ```sh
 cmake --install out/macos --prefix "$HOME/vk-window-install"
@@ -42,50 +87,4 @@ target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 
 [API reference](docs/API.md)
 
-Project code is distributed under the [zlib license](LICENSE). The bundled GLFW sources carry the [GLFW license](deps/glfw/LICENSE.md). Bundled audio uses [miniaudio 0.11.23](deps/miniaudio/LICENSE).
-
-## 中文
-
-[English](#vk-window-lib) · 中文
-
-这是一个用于 macOS 和 Windows 原生窗口的 C++20 二维绘图库。把绘制函数传给 `Canvas::Render`，即可在窗口或 `RenderTexture` 上绘制图形、UTF-8 文字和图像。每个窗口提供按顺序排列的事件队列，以及由 `Application::PumpEvents` 更新的输入快照。macOS 通过 MoltenVK 渲染，Windows 通过 Vulkan 加载器渲染。桌面示例使用这些接口，在上下、左右边缘相连的网格上运行康威生命游戏。示例将静态网格绘制到渲染纹理，细胞演化时复用这张纹理。
-
-### 运行生命游戏
-
-在 macOS 上安装 Xcode 命令行工具、CMake 3.25 或更新版本、Vulkan 头文件、MoltenVK、SPIRV-Headers 和 Shaderc（`glslc` 与 `libshaderc_shared`），在仓库根目录运行：
-
-```sh
-cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
-cmake --build --preset macos
-./out/macos/vk_window_lib
-```
-
-在 Windows 11 x64 上安装支持 Vulkan 1.1 的显卡驱动。在 MSYS2 CLANG64 终端中构建并运行示例：
-
-```sh
-pacman -S --needed mingw-w64-clang-x86_64-{clang,cmake,ninja,vulkan-headers,vulkan-loader,shaderc,spirv-headers}
-cmake --preset windows -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
-cmake --build --preset windows
-./out/windows/vk_window_lib.exe
-```
-
-在同一终端运行即可通过 `PATH` 找到 Shaderc 和编译器运行时 DLL。分发应用时，应将所需的可再发行 DLL 放在可执行文件旁。
-
-选择脉冲星、滑翔机枪或空白网格。从空格子开始拖动可绘制细胞，从活细胞开始拖动可擦除。编辑时自动暂停。空格键播放或暂停，右方向键推进一代。「重置」恢复当前预设。点击速度按钮可在每秒 2、6、12 代之间切换。
-
-### 安装与链接
-
-配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。在 Windows 上，将安装命令中的构建目录改为 `out/windows`。
-
-```sh
-cmake --install out/macos --prefix "$HOME/vk-window-install"
-```
-
-```cmake
-find_package(vk_window_lib 1.0 CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
-```
-
-[API 文档](docs/API.md#中文)
-
-项目代码采用 [zlib 许可证](LICENSE)。随库编译的 GLFW 使用 [GLFW 许可证](deps/glfw/LICENSE.md)。音频使用 [miniaudio 0.11.23](deps/miniaudio/LICENSE)。
+[Project license (zlib)](LICENSE) · [GLFW license](deps/glfw/LICENSE.md) · [miniaudio license](deps/miniaudio/LICENSE)

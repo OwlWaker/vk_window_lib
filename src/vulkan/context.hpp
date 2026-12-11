@@ -16,6 +16,7 @@ namespace vk_window_lib
 {
 class GraphicsDevice;
 class Runtime;
+enum class WindowPresentationPath;
 struct VulkanContextState;
 struct VulkanSharedResources;
 
@@ -24,25 +25,25 @@ class VulkanContext
 {
   public:
     // Attaches the window, acquires shared device resources through the runtime, and initializes its frame slots.
-    VulkanContext(GLFWwindow* window, bool transparent, bool vsync, const GraphicsDevice& device, Runtime& runtime);
+    VulkanContext(GLFWwindow* window, WindowPresentationPath path, bool vsync, const GraphicsDevice& device, Runtime& runtime);
     VulkanContext(const VulkanContext&) = delete;
     ~VulkanContext();
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     // Reports whether recording started and supplies its clipped pixel region on success.
-    BeginFrameResult BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region);
+    BeginFrameResult BeginWindowFrame(std::optional<FramebufferRect> requested, PixelRegion& region);
     PixelRegion BeginTextureFrame(const std::shared_ptr<VulkanTexture>& target);
-    // Executes the semantic draw list, submits GPU work, and requests presentation.
+    // Executes the draw list, then submits it to the active window or texture target.
     // `full_frame` — Whether the recording covers the whole canvas, which allows the next partial redraw.
     FrameResult SubmitFrame(std::span<const DrawCommand> commands, bool full_frame);
-    // Abandons an unsubmitted recording, marking the swapchain and synchronization objects for recovery when needed.
+    // Abandons recording and releases the texture writer or invalidates the window canvas.
     void AbortFrame() noexcept;
 
     // Records the physical framebuffer size of the native window.
     void SetDrawableSize(PixelSize size);
     // The current canvas needs one full-frame draw before it can be used for partial redraws.
     void InvalidateCanvas() noexcept;
-    // Returns the pixel extent actually used by the swapchain.
+    // Returns the extent of the current drawing target or the window canvas, respectively.
     PixelSize GetCanvasSize() const;
     PixelSize GetWindowCanvasSize() const;
     // Checks whether the device, frame slots, and upload state are still usable.
@@ -63,8 +64,6 @@ class VulkanContext
     static std::shared_ptr<VulkanSharedResources> ResolveSharedResources(Runtime& runtime, const GraphicsDevice& requested);
     // Executes one frame of commands in order, selecting the Vulkan pipeline each draw operation needs.
     void ExecuteDrawList(std::span<const DrawCommand> commands);
-    // Records the canvas transition, submits this frame, and hands the acquired image to the present queue.
-    FrameResult SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame);
 
     std::unique_ptr<VulkanContextState> state_;
 };

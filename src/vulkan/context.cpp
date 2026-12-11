@@ -23,18 +23,19 @@
 #include "runtime.hpp"
 #include "vulkan/context.hpp"
 #include "vulkan/device.hpp"
+#include "vulkan/frame_scheduler.hpp"
 #include "vulkan/image.hpp"
 #include "vulkan/resources.hpp"
 #include "vulkan/presentation.hpp"
 
 namespace vk_window_lib
 {
-// Owns shared backend resources plus the window-specific swapchain and frame slots in dependency order.
+// Owns shared backend resources plus the window presenter and frame slots in dependency order.
 struct VulkanContextState
 {
 
-    // Retains the shared resources and initializes the window's swapchain state.
-    explicit VulkanContextState(std::shared_ptr<VulkanSharedResources> resources, bool transparent);
+    // Retains the shared resources and holds them until its window and frame resources have been released.
+    explicit VulkanContextState(std::shared_ptr<VulkanSharedResources> resources);
     // Waits for the device to stop, then destroys resources in reverse member order.
     ~VulkanContextState();
 
@@ -43,13 +44,15 @@ struct VulkanContextState
 
     // Checks whether the device and both command recording states can still be reused.
     bool IsUsable() const noexcept;
+    FrameResult SubmitTextureFrame();
+
     // Owns the shared backend resources; destroyed last.
     const std::shared_ptr<VulkanSharedResources> shared;
     // Surface, presentable images, and linear canvas. Frame slots are destroyed before them.
-    SwapchainResources swapchain_resources;
+    std::unique_ptr<WindowPresenter> presenter;
     // Window frame slots using the shared upload context.
     FrameScheduler frames;
-    std::shared_ptr<VulkanTexture> target;
+    std::shared_ptr<VulkanTexture> texture_target;
 };
 
 std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Runtime& runtime, const GraphicsDevice& requested)
@@ -71,8 +74,8 @@ std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Run
 }
 
 // The first window creates the instance, device, pipelines, and descriptors; later windows reuse the same backend resources.
-VulkanContext::VulkanContext(GLFWwindow* window, bool transparent, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
-    : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(runtime, requested), transparent))
+VulkanContext::VulkanContext(GLFWwindow* window, WindowPresentationPath path, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
+    : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(runtime, requested)))
 {
     auto& state = *state_;
     auto& shared = *state.shared;
@@ -81,34 +84,20 @@ VulkanContext::VulkanContext(GLFWwindow* window, bool transparent, bool vsync, c
 
     if (create_device) device.CreateInstance();
 
-    // Each window still needs its own presentation surface.
-    auto& swapchain = state.swapchain_resources;
-    const VkInstance instance = device.GetInstance();
-    swapchain.AttachWindow(instance, window);
-    const VkSurfaceKHR surface = swapchain.GetSurface();
+    if (!window || !device.GetInstance()) throw StateError("Cannot attach to a window without an instance");
 
+    state.presenter = CreateWindowPresenter(device, window, path, vsync);
     if (create_device)
     {
-        const auto [physical, queue_family, mode] = SelectPresentationDevice(instance, surface, vsync);
-        swapchain.SetPresentMode(mode);
-        device.CreateDevice(physical, queue_family);
         device.CreateFontDescriptors();
         shared.InitializeUploads();
         shared.pipelines.Initialize(device.GetDevice(), kCanvasFormat, device.GetFontSetLayout());
-    }
-    else
-    {
-        // A reused device must also support presentation to the new window's surface.
-        swapchain.SetPresentMode(ChoosePresentMode(device.GetPhysicalDevice(), device.GetSharedQueueFamily(), surface, vsync));
     }
     state.frames.Initialize(device, device.GetSharedQueueFamily());
     runtime.PublishSharedVulkanResources(state.shared);
 }
 
-VulkanContextState::VulkanContextState(std::shared_ptr<VulkanSharedResources> resources, bool transparent)
-    : shared(std::move(resources)), swapchain_resources(transparent)
-{
-}
+VulkanContextState::VulkanContextState(std::shared_ptr<VulkanSharedResources> resources) : shared(std::move(resources)) {}
 
 VulkanContextState::~VulkanContextState()
 {
@@ -145,12 +134,12 @@ VulkanSharedResources& VulkanContext::GetSharedResources()
 
 void VulkanContext::SetDrawableSize(PixelSize size)
 {
-    state_->swapchain_resources.SetDrawableSize(size);
+    state_->presenter->SetDrawableSize(size);
 }
 
 void VulkanContext::InvalidateCanvas() noexcept
 {
-    state_->swapchain_resources.InvalidateCanvas();
+    state_->presenter->InvalidateCanvas();
 }
 
 bool VulkanContext::IsUsable() const noexcept
@@ -160,31 +149,20 @@ bool VulkanContext::IsUsable() const noexcept
 
 PixelSize VulkanContext::GetCanvasSize() const
 {
-    if (state_->target) return state_->target->size;
+    if (state_->texture_target) return state_->texture_target->size;
 
     return GetWindowCanvasSize();
 }
 
 PixelSize VulkanContext::GetWindowCanvasSize() const
 {
-    const auto extent = state_->swapchain_resources.GetExtent();
+    const auto extent = state_->presenter->GetExtent();
     return {static_cast<int>(extent.width), static_cast<int>(extent.height)};
 }
 
 Canvas::Stats VulkanContext::GetRenderStats() const
 {
     return state_->frames.GetStats();
-}
-
-// Handles retryable acquisition results and propagates other errors.
-static bool HasAcquiredSwapchainImage(VkResult result)
-{
-    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) return true;
-
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_TIMEOUT || result == VK_NOT_READY) return false;
-
-    Check(result, "Cannot acquire the swapchain image");
-    return false;
 }
 
 static void BeginColorPass(VulkanContextState& state, const ImageAttachment& attachment, PixelRegion region, PixelSize size)
@@ -218,7 +196,7 @@ try
 
     auto& frames = state.frames;
     frames.PrepareSlot(state.shared->device_resources->GetDevice());
-    state.target = target;
+    state.texture_target = target;
     target->recording = true;
     frames.BeginRecording();
     frames.RetainResource(target);
@@ -237,7 +215,27 @@ catch (const VulkanError& error)
     throw;
 }
 
-BeginFrameResult VulkanContext::BeginFrame(std::optional<FramebufferRect> requested, PixelRegion& region)
+FrameResult VulkanContextState::SubmitTextureFrame()
+{
+    const auto cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
+    TransitionImage(cmd, texture_target->attachment.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    Check(frames.EndRecording(), "Cannot end the render texture command buffer");
+
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &cmd;
+    const auto& device = *shared->device_resources;
+    frames.Submit(device.GetDevice(), device.GetSharedQueue(), submit);
+    texture_target->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    texture_target->recording = false;
+    texture_target.reset();
+    return FrameResult::Submitted;
+}
+
+BeginFrameResult VulkanContext::BeginWindowFrame(std::optional<FramebufferRect> requested, PixelRegion& region)
 try
 {
     VulkanContextState& s = *state_;
@@ -246,12 +244,12 @@ try
     if (s.frames.IsActive()) throw StateError("BeginFrame called while a frame is active");
 
     const VkRenderPass render_pass = s.shared->pipelines.GetRenderPass();
-    auto& swapchain = s.swapchain_resources;
+    auto& presenter = *s.presenter;
     auto& device = *s.shared->device_resources;
 
-    if (!swapchain.PrepareForAcquire(device, device.GetSharedQueue(), render_pass)) return BeginFrameResult::Retry;
+    if (!presenter.Prepare(device, render_pass)) return BeginFrameResult::Retry;
 
-    const PixelSize size = GetCanvasSize();
+    const PixelSize size = GetWindowCanvasSize();
     region = {0, 0, size.width, size.height};
     VkImageLayout previous_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (requested)
@@ -260,23 +258,16 @@ try
 
         if (region.width == 0 || region.height == 0) return BeginFrameResult::Empty;
 
-        if (!swapchain.CanRedrawRegion()) return BeginFrameResult::NeedsFullRedraw;
+        if (!presenter.CanRedrawRegion()) return BeginFrameResult::NeedsFullRedraw;
 
         previous_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     }
     const uint32_t frame_slot = s.frames.GetCurrentSlot();
     s.frames.PrepareSlot(device.GetDevice());
 
-    const VkResult acquire_result = swapchain.Acquire(device.GetDevice(), s.frames.GetImageAvailable(frame_slot));
+    if (!presenter.BeginRecording(device, s.frames)) return BeginFrameResult::Retry;
 
-    if (!HasAcquiredSwapchainImage(acquire_result)) return BeginFrameResult::Retry;
-
-    // Register the recovery requirement immediately after acquisition; the swapchain and semaphore still need handling if recording cannot begin.
-    s.frames.MarkSlotForSyncRecovery();
-    swapchain.RequestRebuild();
-    s.frames.BeginRecording();
-
-    const auto& canvas = swapchain.GetCanvas();
+    const auto& canvas = presenter.GetCanvas();
     // Wait for the previous frame to finish its color writes and presentation-copy reads before this frame writes the shared canvas.
     TransitionImage(s.frames.GetCommandBuffer(frame_slot), canvas.image, previous_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
@@ -284,8 +275,6 @@ try
                     VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
     BeginColorPass(s, canvas, region, size);
-
-    swapchain.MarkFrameRecordingStarted(acquire_result);
     return BeginFrameResult::Started;
 }
 catch (const VulkanError& error)
@@ -296,124 +285,47 @@ catch (const VulkanError& error)
 
 FrameResult VulkanContext::SubmitFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
-    if (!state_->frames.IsActive()) throw StateError("Drawing requires an active frame");
-
-    try
-    {
-        return SubmitActiveFrame(commands, full_frame);
-    }
-    catch (...)
-    {
-        state_->shared->device_resources->ObserveException(std::current_exception());
-        AbortFrame();
-        state_->frames.GetCleanup().Rethrow("Frame");
-    }
-}
-
-static void RecordPresentationBlit(VkCommandBuffer cmd, const SwapchainResources& swapchain, FrameScheduler& frames)
-{
-    // Wait for the color writes and transition the linear canvas to transfer source for the full-frame presentation copy.
-    const VkImage source = swapchain.GetCanvas().image;
-    TransitionImage(cmd, source, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-
-    const VkImage target = swapchain.GetCurrentImage();
-    TransitionImage(cmd, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-
-    const auto extent = swapchain.GetExtent();
-    VkImageBlit blit{};
-    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.dstSubresource = blit.srcSubresource;
-    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width), static_cast<int32_t>(extent.height), 1};
-    blit.dstOffsets[1] = blit.srcOffsets[1];
-    frames.RecordPresentationCopy(uint64_t(extent.width) * extent.height);
-    // The same-size copy is encoded directly into the swapchain's sRGB format without interpolated scaling.
-    vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
-
-    TransitionImage(cmd, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-}
-
-FrameResult VulkanContext::SubmitActiveFrame(std::span<const DrawCommand> commands, bool full_frame)
-{
-    VulkanContextState& state = *state_;
-    state.RequireUsable();
-
+    auto& state = *state_;
     auto& frames = state.frames;
-    auto& swapchain = state.swapchain_resources;
-    const uint32_t frame_slot = frames.GetCurrentSlot();
-    const VkCommandBuffer cmd = frames.GetCommandBuffer(frame_slot);
-    ExecuteDrawList(commands);
-    frames.FlushGeometry();
-    frames.EndPass();
-    const auto& device = *state.shared->device_resources;
-    const VkQueue queue = device.GetSharedQueue();
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cmd;
-    if (state.target)
-    {
-        TransitionImage(cmd, state.target->attachment.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_SHADER_READ_BIT,
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-        Check(frames.EndRecording(), "Cannot end the render texture command buffer");
-        frames.Submit(device.GetDevice(), queue, submit);
-        state.target->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        state.target->recording = false;
-        state.target.reset();
-        return FrameResult::Submitted;
-    }
-    RecordPresentationBlit(cmd, swapchain, frames);
 
-    const VkResult end_result = frames.EndRecording();
-    if (end_result != VK_SUCCESS)
-    {
-        swapchain.RequestRebuild();
-        Check(end_result, "Cannot end the command buffer");
-    }
-
-    const VkSemaphore image_available = frames.GetImageAvailable(frame_slot);
-    const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-    const VkSemaphore render_finished = swapchain.GetRenderFinished();
-
-    submit.waitSemaphoreCount = 1;
-    submit.pWaitSemaphores = &image_available;
-    submit.pWaitDstStageMask = &wait_stage;
-    submit.signalSemaphoreCount = 1;
-    submit.pSignalSemaphores = &render_finished;
+    if (!frames.IsActive()) throw StateError("Drawing requires an active frame");
 
     try
     {
-        frames.Submit(device.GetDevice(), queue, submit);
+        state.RequireUsable();
+        ExecuteDrawList(commands);
+        frames.FlushGeometry();
+        frames.EndPass();
+
+        if (state.texture_target) return state.SubmitTextureFrame();
+
+        return state.presenter->Submit(*state.shared->device_resources, frames, full_frame);
     }
     catch (...)
     {
-        swapchain.RequestRebuild();
-        throw;
+        state.shared->device_resources->ObserveException(std::current_exception());
+        AbortFrame();
+        frames.GetCleanup().Rethrow("Frame");
     }
-
-    return swapchain.Present(queue, full_frame);
 }
 
 void VulkanContext::AbortFrame() noexcept
 {
     VulkanContextState& s = *state_;
     const bool aborted = s.frames.AbortRecording(*s.shared->device_resources);
-    if (s.target)
+    if (s.texture_target)
     {
-        s.target->recording = false;
-        s.target.reset();
+        s.texture_target->recording = false;
+        s.texture_target.reset();
         return;
     }
 
     if (aborted)
     {
         // A cancelled recording may have changed only part of the canvas, so a later partial redraw cannot use it as a base.
-        s.swapchain_resources.InvalidateCanvas();
+        s.presenter->InvalidateCanvas();
 
-        if (s.IsUsable()) s.swapchain_resources.RequestRebuild();
+        if (s.IsUsable()) s.presenter->RequestRebuild();
     }
 }
 
@@ -601,13 +513,13 @@ try
 
     if (s.frames.IsActive()) throw StateError("ReadPixels requires an idle window");
 
-    auto& swapchain = s.swapchain_resources;
+    auto& presenter = *s.presenter;
 
-    if (!swapchain.CanRedrawRegion()) throw StateError("ReadPixels requires a presented frame");
+    if (!presenter.CanRedrawRegion()) throw StateError("ReadPixels requires a presented frame");
 
-    if (!PixelRegionFits(region, GetCanvasSize())) throw ArgumentError("ReadPixels region exceeds the canvas");
+    if (!PixelRegionFits(region, GetWindowCanvasSize())) throw ArgumentError("ReadPixels region exceeds the canvas");
 
-    return ReadImagePixels(*s.shared->device_resources, swapchain.GetCanvas().image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 8, region);
+    return ReadImagePixels(*s.shared->device_resources, presenter.GetCanvas().image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 8, region);
 }
 catch (const VulkanError& error)
 {

@@ -62,7 +62,8 @@ class Renderer
 {
   public:
     // Initializes the window's Vulkan backend and optionally loads the font immediately per configuration.
-    Renderer(GLFWwindow* window, bool transparent, bool vsync, const Canvas::Font& options, const GraphicsDevice& device, Runtime& runtime);
+    Renderer(GLFWwindow* window, WindowPresentationPath path, bool vsync, const Canvas::Font& options, const GraphicsDevice& device,
+             Runtime& runtime);
     Renderer(const Renderer&) = delete;
     // Cancels unfinished frames before destroying the glyph atlases and backend.
     ~Renderer();
@@ -91,7 +92,7 @@ class Renderer
     FrameResult Present();
     // Cancels the current unsubmitted recording and resets the frame state. Repeated cancellation is safe.
     void Cancel() noexcept;
-    // Passes the physical size reported by GLFW to the swapchain.
+    // Passes the physical size reported by GLFW to the window presenter.
     void SetDrawableSize(PixelSize size);
     // Rejects operations that are only allowed outside a frame.
     // `operation` — Call name used in the exception message.
@@ -220,7 +221,8 @@ struct Window::Impl
     std::unique_ptr<void, BackdropRelease> backdrop_;
     Window::Backdrop backdrop_options_{};
 
-    Impl(Window& owner, const Window::Options& options);
+    static std::unique_ptr<Impl> Create(Window& owner, const Window::Options& options);
+    Impl(Window& owner, const Window::Options& options, WindowPresentationPath path);
 
     // Binds native callbacks and applies initial window options after Window owns the implementation object.
     void ConfigureNativeWindow(const Window::Options& options);

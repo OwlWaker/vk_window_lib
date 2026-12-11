@@ -26,6 +26,8 @@ struct ImageAttachment
 
 // Creates a linear canvas and framebuffer for the given extent and render pass.
 ImageAttachment CreateColorAttachment(const DeviceResources& device, VkExtent2D extent, VkRenderPass pass);
+// Copies the whole canvas between transfer layouts, converting to the presentation target's format.
+void BlitCanvas(VkCommandBuffer cmd, VkImage source, VkImage target, VkExtent2D extent);
 
 // Sampled image shared by frame slots, upload slots, and shared texture handles.
 struct VulkanTexture

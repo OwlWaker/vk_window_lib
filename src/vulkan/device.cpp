@@ -18,7 +18,7 @@
 
 #include "vulkan/device.hpp"
 #include "vulkan/image.hpp"
-#include "vulkan/presentation.hpp"
+#include "vulkan/surface.hpp"
 
 namespace vk_window_lib
 {
@@ -208,7 +208,7 @@ static DescriptorPoolOwner MakeDescriptorPool(VkDevice device)
     return pool;
 }
 
-static bool HasVulkanExtension(std::span<const VkExtensionProperties> extensions, const char* name)
+bool HasVulkanExtension(std::span<const VkExtensionProperties> extensions, const char* name)
 {
     for (const auto& extension : extensions)
     {
@@ -360,12 +360,8 @@ void DeviceResources::CreateInstance()
     }
 }
 
-void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_family)
+std::vector<VkExtensionProperties> GetDeviceExtensions(VkPhysicalDevice physical)
 {
-    if (physical == VK_NULL_HANDLE) throw StateError("Device creation requires a physical device");
-
-    if (device_) throw StateError("Device resource initialization cannot be repeated");
-
     uint32_t dev_ext_count = 0;
     Check(vkEnumerateDeviceExtensionProperties(physical, nullptr, &dev_ext_count, nullptr), "Cannot enumerate device extensions");
     std::vector<VkExtensionProperties> dev_exts(dev_ext_count);
@@ -373,6 +369,15 @@ void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_fam
     {
         Check(vkEnumerateDeviceExtensionProperties(physical, nullptr, &dev_ext_count, dev_exts.data()), "Cannot enumerate device extensions");
     }
+    dev_exts.resize(dev_ext_count);
+    return dev_exts;
+}
+
+DeviceOwner CreateLogicalDevice(VkPhysicalDevice physical, uint32_t queue_family)
+{
+    if (physical == VK_NULL_HANDLE) throw StateError("Device creation requires a physical device");
+
+    const auto dev_exts = GetDeviceExtensions(physical);
 
     std::vector<const char*> device_extensions;
     constexpr const char* kPresentationExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
@@ -383,6 +388,7 @@ void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_fam
 
     device_extensions.push_back(kPresentationExtension);
 
+    AppendNativeDeviceExtensions(physical, dev_exts, device_extensions);
     if (HasVulkanExtension(dev_exts, "VK_KHR_portability_subset")) device_extensions.push_back("VK_KHR_portability_subset");
 
     const float priority = 1.0f;
@@ -403,6 +409,14 @@ void DeviceResources::CreateDevice(VkPhysicalDevice physical, uint32_t queue_fam
 
     DeviceOwner candidate;
     Check(vkCreateDevice(physical, &device_ci, nullptr, candidate.Put()), "Cannot create the Vulkan device");
+    return candidate;
+}
+
+void DeviceResources::InitializeDevice(VkPhysicalDevice physical, uint32_t queue_family, DeviceOwner candidate)
+{
+    if (device_) throw StateError("Device resource initialization cannot be repeated");
+
+    if (!candidate) candidate = CreateLogicalDevice(physical, queue_family);
 
     physical_ = physical;
     queue_family_ = queue_family;

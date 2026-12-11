@@ -152,7 +152,7 @@ class Window
         bool transparent = false;
         // Window backdrop effect. A material other than None requires transparent to be true.
         Backdrop backdrop{};
-        // Whether to wait for vertical sync. When disabled, immediate present mode is preferred, falling back to FIFO if necessary.
+        // Requests vertical sync. When disabled, DXGI uses interval zero and Vulkan surfaces prefer immediate presentation.
         bool vsync = true;
         // Font file and caching policy used by this window.
         Canvas::Font font{};

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -20,8 +21,8 @@ struct DeviceResources
     DeviceResources& operator=(const DeviceResources&) = delete;
     // Creates a Vulkan instance that supports native window surfaces and requests the available portability extensions.
     void CreateInstance();
-    // Creates a logical device and acquires the queue chosen during surface validation.
-    void CreateDevice(VkPhysicalDevice physical, uint32_t queue_family);
+    // Acquires the selected queue, adopting the logical device used to validate native interop or creating one for the surface.
+    void InitializeDevice(VkPhysicalDevice physical, uint32_t queue_family, DeviceOwner candidate = {});
     // Creates the atlas descriptor layout, samplers, and initial resource pool.
     void CreateFontDescriptors();
     // Rejects device work from threads other than the creating thread.
@@ -101,6 +102,10 @@ struct DeviceResources
     const std::thread::id owner_thread_ = std::this_thread::get_id();
 };
 
+std::vector<VkExtensionProperties> GetDeviceExtensions(VkPhysicalDevice physical);
+bool HasVulkanExtension(std::span<const VkExtensionProperties> available, const char* name);
+void AppendNativeDeviceExtensions(VkPhysicalDevice physical, std::span<const VkExtensionProperties> available, std::vector<const char*>& enabled);
+
 // Physical device, graphics queue family, and mode chosen for the initial window surface.
 struct PresentationDevice
 {
@@ -111,6 +116,7 @@ struct PresentationDevice
 
 // Selects a device and a graphics queue family that can present to the surface.
 PresentationDevice SelectPresentationDevice(VkInstance instance, VkSurfaceKHR surface, bool vsync);
+DeviceOwner CreateLogicalDevice(VkPhysicalDevice physical, uint32_t queue_family);
 // Validates presentation support for an existing device and chooses the surface's mode.
 VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, uint32_t queue_family, VkSurfaceKHR surface, bool vsync);
 }

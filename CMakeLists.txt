@@ -32,14 +32,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
     find_path(VULKAN_INCLUDE_DIR vulkan/vulkan_core.h HINTS /opt/homebrew/include /usr/local/include REQUIRED)
     include(cmake/MoltenVK.cmake)
-    set(platform_sources src/platform_macos.mm src/font_macos.cpp src/image_macos.mm)
+    set(platform_sources src/platform_macos.mm src/font_macos.cpp src/image_macos.mm src/vulkan/presentation_macos.cpp)
     set(platform_libraries "-framework Cocoa" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreFoundation"
         "-framework CoreText" "-framework ImageIO" MoltenVK::MoltenVK)
     set_source_files_properties(src/platform_macos.mm src/image_macos.mm PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
 elseif(WIN32)
     find_package(Vulkan REQUIRED)
-    set(platform_sources src/platform_win32.cpp src/font_win32.cpp src/image_win32.cpp)
-    set(platform_libraries Vulkan::Vulkan dwrite windowscodecs ole32 dwmapi comctl32 uxtheme)
+    set(platform_sources src/platform_win32.cpp src/font_win32.cpp src/image_win32.cpp
+        src/vulkan/presentation_win32.cpp src/vulkan/composition_win32.cpp)
+    set(platform_libraries Vulkan::Vulkan d3d11 dxgi dcomp dwrite windowscodecs ole32 dwmapi comctl32 uxtheme)
 else()
     message(FATAL_ERROR "vk_window_lib supports macOS and Windows.")
 endif()
@@ -56,12 +57,14 @@ add_custom_target(vk_window_lib_spirv_header DEPENDS "${EMBED_HEADER}")
 set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/context.cpp
     src/vulkan/device.cpp
+    src/vulkan/frame_scheduler.cpp
     src/vulkan/presentation.cpp
+    src/vulkan/swapchain.cpp
     src/vulkan/pipelines.cpp
     src/vulkan/readback.cpp
     src/vulkan/resources.cpp)
 
-add_library(vk_window_lib_audio_backend OBJECT src/miniaudio.c)
+add_library(vk_window_lib_audio_backend OBJECT deps/miniaudio/miniaudio.h)
 target_include_directories(vk_window_lib_audio_backend PRIVATE deps/miniaudio)
 target_compile_definitions(vk_window_lib_audio_backend PRIVATE MA_NO_NULL)
 set_target_properties(vk_window_lib_audio_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)

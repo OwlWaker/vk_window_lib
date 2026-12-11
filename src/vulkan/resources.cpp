@@ -216,6 +216,16 @@ ImageAttachment CreateColorAttachment(const DeviceResources& device, VkExtent2D 
     return result;
 }
 
+void BlitCanvas(VkCommandBuffer cmd, VkImage source, VkImage target, VkExtent2D extent)
+{
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstSubresource = blit.srcSubresource;
+    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width), static_cast<int32_t>(extent.height), 1};
+    blit.dstOffsets[1] = blit.srcOffsets[1];
+    vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+}
+
 static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<DeviceResources>& device, PixelSize size, VkFormat format,
                                                          int bytes_per_pixel, std::uint32_t mip_levels = 1)
 {

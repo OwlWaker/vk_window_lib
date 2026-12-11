@@ -156,13 +156,13 @@ static void ValidateWindowOptions(const Window::Options& options)
     }
 }
 
-static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Window::Options& options)
+static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Window::Options& options, WindowPresentationPath path)
 {
     CallWindowApi("glfwDefaultWindowHints", &glfwDefaultWindowHints);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_CLIENT_API, GLFW_NO_API);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_RESIZABLE, ToGlfwBool(options.resizable));
-    CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_TRANSPARENT_FRAMEBUFFER, ToGlfwBool(options.transparent));
+    SetPresentationWindowHints(path);
     // Creates the window hidden, then shows it once the native style and Vulkan resources are ready.
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_VISIBLE, GLFW_FALSE);
     CallWindowApi("glfwWindowHint", &glfwWindowHint, GLFW_FOCUSED, GLFW_FALSE);
@@ -177,10 +177,10 @@ static std::unique_ptr<GLFWwindow, DestroyWindow> CreateNativeWindow(const Windo
     return window;
 }
 
-Window::Impl::Impl(Window& owner, const Window::Options& options)
-    : transparent_framebuffer_(options.transparent), allow_fullscreen_(options.allow_fullscreen), window(CreateNativeWindow(options)),
-      renderer(window.get(), transparent_framebuffer_, options.vsync, options.font, options.device, runtime),
-      events(window.get(), options.event_queue_capacity), size_limits_(options.size_limits), owner_(owner)
+Window::Impl::Impl(Window& owner, const Window::Options& options, WindowPresentationPath path)
+    : transparent_framebuffer_(options.transparent), allow_fullscreen_(options.allow_fullscreen), window(CreateNativeWindow(options, path)),
+      renderer(window.get(), path, options.vsync, options.font, options.device, runtime), events(window.get(), options.event_queue_capacity),
+      size_limits_(options.size_limits), owner_(owner)
 {
 }
 
@@ -294,7 +294,7 @@ Window::Window() : Window(Options{}) {}
 Window::Window(const Window::Options& options)
 {
     ValidateWindowOptions(options);
-    impl_ = std::make_unique<Impl>(*this, options);
+    impl_ = Impl::Create(*this, options);
     impl_->ConfigureNativeWindow(options);
     impl_->runtime.RegisterWindow(impl_->events, [impl = impl_.get()] { impl->SynchronizeDrawableSize(); });
 }

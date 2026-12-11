@@ -65,7 +65,7 @@ class Canvas
     {
         // Number of draws actually recorded into the Vulkan command buffer after batching.
         uint64_t recorded_draws = 0;
-        // Total pixels covered by recorded canvas-to-swapchain conversions.
+        // Total canvas pixels covered by recorded presentation conversions.
         uint64_t presentation_copy_pixels = 0;
     };
 

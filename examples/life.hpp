@@ -24,8 +24,8 @@ struct Cell
 class Board
 {
   public:
-    static constexpr int columns = 52;
-    static constexpr int rows = 24;
+    static constexpr int columns = 104;
+    static constexpr int rows = 48;
 
     Board()
     {
