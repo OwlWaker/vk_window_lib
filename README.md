@@ -81,7 +81,7 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 1.0 CONFIG REQUIRED)
+find_package(vk_window_lib 0.6 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
