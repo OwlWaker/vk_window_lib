@@ -71,7 +71,7 @@ class GraphicsDevice
     bool CanSample(const TextureView& texture) const;
 
     Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const;
-    // Creates an RGBA8 sRGB texture on the device and submits a pixel upload.
+    // Submits straight sRGB RGBA8 pixels for premultiplied linear sampling and retains the original bytes for readback.
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const;
     // Creates a single-level drawing target in physical pixels. Submit its first frame before sampling it.
     RenderTexture CreateRenderTexture(PixelSize size) const;

@@ -1,0 +1,79 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formatting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check project C++ and Objective-C++ formatting
+        run: |
+          python3 -m venv "$RUNNER_TEMP/format"
+          "$RUNNER_TEMP/format/bin/pip" install clang-format==22.1.0
+          git ls-files -z -- '*.cpp' '*.hpp' '*.mm' ':!deps/**' |
+            xargs -0 "$RUNNER_TEMP/format/bin/clang-format" --dry-run --Werror
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Vulkan toolchain
+        run: brew install molten-vk vulkan-headers shaderc spirv-headers
+      - name: Build library, demo and tests
+        run: |
+          cmake --preset macos -DVK_WINDOW_LIB_BUILD_TESTS=ON -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+          cmake --build --preset macos --parallel 4
+      - name: Test without a display
+        run: ctest --test-dir out/macos -L cpu --no-tests=error --output-on-failure
+      - name: Install package
+        run: cmake --install out/macos --prefix out/install
+
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-shaderc
+            mingw-w64-clang-x86_64-spirv-headers
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-vulkan-validation-layers
+      - name: Build library, demo and tests
+        run: |
+          cmake --preset windows -DVK_WINDOW_LIB_BUILD_TESTS=ON -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+          cmake --build --preset windows --parallel 4
+      - name: Test image I/O and geometry
+        run: ctest --test-dir out/windows -L cpu --no-tests=error --output-on-failure
+      - name: Run offscreen Vulkan tests with SwiftShader and synchronization validation
+        run: |
+          # The hosted runner includes the SwiftShader ICD with its browser installation.
+          shopt -s nullglob
+          drivers=( '/c/Program Files (x86)/Microsoft/Edge/Application/'*/vk_swiftshader_icd.json
+                    '/c/Program Files/Google/Chrome/Application/'*/vk_swiftshader_icd.json )
+          if (( ${#drivers[@]} == 0 )); then
+            echo '::error::SwiftShader ICD missing from the runner'
+            exit 1
+          fi
+          export VK_DRIVER_FILES="$(cygpath -w "${drivers[0]}")"
+          export VK_LAYER_PATH="$(cygpath -w "$MINGW_PREFIX/bin")"
+          export VK_WINDOW_LIB_VALIDATION=1 VK_LAYER_VALIDATE_SYNC=1
+          ctest --test-dir out/windows -L gpu --no-tests=error --output-on-failure
+      - name: Install package
+        run: cmake --install out/windows --prefix out/install

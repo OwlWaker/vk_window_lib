@@ -40,8 +40,9 @@ struct VulkanShader
 struct ShaderUniform
 {
     Vec2 target_size;
-    float premultiplied = 0;
-    std::uint32_t premultiplied_sources = 0;
+    // Preserve the canvas shader ABI. All sampled color images now use premultiplied storage.
+    float premultiplied = 1;
+    std::uint32_t premultiplied_sources = (1u << Shader::max_sources) - 1;
     Shader::Parameters parameters;
 };
 
@@ -78,10 +79,8 @@ class UploadContext
                             std::span<const unsigned char> pixels);
     // Records mip chain generation for textures whose full base level was uploaded in the current batch.
     void QueueMipmaps(DeviceResources& device, const std::shared_ptr<VulkanTexture>& texture);
-    // Ends the batch, submits it, and waits for the recorded upload work to complete.
+    // Submits the batch to the shared queue. Advance waits only when a busy slot must be reused.
     void End(DeviceResources& device);
-    // Waits for all uploads in the current and rotating slots to complete.
-    void WaitAllPending(DeviceResources& device);
     // Cancels unsubmitted commands and restores the original image layouts when safe.
     void Abort(DeviceResources& device) noexcept;
     // Refuses further use when an earlier command cleanup error was left behind.

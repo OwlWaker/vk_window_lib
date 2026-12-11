@@ -100,7 +100,7 @@ void Renderer::RecordNinePatch(Rect destination, const TextureView& texture, con
             }
         }
     }
-    RecordMesh2D(vertices, indices, texture);
+    RecordMesh2D(vertices, indices, texture, options.source_pixels);
 }
 
 static Point BezierAt(Point start, Point control1, Point control2, Point end, double t)
@@ -121,29 +121,6 @@ Point CubicBezierPoint(Point start, Point control1, Point control2, Point end, f
 void Frame::DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness, int segments)
 {
     renderer_.RecordDrawing(&Renderer::RecordCubicBezier, start, control1, control2, end, color, thickness, segments);
-}
-
-void Renderer::RecordCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness, int segments)
-{
-    if (segments < 1) throw ArgumentError("A Bezier curve requires at least one segment");
-
-    if (thickness == 0)
-    {
-        for (const Point point : {start, control1, control2, end})
-        {
-            RequirePoint(ToFramebuffer(point));
-        }
-        RequireColor(color);
-        return;
-    }
-
-    Point previous = start;
-    for (int i = 0; i < segments; ++i)
-    {
-        const Point next = BezierAt(start, control1, control2, end, double(i + 1) / segments);
-        RecordLine(previous, next, color, thickness);
-        previous = next;
-    }
 }
 
 static void RequireCircle(Circle2D circle)

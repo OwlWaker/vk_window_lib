@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <variant>
@@ -140,6 +141,9 @@ struct LineCommand
     Point to;
     LinearColor color;
     float thickness = 1.0f;
+    Point control1{};
+    Point control2{};
+    int segments = 1;
 };
 
 struct TextCommand
@@ -161,6 +165,7 @@ struct TextureCommand
     std::array<TextureVertex, 6> vertices;
     LinearColor tint;
     bool nearest = false;
+    std::optional<PixelRect> source_pixels{};
 };
 
 struct ColoredMeshVertex
@@ -174,6 +179,7 @@ struct ColoredMeshCommand
     std::shared_ptr<VulkanTexture> texture;
     std::vector<ColoredMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
+    std::optional<PixelRect> source_pixels{};
 };
 
 struct ShaderCommand

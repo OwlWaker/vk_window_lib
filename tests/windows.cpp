@@ -30,8 +30,7 @@ void CheckInput()
     glfwDefaultWindowHints();
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> handle(
-        glfwCreateWindow(100, 100, "Input test", nullptr, nullptr), glfwDestroyWindow);
+    std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> handle(glfwCreateWindow(100, 100, "Input test", nullptr, nullptr), glfwDestroyWindow);
     Check(handle != nullptr, "GLFW input window");
     WindowEvents events(handle.get(), 64);
     events.OnPreciseScroll({1.25f, -2.5f});
@@ -56,14 +55,22 @@ void CheckInput()
     {
         if (e.type == Type::TouchBegan) ++began;
         if (e.type == Type::TouchCancelled) ++cancelled;
-        if (e.type == Type::Magnify) { ++magnified; Check(e.gesture_delta == 1, "pinch scale"); }
-        if (e.type == Type::Rotate) { ++rotated; Check(std::abs(e.gesture_delta + 90) < 0.001f, "rotation direction"); }
+        if (e.type == Type::Magnify)
+        {
+            ++magnified;
+            Check(e.gesture_delta == 1, "pinch scale");
+        }
+        if (e.type == Type::Rotate)
+        {
+            ++rotated;
+            Check(std::abs(e.gesture_delta + 90) < 0.001f, "rotation direction");
+        }
     }
     Check(began == 3 && cancelled == 3 && magnified == 1 && rotated == 1, "mixed touch surfaces");
     Application::GamepadSnapshot snapshot{};
     snapshot.mapped_buttons[0] = true;
-    Check(snapshot.IsButtonMapped(Application::GamepadButton::A) &&
-          !snapshot.IsButtonMapped(Application::GamepadButton::Guide), "gamepad capabilities");
+    Check(snapshot.IsButtonMapped(Application::GamepadButton::A) && !snapshot.IsButtonMapped(Application::GamepadButton::Guide),
+          "gamepad capabilities");
 }
 
 void CheckFrame(Window& window, const WindowFrameOptions& options, COLORREF expected)
@@ -75,8 +82,9 @@ void CheckFrame(Window& window, const WindowFrameOptions& options, COLORREF expe
     Check(result == FrameResult::Submitted, "frame submission");
     const auto pixel = canvas.ReadPixels({0, 0, 1, 1});
     Check(pixel.rgba8.size() == 4 && std::abs(int(pixel.rgba8[0]) - GetRValue(expected)) <= 1 &&
-          std::abs(int(pixel.rgba8[1]) - GetGValue(expected)) <= 1 &&
-          std::abs(int(pixel.rgba8[2]) - GetBValue(expected)) <= 1 && pixel.rgba8[3] == 255, "background readback");
+              std::abs(int(pixel.rgba8[1]) - GetGValue(expected)) <= 1 && std::abs(int(pixel.rgba8[2]) - GetBValue(expected)) <= 1 &&
+              pixel.rgba8[3] == 255,
+          "background readback");
 }
 
 void CheckWindow(Window::Options options)
@@ -87,7 +95,8 @@ void CheckWindow(Window::Options options)
     window.Restore();
     Check(!window.IsVisible(), "Restore showed a hidden window");
     Check(window.GetInput().IsMouseButtonSupported(Input::MouseButton::Button5) &&
-          !window.GetInput().IsMouseButtonSupported(Input::MouseButton::Button6), "mouse button capabilities");
+              !window.GetInput().IsMouseButtonSupported(Input::MouseButton::Button6),
+          "mouse button capabilities");
     std::cout << "Trackpad observer = " << window.GetInput().IsTrackpadInputSupported() << '\n';
 
     HIGHCONTRASTW contrast{};
@@ -95,12 +104,13 @@ void CheckWindow(Window::Options options)
     Check(SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) != FALSE, "contrast query");
     DWORD light = 1, size = sizeof(light);
     const bool dark = !(contrast.dwFlags & HCF_HIGHCONTRASTON) &&
-        RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) == ERROR_SUCCESS && !light;
+                      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
+                                   RRF_RT_REG_DWORD, nullptr, &light, &size) == ERROR_SUCCESS &&
+                      !light;
     const auto expected = dark ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
     BOOL title_dark = FALSE;
-    Check(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &title_dark, sizeof(title_dark))) &&
-          (title_dark != FALSE) == dark, "DWM title bar");
+    Check(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &title_dark, sizeof(title_dark))) && (title_dark != FALSE) == dark,
+          "DWM title bar");
     std::cout << "Dark title = " << title_dark << ", background = " << window.GetDefaultBackground().r << '\n';
     window.ShowWithoutActivating();
     CheckFrame(window, {}, expected);
@@ -130,18 +140,22 @@ void CheckBackdrop(Window::Options options)
         const bool acrylic = material == Material::Glass || material == Material::Menu;
         const bool none = material == Material::None;
         Check(support.effect == (none ? Effect::None : acrylic ? Effect::DesktopAcrylic : Effect::Mica), "effect mapping");
-        Check(!support.corner_radius && !support.tint && !support.interactive && !support.within_window &&
-              !support.emphasized && !support.clear_glass && !support.state, "DWM options");
+        Check(!support.corner_radius && !support.tint && !support.interactive && !support.within_window && !support.emphasized &&
+                  !support.clear_glass && !support.state,
+              "DWM options");
         Check(window.GetBackdrop().corner_radius == 47 && window.GetBackdrop().material == material, "request lost");
         DWM_SYSTEMBACKDROP_TYPE actual{};
-        Check(SUCCEEDED(DwmGetWindowAttribute(static_cast<HWND>(window.GetNativeHandle()), DWMWA_SYSTEMBACKDROP_TYPE,
-                                              &actual, sizeof(actual))) &&
-              actual == (none ? DWMSBT_NONE : acrylic ? DWMSBT_TRANSIENTWINDOW : DWMSBT_MAINWINDOW), "DWM effect");
+        Check(SUCCEEDED(DwmGetWindowAttribute(static_cast<HWND>(window.GetNativeHandle()), DWMWA_SYSTEMBACKDROP_TYPE, &actual, sizeof(actual))) &&
+                  actual == (none      ? DWMSBT_NONE
+                             : acrylic ? DWMSBT_TRANSIENTWINDOW
+                                       : DWMSBT_MAINWINDOW),
+              "DWM effect");
     }
 }
 }
 
-int main() try
+int main()
+try
 {
     Application app;
     Window::Options options;

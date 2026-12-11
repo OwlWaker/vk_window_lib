@@ -35,22 +35,20 @@ void CheckOrientation()
 {
     // Two grayscale pixels, black then white, in an uncompressed little-endian TIFF.
     // EXIF orientation 6 rotates the row clockwise into a column.
-    constexpr std::uint8_t tiff[] = {
-        'I', 'I', 42, 0, 8, 0, 0, 0, 10, 0,
-        0, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0,     // width
-        1, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,     // height
-        2, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0,     // bits per sample
-        3, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,     // no compression
-        6, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,     // black is zero
-        17, 1, 4, 0, 1, 0, 0, 0, 134, 0, 0, 0,  // strip offset
-        18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0,    // orientation
-        21, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,    // samples per pixel
-        22, 1, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0,    // rows per strip
-        23, 1, 4, 0, 1, 0, 0, 0, 2, 0, 0, 0,    // strip byte count
-        0, 0, 0, 0, 0, 255};
+    constexpr std::uint8_t tiff[] = {'I', 'I', 42, 0, 8, 0,  0, 0, 10,  0, 0, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, // width
+                                     1,   1,   3,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // height
+                                     2,   1,   3,  0, 1, 0,  0, 0, 8,   0, 0, 0,                               // bits per sample
+                                     3,   1,   3,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // no compression
+                                     6,   1,   3,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // black is zero
+                                     17,  1,   4,  0, 1, 0,  0, 0, 134, 0, 0, 0,                               // strip offset
+                                     18,  1,   3,  0, 1, 0,  0, 0, 6,   0, 0, 0,                               // orientation
+                                     21,  1,   3,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // samples per pixel
+                                     22,  1,   4,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // rows per strip
+                                     23,  1,   4,  0, 1, 0,  0, 0, 2,   0, 0, 0,                               // strip byte count
+                                     0,   0,   0,  0, 0, 255};
     const auto image = Image::Decode(tiff);
-    Check(image.size.width == 1 && image.size.height == 2 && image.rgba8.size() == 8 &&
-          image.rgba8[0] == 0 && image.rgba8[4] == 255, "EXIF orientation");
+    Check(image.size.width == 1 && image.size.height == 2 && image.rgba8.size() == 8 && image.rgba8[0] == 0 && image.rgba8[4] == 255,
+          "EXIF orientation");
 }
 
 void CheckFiles()
@@ -81,7 +79,8 @@ void CheckFiles()
 }
 }
 
-int main() try
+int main()
+try
 {
     ExpectError<ArgumentError>([] { Image::Load({}); });
     ExpectError<ArgumentError>([] { Image::Load(std::string_view("a\0b", 3)); });

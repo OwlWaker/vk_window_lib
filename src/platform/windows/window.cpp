@@ -49,10 +49,9 @@ void UpdateAppearance(HWND hwnd, WindowStyle& style)
     contrast.cbSize = sizeof(contrast);
     DWORD light = 1;
     DWORD bytes = sizeof(light);
-    const BOOL dark = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-                      !(contrast.dwFlags & HCF_HIGHCONTRASTON) &&
-                      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                                   L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &bytes) == ERROR_SUCCESS &&
+    const BOOL dark = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && !(contrast.dwFlags & HCF_HIGHCONTRASTON) &&
+                      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
+                                   RRF_RT_REG_DWORD, nullptr, &light, &bytes) == ERROR_SUCCESS &&
                       light == 0;
     style.background = dark ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
     // Older DWM versions can decline the title bar preference.
@@ -113,8 +112,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         style.dpi = HIWORD(wparam);
         UpdateFrameMargins(hwnd, style);
     }
-    if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE || message == WM_SETTINGCHANGE ||
-        message == WM_DWMCOMPOSITIONCHANGED)
+    if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE || message == WM_SETTINGCHANGE || message == WM_DWMCOMPOSITIONCHANGED)
     {
         UpdateAppearance(hwnd, style);
         UpdateFrameMargins(hwnd, style);
@@ -370,11 +368,9 @@ Color GetNativeWindowBackground(GLFWwindow* window)
 void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
-    auto state =
-        std::make_unique<WindowStyle>(WindowStyle{window, options.transparent, options.full_size_content,
-                                                  options.decorated && !options.window_controls_visible,
-                                                  options.decorated && (options.titlebar_transparent || options.full_size_content),
-                                                  GetDpiForWindow(hwnd), options.size_limits});
+    auto state = std::make_unique<WindowStyle>(
+        WindowStyle{window, options.transparent, options.full_size_content, options.decorated && !options.window_controls_visible,
+                    options.decorated && (options.titlebar_transparent || options.full_size_content), GetDpiForWindow(hwnd), options.size_limits});
     UpdateAppearance(hwnd, *state);
     if (!SetWindowSubclass(hwnd, WindowProcedure, 1, reinterpret_cast<DWORD_PTR>(state.get())))
     {

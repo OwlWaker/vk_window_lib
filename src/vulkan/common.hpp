@@ -176,12 +176,13 @@ struct ShapeUniform
     Vec4 color{};
     Vec4 border_color{};
     float border_width = 0.0f;
-    // Keep the alignment gap before line_p0 zeroed for bytewise batch comparisons.
-    float line_padding = 0.0f;
+    std::int32_t segments = 1;
     Vec2 line_p0{};
     Vec2 line_p1{};
     float thickness = 0.0f;
     ShapeMode mode = ShapeMode::Rect;
+    Vec2 control1{};
+    Vec2 control2{};
 };
 
 // Push constant block laid out to match the coverage vertex and fragment shaders.
@@ -199,16 +200,17 @@ struct TextUniform
     Vec2 resolution{};
     // When non-zero, the texture fragment shader uses the nearest-neighbor sampler.
     float use_nearest = 0.0f;
-    float premultiplied = 0.0f;
+    float restrict_source = 0.0f;
     Vec4 text_color{};
+    Vec4 uv_bounds{};
 };
 
 static_assert(sizeof(CoverageUniform) == 64, "CoverageUniform must match the coverage.* push_constant blocks");
 static_assert(offsetof(CoverageUniform, color) == 48, "CoverageUniform::color offset");
 static_assert(offsetof(TextUniform, text_color) == 16, "TextUniform::text_color offset");
-static_assert(sizeof(ShapeUniform) == 112, "ShapeUniform must match shape.frag push_constant block");
+static_assert(sizeof(ShapeUniform) == 128, "ShapeUniform must match shape.frag push_constant block");
 static_assert(offsetof(ShapeUniform, mode) == 108, "ShapeUniform::mode offset");
-static_assert(sizeof(TextUniform) == 32, "TextUniform must match the text.* push_constant block");
+static_assert(sizeof(TextUniform) == 48, "TextUniform must match the texture push_constant block");
 
 // Converts a framebuffer pixel region to Vulkan's offset and extent.
 inline VkRect2D ToVulkanRect(PixelRegion region)

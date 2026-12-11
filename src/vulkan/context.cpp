@@ -392,10 +392,13 @@ static void Draw(VulkanContextState& s, const LineCommand& command, Canvas::Blen
 
     const ShapeUniform uniform{.resolution = s.frames.GetResolution(),
                                .color = ToVulkanColor(command.color),
+                               .segments = command.segments,
                                .line_p0 = {command.from.x, command.from.y},
                                .line_p1 = {command.to.x, command.to.y},
                                .thickness = command.thickness,
-                               .mode = ShapeMode::Line};
+                               .mode = ShapeMode::Line,
+                               .control1 = {command.control1.x, command.control1.y},
+                               .control2 = {command.control2.x, command.control2.y}};
 
     DrawShapeGeometry(s, command.corners, uniform, blend);
 }
@@ -412,6 +415,30 @@ static void Draw(VulkanContextState& s, const TextCommand& command, Canvas::Blen
     DrawGeometry(s, pipelines.GetFontPipeline(blend), pipelines.GetFontLayout(), {command.texture->set.Get()}, std::span{command.vertices}, uniform);
 }
 
+static TextUniform TextureUniform(Vec2 resolution, PixelSize size, const std::optional<PixelRect>& source, bool nearest = false)
+{
+    TextUniform uniform{.resolution = resolution, .use_nearest = static_cast<float>(nearest)};
+    if (!source || (source->width == size.width && source->height == size.height)) return uniform;
+
+    // Preserve the original interpolation. Linear filtering needs a half-texel inset, while nearest sampling
+    // may use every texel touched by a fractional crop, including partially covered edge texels.
+    const auto bounds = [nearest](float origin, float length, int extent) {
+        if (nearest)
+        {
+            const float first = (std::floor(origin) + 0.5f) / extent;
+            return Vec2{first, std::max(first, (std::ceil(origin + length) - 0.5f) / extent)};
+        }
+        const float inset = std::min(0.5f, length * 0.5f);
+        const float first = (origin + inset) / extent;
+        return Vec2{first, std::max(first, (origin + length - inset) / extent)};
+    };
+    const Vec2 u = bounds(source->x, source->width, size.width);
+    const Vec2 v = bounds(source->y, source->height, size.height);
+    uniform.restrict_source = 1;
+    uniform.uv_bounds = {u.x, v.x, u.y, v.y};
+    return uniform;
+}
+
 static void Draw(VulkanContextState& s, const TextureCommand& command, Canvas::BlendMode blend)
 {
     if (!command.texture) return;
@@ -420,10 +447,8 @@ static void Draw(VulkanContextState& s, const TextureCommand& command, Canvas::B
 
     if (command.texture->set.Get() == VK_NULL_HANDLE) throw GraphicsError("Texture has no sampler descriptor");
 
-    const TextUniform uniform{.resolution = s.frames.GetResolution(),
-                              .use_nearest = static_cast<float>(command.nearest),
-                              .premultiplied = static_cast<float>(command.texture->attachment.framebuffer.Get() != VK_NULL_HANDLE),
-                              .text_color = ToVulkanColor(command.tint)};
+    auto uniform = TextureUniform(s.frames.GetResolution(), command.texture->size, command.source_pixels, command.nearest);
+    uniform.text_color = ToVulkanColor(command.tint);
 
     const auto& pipelines = s.shared->pipelines;
     s.frames.RetainResource(command.texture);
@@ -440,11 +465,8 @@ static void Draw(VulkanContextState& s, const ShaderCommand& command, Canvas::Bl
         const auto& texture = command.textures[i];
         descriptors[i] = texture->set.Get();
 
-        if (texture->attachment.framebuffer) uniform.premultiplied_sources |= 1u << i;
-
         s.frames.RetainResource(texture);
     }
-    uniform.premultiplied = static_cast<float>(uniform.premultiplied_sources & 1u);
     s.frames.RetainResource(command.shader);
     DrawGeometry(s, command.shader->pipeline.Get(blend), s.shared->pipelines.GetFontLayout(), descriptors, std::span{command.vertices}, uniform);
 }
@@ -453,8 +475,7 @@ static void Draw(VulkanContextState& s, const ColoredMeshCommand& command, Canva
 {
     const auto& pipelines = s.shared->pipelines;
     const auto& texture = command.texture;
-    const TextUniform uniform{.resolution = s.frames.GetResolution(),
-                              .premultiplied = static_cast<float>(texture->attachment.framebuffer.Get() != VK_NULL_HANDLE)};
+    const auto uniform = TextureUniform(s.frames.GetResolution(), texture->size, command.source_pixels);
     s.frames.RetainResource(texture);
     DrawGeometry(s, pipelines.GetMeshPipeline(blend), pipelines.GetFontLayout(), {texture->set.Get()}, std::span{command.vertices}, uniform,
                  command.indices);
@@ -519,7 +540,7 @@ try
 
     if (!PixelRegionFits(region, GetWindowCanvasSize())) throw ArgumentError("ReadPixels region exceeds the canvas");
 
-    return ReadImagePixels(*s.shared->device_resources, presenter.GetCanvas().image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 8, region);
+    return ReadImagePixels(*s.shared->device_resources, presenter.GetCanvas().image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, region);
 }
 catch (const VulkanError& error)
 {

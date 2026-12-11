@@ -59,8 +59,7 @@ struct Touchpad
         auto& pad = *static_cast<Touchpad*>(data);
         if (output->interactionId != INTERACTION_ID_MANIPULATION) return;
         const auto flags = output->interactionFlags;
-        if ((flags & (INTERACTION_FLAG_CANCEL | INTERACTION_FLAG_END)) || !(flags & INTERACTION_FLAG_INERTIA))
-            pad.EndInertia();
+        if ((flags & (INTERACTION_FLAG_CANCEL | INTERACTION_FLAG_END)) || !(flags & INTERACTION_FLAG_INERTIA)) pad.EndInertia();
         else if (!pad.timer && pad.report_inertia)
         {
             pad.timer = SetTimer(pad.hwnd, reinterpret_cast<UINT_PTR>(&pad), 16, nullptr);
@@ -75,10 +74,8 @@ struct Touchpad
             const float points = 96.0f / dpi;
             pad.events.OnPreciseScroll({delta.translationX * points, delta.translationY * points});
         }
-        if (delta.scale > 0 && delta.scale != 1)
-            pad.events.OnGesture(Input::Event::Type::Magnify, delta.scale - 1);
-        if (delta.rotation != 0)
-            pad.events.OnGesture(Input::Event::Type::Rotate, -delta.rotation * 180.0f / std::numbers::pi_v<float>);
+        if (delta.scale > 0 && delta.scale != 1) pad.events.OnGesture(Input::Event::Type::Magnify, delta.scale - 1);
+        if (delta.rotation != 0) pad.events.OnGesture(Input::Event::Type::Rotate, -delta.rotation * 180.0f / std::numbers::pi_v<float>);
     }
 
     bool Process(UINT32 id)
@@ -88,8 +85,7 @@ struct Touchpad
         UINT32 count = 0, pointers = 0;
         if (!read(id, &count, &pointers, nullptr) || !count || !pointers) return false;
         history.resize(std::size_t(count) * pointers);
-        if (!read(id, &count, &pointers, history.data()) || !count || !pointers ||
-            std::size_t(count) * pointers > history.size()) return false;
+        if (!read(id, &count, &pointers, history.data()) || !count || !pointers || std::size_t(count) * pointers > history.size()) return false;
         frames.resize(std::size_t(count) * pointers);
         for (std::size_t i = 0; i < frames.size(); ++i)
         {
@@ -121,8 +117,7 @@ struct Touchpad
                     const auto p = contact.ptHimetricLocation;
                     const float x = float(p.x - device.left) / float(device.right - device.left);
                     const float y = float(p.y - device.top) / float(device.bottom - device.top);
-                    events.OnTouch(type, {contact.pointerId, Input::TouchSurface::Trackpad,
-                                          {std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)}});
+                    events.OnTouch(type, {contact.pointerId, Input::TouchSurface::Trackpad, {std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)}});
                 }
             }
         }
@@ -170,7 +165,8 @@ struct Touchpad
             FAILED(SetInteractionConfigurationInteractionContext(context, 1, &config)) ||
             FAILED(SetPropertyInteractionContext(context, INTERACTION_CONTEXT_PROPERTY_MEASUREMENT_UNITS, 1)) ||
             FAILED(SetPropertyInteractionContext(context, INTERACTION_CONTEXT_PROPERTY_FILTER_POINTERS, FALSE)) ||
-            !SetWindowSubclass(hwnd, Procedure, 1, reinterpret_cast<DWORD_PTR>(this))) return false;
+            !SetWindowSubclass(hwnd, Procedure, 1, reinterpret_cast<DWORD_PTR>(this)))
+            return false;
 
         registered = enable(hwnd, TRUE) != FALSE;
         return registered;
@@ -193,10 +189,8 @@ std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* 
     auto process = GetProcAddress(ninput, "ProcessPointerFramesInteractionContext2");
     if (!process) process = GetProcAddress(ninput, MAKEINTRESOURCEA(2507));
     std::unique_ptr<Touchpad> pad(new Touchpad{
-        static_cast<HWND>(GetNativeWindowHandle(window)), *events,
-        std::bit_cast<RegisterPad>(GetProcAddress(user, "RegisterTouchpadCapableWindow")),
-        std::bit_cast<ReadFrames>(GetProcAddress(user, "GetPointerFrameTouchpadInfoHistory")),
-        std::bit_cast<ProcessFrames>(process),
+        static_cast<HWND>(GetNativeWindowHandle(window)), *events, std::bit_cast<RegisterPad>(GetProcAddress(user, "RegisterTouchpadCapableWindow")),
+        std::bit_cast<ReadFrames>(GetProcAddress(user, "GetPointerFrameTouchpadInfoHistory")), std::bit_cast<ProcessFrames>(process),
         std::bit_cast<RegisterPad>(GetProcAddress(user, "ReportWindowContentInertia"))});
     if (!pad->Initialize()) return {};
     return std::unique_ptr<void, TouchObserverRelease>(pad.release());
@@ -206,6 +200,9 @@ std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* 
 namespace vk_window_lib
 {
 void TouchObserverRelease::operator()(void*) const noexcept {}
-std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow*) { return {}; }
+std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow*)
+{
+    return {};
+}
 }
 #endif

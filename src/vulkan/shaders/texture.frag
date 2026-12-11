@@ -9,8 +9,9 @@ layout(push_constant, std430) uniform Push
 {
     vec2 resolution;
     float use_nearest;
-    float premultiplied;
+    float restrict_source;
     vec4 tint;
+    vec4 uv_bounds;
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D image;
@@ -18,15 +19,16 @@ layout(set = 0, binding = 1) uniform sampler2D nearest_image;
 
 void main()
 {
-    // Render textures already contain linear premultiplied RGB. Uploaded sRGB textures sample as linear straight RGB.
     vec4 texel;
-
-    if (pc.use_nearest > 0.5) texel = texture(nearest_image, v_uv);
-
-    else texel = texture(image, v_uv);
-
-    const float alpha = texel.a * pc.tint.a;
-    if (pc.premultiplied < 0.5) texel.rgb *= texel.a;
-
-    out_color = vec4(texel.rgb * pc.tint.rgb * pc.tint.a, alpha);
+    if (pc.restrict_source > 0.5)
+    {
+        // Lower mip levels can already contain neighboring atlas tiles.
+        vec2 uv = clamp(v_uv, pc.uv_bounds.xy, pc.uv_bounds.zw);
+        texel = pc.use_nearest > 0.5 ? textureLod(nearest_image, uv, 0.0) : textureLod(image, uv, 0.0);
+    }
+    else
+    {
+        texel = pc.use_nearest > 0.5 ? texture(nearest_image, v_uv) : texture(image, v_uv);
+    }
+    out_color = vec4(texel.rgb * pc.tint.rgb * pc.tint.a, texel.a * pc.tint.a);
 }

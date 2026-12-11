@@ -119,7 +119,14 @@ class Window
     // The selected native effect and which Backdrop fields it can apply.
     struct BackdropSupport
     {
-        enum class Effect { None, VisualEffect, LiquidGlass, Mica, DesktopAcrylic };
+        enum class Effect
+        {
+            None,
+            VisualEffect,
+            LiquidGlass,
+            Mica,
+            DesktopAcrylic
+        };
         Effect effect = Effect::None;
         bool within_window = false;
         bool state = false;

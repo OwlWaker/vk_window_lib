@@ -45,14 +45,12 @@ static std::uint8_t LinearToSrgb(float value)
     return static_cast<std::uint8_t>((1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f) * 255.0f + 0.5f);
 }
 
-std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device_resources, VkImage image, VkImageLayout layout, int bytes_per_pixel,
-                                          PixelRegion region)
+std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device_resources, VkImage image, VkImageLayout layout, PixelRegion region)
 {
     const VkDevice device = device_resources.GetDevice();
     const VkQueue queue = device_resources.GetSharedQueue();
-    Check(vkQueueWaitIdle(queue), "Cannot wait for the window queue before reading pixels");
 
-    const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * bytes_per_pixel;
+    const VkDeviceSize bytes = VkDeviceSize(region.width) * VkDeviceSize(region.height) * 4 * sizeof(std::uint16_t);
     BufferAllocation buffer = CreateBuffer(device_resources.GetPhysicalDevice(), device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
@@ -105,12 +103,6 @@ std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device_resource
     const VkFence readback_fence = fence;
     Check(vkQueueSubmit(queue, 1, &submit, readback_fence), "Cannot submit the readback command");
     Check(WaitForReadback(device, readback_fence), "Cannot wait for the readback fence");
-
-    if (bytes_per_pixel == 4)
-    {
-        const auto* rgba = static_cast<const std::uint8_t*>(buffer.mapped);
-        return {rgba, rgba + static_cast<std::size_t>(bytes)};
-    }
 
     const auto* source = static_cast<const std::uint16_t*>(buffer.mapped);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4);

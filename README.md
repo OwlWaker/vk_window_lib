@@ -98,7 +98,15 @@ cmake --build --preset windows
 
 The [public API](include/vk_window_lib) delegates to shared code in `src/` for validation, state management and image orientation. Headers in [src/platform](src/platform) declare internal window, input, image, audio and font interfaces. CMake selects the [Windows](src/platform/windows) or [macOS](src/platform/macos) implementations for the target system. Fonts keep native state in `FontSource::Impl`. Windows select their presentation backend through [WindowPresenter](src/vulkan/presentation.hpp).
 
-Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON` and build to enable the `image_io` CTest for UTF-8 paths, PNG replacement and EXIF orientation. On macOS run `ctest --test-dir out/macos --output-on-failure`. Windows also runs `windows_desktop` for window appearance, input and Vulkan readback.
+Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON`. Run `ctest --test-dir out/macos --output-on-failure` on macOS or use the Windows command above. Add a label filter to run a subset.
+
+| CTest filter | Coverage |
+| --- | --- |
+| `-L cpu` | Image I/O, EXIF orientation, transforms, cameras and intersections. No window required. |
+| `-L gpu` | Offscreen pixels, filtering, curves, shaders, glyph caches, shared uploads, cancellation and simulated device loss. Requires a desktop session and Vulkan. |
+| `-L desktop` | Windows appearance, input, presentation and canvas readback. |
+
+[CI](.github/workflows/ci.yml) checks formatting, builds and installs on both platforms, runs CPU tests on both and runs the Windows offscreen tests on SwiftShader. To check synchronization locally, install the Khronos validation layer and set `VK_WINDOW_LIB_VALIDATION=1` and `VK_LAYER_VALIDATE_SYNC=1` before running CTest. On macOS, configure with `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON` for validation.
 
 ### Install and link
 
@@ -109,7 +117,7 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 1.0 CONFIG REQUIRED)
+find_package(vk_window_lib 1.1 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 

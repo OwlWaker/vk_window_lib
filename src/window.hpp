@@ -136,7 +136,8 @@ class Renderer
                     float line_spacing, const Canvas::FontFace* face);
     // Validates the texture, source rectangle and rotation, then records the quad in target pixel space.
     void RecordTexture(Rect destination_points, const TextureView& texture, const Canvas::TextureOptions& options);
-    void RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices, const std::optional<TextureView>& texture);
+    void RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices, const std::optional<TextureView>& texture,
+                      std::optional<PixelRect> source_pixels);
     void RecordShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters);
     std::shared_ptr<VulkanTexture> GetSampledTexture(const TextureView& texture) const;
     std::array<TextureVertex, 6> MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const;
@@ -239,6 +240,8 @@ struct Window::Impl
 
     // Updates the native and library size limits and clamps the current size in windowed mode.
     void ApplySizeLimits(const Window::SizeLimits& limits);
+    // Reads the client size in native coordinates.
+    void GetContentSize(int& width, int& height) const;
     // Shows the window and applies the requested activation policy.
     void Show(bool activate);
     // Rejects operations only allowed in normal windowed mode.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 1.0.0 LANGUAGES C CXX)
+project(vk_window_lib VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -88,12 +88,14 @@ add_custom_target(vk_window_lib_spirv_header DEPENDS "${EMBED_HEADER}")
 set(VK_WINDOW_LIB_VULKAN_SOURCES
     src/vulkan/context.cpp
     src/vulkan/device.cpp
+    src/vulkan/errors.cpp
     src/vulkan/frame_scheduler.cpp
     src/vulkan/presentation.cpp
     src/vulkan/swapchain.cpp
     src/vulkan/pipelines.cpp
     src/vulkan/readback.cpp
-    src/vulkan/resources.cpp)
+    src/vulkan/resources.cpp
+    src/vulkan/uploads.cpp)
 
 add_library(vk_window_lib_audio_backend OBJECT src/miniaudio.c)
 target_include_directories(vk_window_lib_audio_backend PRIVATE deps/miniaudio)
@@ -105,15 +107,20 @@ add_library(vk_window_lib STATIC
     src/application.cpp
     src/audio.cpp
     src/canvas.cpp
+    src/draw_commands.cpp
     src/geometry.cpp
     src/image.cpp
     src/input.cpp
+    src/input_bindings.cpp
+    src/renderer.cpp
     src/scene2d.cpp
     src/shader.cpp
     src/text.cpp
     src/texture.cpp
     ${platform_sources}
     src/window.cpp
+    src/window_events.cpp
+    src/window_state.cpp
     ${VK_WINDOW_LIB_VULKAN_SOURCES})
 add_library(vk_window_lib::vk_window_lib ALIAS vk_window_lib)
 # Make the generated shader header an explicit dependency so it exists before parallel compilation reads it.
@@ -163,19 +170,27 @@ endif()
 
 if(VK_WINDOW_LIB_BUILD_TESTS)
     enable_testing()
-    add_executable(vk_window_lib_image_tests tests/image.cpp)
-    target_link_libraries(vk_window_lib_image_tests PRIVATE vk_window_lib::vk_window_lib)
-    target_compile_options(vk_window_lib_image_tests PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
-    vk_window_lib_stage_runtime(vk_window_lib_image_tests)
-    add_test(NAME image_io COMMAND vk_window_lib_image_tests)
-endif()
 
-if(WIN32 AND VK_WINDOW_LIB_BUILD_TESTS)
-    add_executable(vk_window_lib_windows_tests tests/windows.cpp)
-    target_include_directories(vk_window_lib_windows_tests PRIVATE src)
-    target_link_libraries(vk_window_lib_windows_tests PRIVATE vk_window_lib::vk_window_lib glfw)
-    target_compile_options(vk_window_lib_windows_tests PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
-    vk_window_lib_stage_runtime(vk_window_lib_windows_tests)
-    add_test(NAME windows_desktop COMMAND vk_window_lib_windows_tests)
-    set_tests_properties(windows_desktop PROPERTIES TIMEOUT 45)
+    function(vk_window_lib_test source name label)
+        set(target vk_window_lib_${source}_tests)
+        add_executable(${target} tests/${source}.cpp)
+        target_link_libraries(${target} PRIVATE vk_window_lib::vk_window_lib)
+        target_compile_options(${target} PRIVATE ${VK_WINDOW_LIB_WARNING_FLAGS})
+        vk_window_lib_stage_runtime(${target})
+        add_test(NAME ${name} COMMAND ${target})
+        set_tests_properties(${name} PROPERTIES LABELS "${label}" TIMEOUT 60
+            FAIL_REGULAR_EXPRESSION "vk_window_lib validation .error.")
+    endfunction()
+
+    vk_window_lib_test(image image_io cpu)
+    vk_window_lib_test(geometry geometry cpu)
+    vk_window_lib_test(rendering rendering gpu)
+    vk_window_lib_test(lifecycle resource_lifecycle gpu)
+    target_include_directories(vk_window_lib_lifecycle_tests PRIVATE src "${VULKAN_INCLUDE_DIR}")
+    if(WIN32)
+        target_link_libraries(vk_window_lib_lifecycle_tests PRIVATE Vulkan::Headers)
+        vk_window_lib_test(windows windows_desktop desktop)
+        target_include_directories(vk_window_lib_windows_tests PRIVATE src)
+        target_link_libraries(vk_window_lib_windows_tests PRIVATE glfw)
+    endif()
 endif()

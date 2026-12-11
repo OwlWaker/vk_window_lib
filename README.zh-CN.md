@@ -98,7 +98,15 @@ cmake --build --preset windows
 
 公共 API 位于 [include/vk_window_lib](include/vk_window_lib)。`src/` 中的公共代码负责校验参数、管理状态和处理图像方向。[src/platform](src/platform) 下的头文件声明窗口、输入、图像、音频和字体的内部接口。CMake 按目标系统选择 [Windows](src/platform/windows) 或 [macOS](src/platform/macos) 实现。字体通过 `FontSource::Impl` 保存原生状态，窗口通过 [WindowPresenter](src/vulkan/presentation.hpp) 选择呈现后端。
 
-两端配置时加上 `-DVK_WINDOW_LIB_BUILD_TESTS=ON`，构建后可用 CTest 运行 `image_io`，检查 UTF-8 路径、PNG 文件替换和 EXIF 方向。macOS 下运行 `ctest --test-dir out/macos --output-on-failure`。Windows 另有 `windows_desktop` 测试，覆盖窗口外观、输入和 Vulkan 像素读回。
+两端配置时都加上 `-DVK_WINDOW_LIB_BUILD_TESTS=ON`。macOS 下运行 `ctest --test-dir out/macos --output-on-failure`，Windows 下使用上面的命令。可以按标签筛选测试。
+
+| CTest 参数 | 覆盖范围 |
+| --- | --- |
+| `-L cpu` | 图像读写、EXIF 方向、坐标变换、相机和相交判定。无需创建窗口。 |
+| `-L gpu` | 离屏像素、纹理过滤、曲线、着色器、字形缓存、跨窗口上传、绘制取消和模拟设备丢失。需要桌面会话和 Vulkan。 |
+| `-L desktop` | Windows 窗口外观、输入、呈现及画布读回。 |
+
+[CI](.github/workflows/ci.yml) 检查代码格式，在两端构建、安装并执行 CPU 测试，另在 Windows 上用 SwiftShader 运行离屏测试。本地检查同步时，先安装 Khronos 验证层，设置 `VK_WINDOW_LIB_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，再运行 CTest。macOS 启用验证时还需配置 `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON`。
 
 ### 安装与链接
 
@@ -109,7 +117,7 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 1.0 CONFIG REQUIRED)
+find_package(vk_window_lib 1.1 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 

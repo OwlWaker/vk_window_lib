@@ -14,10 +14,13 @@ layout(push_constant, std430) uniform Push
     vec4 color;
     vec4 border_color;
     float border_width;
+    int segments;
     vec2 line_p0;
     vec2 line_p1;
     float thickness;
     int mode;
+    vec2 control1;
+    vec2 control2;
 } pc;
 
 const int kRect = 0;
@@ -37,12 +40,64 @@ float RoundedBoxDistance(vec2 point, vec2 half_size, vec4 radius)
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - corner;
 }
 
-float SegmentDistance(vec2 p, vec2 a, vec2 b)
+float SegmentDistanceSquared(vec2 p, vec2 a, vec2 b)
 {
     vec2 ab = b - a;
     // Clamps the projection between the endpoints; beyond them the distance to the nearest endpoint forms the round cap.
     float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-    return length(p - a - ab * t);
+    vec2 delta = p - a - ab * t;
+    return dot(delta, delta);
+}
+
+float SegmentDistance(vec2 p, vec2 a, vec2 b)
+{
+    return sqrt(SegmentDistanceSquared(p, a, b));
+}
+
+vec2 BezierPoint(int index)
+{
+    float t = float(index) / float(pc.segments);
+    float s = 1.0 - t;
+    return s * s * (s * pc.line_p0 + 3.0 * t * pc.control1)
+         + t * t * (3.0 * s * pc.control2 + t * pc.line_p1);
+}
+
+// Find the nearest part of the stroke before applying opacity. The control polygon bounds the
+// curve speed, so a fragment far from the current point can skip several whole segments safely.
+bool ClosestSegment(vec2 p, float padding, out vec2 a, out vec2 b)
+{
+    a = pc.line_p0;
+    b = pc.line_p1;
+    if (pc.segments == 1) return true;
+
+    float longest = max(length(pc.control1 - a), max(length(pc.control2 - pc.control1), length(b - pc.control2)));
+    float max_step = max(longest * (3.0 / float(pc.segments)), 1e-6);
+    float reach = 0.5 * pc.thickness + padding;
+    float best = reach * reach;
+    vec2 previous = a;
+    bool found = false;
+    for (int i = 0; i < pc.segments;)
+    {
+        float gap = length(p - previous) - reach;
+        if (gap > max_step)
+        {
+            i += int(min(floor(gap / max_step), float(pc.segments - i)));
+            previous = BezierPoint(i);
+            continue;
+        }
+
+        vec2 next = BezierPoint(++i);
+        float distance2 = SegmentDistanceSquared(p, previous, next);
+        if (distance2 <= best)
+        {
+            a = previous;
+            b = next;
+            best = distance2;
+            found = true;
+        }
+        previous = next;
+    }
+    return found;
 }
 
 float GetCoverageBand(float dx, float dy)
@@ -84,11 +139,14 @@ void main()
         return;
     }
 
-    float sd = SegmentDistance(v_position, pc.line_p0, pc.line_p1) - pc.thickness * 0.5;
-    float band = GetCoverageBand(SegmentDistance(v_position + step_x, pc.line_p0, pc.line_p1) -
-                                 SegmentDistance(v_position - step_x, pc.line_p0, pc.line_p1),
-                                 SegmentDistance(v_position + step_y, pc.line_p0, pc.line_p1) -
-                                 SegmentDistance(v_position - step_y, pc.line_p0, pc.line_p1));
+    vec2 a, b;
+    float padding = max(length(vec2(length(step_x), length(step_y))), 1e-6);
+    if (!ClosestSegment(v_position, padding, a, b)) discard;
+    float sd = SegmentDistance(v_position, a, b) - pc.thickness * 0.5;
+    float band = GetCoverageBand(SegmentDistance(v_position + step_x, a, b) -
+                                 SegmentDistance(v_position - step_x, a, b),
+                                 SegmentDistance(v_position + step_y, a, b) -
+                                 SegmentDistance(v_position - step_y, a, b));
     float coverage = 1.0 - smoothstep(-band, band, sd);
     float alpha = pc.color.a * coverage;
     out_color = vec4(pc.color.rgb * alpha, alpha);

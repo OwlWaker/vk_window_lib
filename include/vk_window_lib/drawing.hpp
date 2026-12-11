@@ -120,7 +120,7 @@ class Canvas
 
     struct TextureOptions
     {
-        // An empty source selects the entire texture.
+        // A subrectangle clamps sampling to its edge texels at mip level zero. Omit it to sample the full mip chain.
         std::optional<PixelRect> source_pixels{};
         float rotation_degrees = 0.0f;
         Filter filter = Filter::Linear;

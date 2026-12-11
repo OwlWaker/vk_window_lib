@@ -176,10 +176,11 @@ Image TextureView::ReadPixels(PixelRegion region) const
         throw StateError("Submit the texture before reading its pixels");
     }
 
+    if (!texture->source.rgba8.empty()) return texture->source.Crop(region);
+
     try
     {
-        return {{region.width, region.height},
-                ReadImagePixels(*texture->device_owner, texture->attachment.image, texture->layout, texture->bytes_per_pixel, region)};
+        return {{region.width, region.height}, ReadImagePixels(*texture->device_owner, texture->attachment.image, texture->layout, region)};
     }
     catch (const VulkanError& error)
     {

@@ -147,7 +147,10 @@ class CompositionDeviceLostError : public SurfaceError
 {
   public:
     CompositionDeviceLostError(const std::string& message, std::int32_t code) : SurfaceError(message), code_(code) {}
-    std::int32_t GetCode() const noexcept { return code_; }
+    std::int32_t GetCode() const noexcept
+    {
+        return code_;
+    }
 
   private:
     std::int32_t code_;

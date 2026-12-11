@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 
+#include <vk_window_lib/image.hpp>
+
 #include "vulkan/common.hpp"
 
 namespace vk_window_lib
@@ -35,8 +37,10 @@ struct VulkanTexture
     // Stores the pixel size, sampling descriptor, and image resources.
     VulkanTexture(PixelSize size, int bytes_per_pixel, std::shared_ptr<DeviceResources> owner, std::shared_ptr<DescriptorPoolOwner> pool);
     const PixelSize size;
-    // Bytes per pixel in tightly packed upload data.
+    // Bytes per texel of the device image (R8 glyphs or linear premultiplied RGBA16).
     const int bytes_per_pixel;
+    // Only uploaded color textures retain straight bytes. Premultiplication loses RGB at zero alpha.
+    Image source{};
     // Extends the lifetime of the logical device used by the image and descriptor.
     std::shared_ptr<DeviceResources> device_owner;
     // Retains the pool that actually allocated the descriptor set so the set is destroyed first.
@@ -57,8 +61,7 @@ struct VulkanTexture
 };
 
 // Synchronously copies the base mip and restores the original layout.
-std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device, VkImage image, VkImageLayout layout, int bytes_per_pixel,
-                                          PixelRegion region);
+std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device, VkImage image, VkImageLayout layout, PixelRegion region);
 
 // Records an image access barrier that can also change the layout. The caller supplies the access masks and pipeline stages.
 void TransitionImage(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkAccessFlags src_access,

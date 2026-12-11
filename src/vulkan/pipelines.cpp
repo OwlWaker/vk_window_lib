@@ -100,10 +100,13 @@ static constexpr ShaderMember kShapeFragmentPush[]{{"resolution", offsetof(Shape
                                                    {"color", offsetof(ShapeUniform, color)},
                                                    {"border_color", offsetof(ShapeUniform, border_color)},
                                                    {"border_width", offsetof(ShapeUniform, border_width)},
+                                                   {"segments", offsetof(ShapeUniform, segments)},
                                                    {"line_p0", offsetof(ShapeUniform, line_p0)},
                                                    {"line_p1", offsetof(ShapeUniform, line_p1)},
                                                    {"thickness", offsetof(ShapeUniform, thickness)},
-                                                   {"mode", offsetof(ShapeUniform, mode)}};
+                                                   {"mode", offsetof(ShapeUniform, mode)},
+                                                   {"control1", offsetof(ShapeUniform, control1)},
+                                                   {"control2", offsetof(ShapeUniform, control2)}};
 static constexpr ShaderMember kShapeVertexPush[]{{"resolution", offsetof(ShapeUniform, resolution)}};
 static constexpr ShaderMember kCoverageVertexPush[]{{"resolution", offsetof(CoverageUniform, resolution)}};
 static constexpr ShaderMember kCoverageFragmentPush[]{{"color", offsetof(CoverageUniform, color)}};
@@ -112,8 +115,11 @@ static constexpr ShaderMember kTextFragmentPush[]{{"resolution", offsetof(TextUn
                                                   {"text_color", offsetof(TextUniform, text_color)}};
 static constexpr ShaderMember kTextureFragmentPush[]{{"resolution", offsetof(TextUniform, resolution)},
                                                      {"use_nearest", offsetof(TextUniform, use_nearest)},
-                                                     {"premultiplied", offsetof(TextUniform, premultiplied)},
-                                                     {"tint", offsetof(TextUniform, text_color)}};
+                                                     {"restrict_source", offsetof(TextUniform, restrict_source)},
+                                                     {"tint", offsetof(TextUniform, text_color)},
+                                                     {"uv_bounds", offsetof(TextUniform, uv_bounds)}};
+static constexpr ShaderMember kMeshFragmentPush[]{{"restrict_source", offsetof(TextUniform, restrict_source)},
+                                                  {"uv_bounds", offsetof(TextUniform, uv_bounds)}};
 
 static_assert(offsetof(CoverageUniform, resolution) == 0 && offsetof(ShapeUniform, resolution) == 0 && offsetof(TextUniform, resolution) == 0);
 static_assert(MatchesShaderLayout(kShapeVertSpv, kShapeVertexPush), "shape.vert push constant layout differs from C++");
@@ -122,6 +128,7 @@ static_assert(MatchesShaderLayout(kCoverageFragSpv, kCoverageFragmentPush), "cov
 static_assert(MatchesShaderLayout(kShapeFragSpv, kShapeFragmentPush), "shape.frag push constant layout differs from C++");
 static_assert(MatchesShaderLayout(kFontVertSpv, kTextVertexPush), "text.vert push constant layout differs from C++");
 static_assert(MatchesShaderLayout(kFontFragSpv, kTextFragmentPush), "text.frag push constant layout differs from C++");
+static_assert(MatchesShaderLayout(kMeshFragSpv, kMeshFragmentPush), "mesh.frag push constant layout differs from C++");
 static_assert(MatchesShaderLayout(kTextureFragSpv, kTextureFragmentPush), "texture.frag push constant layout differs from C++");
 
 typedef VulkanHandleOwner<VkShaderModule, VulkanHandleDeleter<VkShaderModule, VkDevice, vkDestroyShaderModule>> ShaderModuleOwner;

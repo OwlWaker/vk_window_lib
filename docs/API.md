@@ -780,7 +780,7 @@ To draw a cubic Bézier curve, supply its two endpoints and two control points i
 
 | `Frame` member | Behavior |
 | --- | --- |
-| `void Frame::DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness = 1, int segments = 32)` | Draws the curve in the active frame with round-capped line segments. Thickness is in logical points. Fewer than one segment raises `ArgumentError`. |
+| `void Frame::DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness = 1, int segments = 32)` | Draws one round-capped stroke. Joints and self-intersections receive the stroke opacity once. Thickness is in logical points. `segments` is an upper bound. A nonpositive count raises `ArgumentError`. Subdivision stops at a chord error of 1/64 target pixel or 2048 segments. |
 
 All segments of one curve form a single drawing operation for validation and rollback.
 
@@ -846,6 +846,8 @@ In an active frame, `DrawTexture(destination, texture)` draws the whole image in
 | `void DrawTexture(Rect destination, const TextureView& texture, const Canvas::TextureOptions& options = {})` | Draws the entire source with default options. Pass named options such as `{.filter = vk_window_lib::Canvas::Filter::Nearest}` to override sampling. |
 
 For a sprite sheet, set `source_pixels` to the frame you want in texture pixels. For pixel art, choose `Canvas::Filter::Nearest` to keep the edges sharp when scaling up.
+
+For both textures and nine-patches, a cropped source samples mip level zero so lower levels cannot introduce adjacent tiles. Linear sampling clamps to the first and last texel centers inside the crop. An axis narrower than one texel samples its midpoint. Full-image draws can use the generated mip chain.
 
 | Field | Meaning |
 | --- | --- |
@@ -988,9 +990,11 @@ To share textures or shaders with a second window, set `options.device = first.G
 
 Use `CreateTexture` for pixels already in memory and `LoadTexture` for an image file. Include `<vk_window_lib/texture.hpp>` when creating or receiving a `Texture`. Uploads run on the device’s owning thread. Texture dimensions and update regions use physical pixels.
 
+Color textures use premultiplied linear RGBA16 on the GPU. Filtering and mipmap generation weight colors by opacity, so transparent pixels do not add a colored fringe. The base level takes 8 bytes per pixel on the GPU and the original RGBA8 copy takes 4 bytes per pixel on the CPU, excluding staging and mip levels.
+
 | `GraphicsDevice` member | Behavior |
 | --- | --- |
-| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Creates an sRGB texture and uploads tightly packed straight RGBA8 from top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set the last argument to generate mipmaps. Requires a usable device and its owning thread. |
+| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Uploads tightly packed straight sRGB RGBA8 from the top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set the last argument to generate mipmaps. Requires a usable device and its owning thread. |
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | Uploads the size and RGBA8 data of an image under the same validation and threading rules. |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | Decodes an image file synchronously and uploads it. The decoder takes the first image, applies its orientation metadata and converts to straight sRGB RGBA8. Requires a usable device and its owning thread. |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | Allocates a single-level target on the owner thread. Width and height must be positive and within device limits. |
@@ -1026,7 +1030,7 @@ Handles for the same device share these counters. Subtract two readings to measu
 | `explicit operator bool() const noexcept` | Equivalent to `IsValid()`. |
 | `PixelSize GetSize() const` | Returns texture dimensions in pixels. Returns a zero size for an empty handle. |
 | `GraphicsDevice GetDevice() const noexcept` | Returns a shared device handle by value. An empty texture yields an empty device. The returned handle can outlive the texture. |
-| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | On the device thread, replaces a nonempty region with exactly width × height × 4 packed bytes and rebuilds existing mipmaps. An empty handle or outstanding sampling recording raises `StateError`. Invalid bounds or byte count raise `ArgumentError`. Submitted GPU work is synchronized before upload. |
+| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | On the device thread, replaces a nonempty region with exactly width × height × 4 packed bytes and rebuilds existing mipmaps. An empty handle or outstanding sampling recording raises `StateError`. Invalid bounds or byte count raise `ArgumentError`. The shared queue orders updates after submitted draws. Uploads can wait for a busy staging slot when reusing it. |
 | `void Reset() noexcept` | Releases this handle’s texture and device references and leaves it empty. |
 
 #### `RenderTexture` offscreen targets
@@ -1069,7 +1073,7 @@ Read back the submitted pixels on the device thread or pass the layer to another
 
 `Texture` and `RenderTexture` both expose size, device, reset and readback operations. Each converts implicitly to a read-only `TextureView` that keeps the pixels and device alive. The view exposes `IsValid`, `GetSize`, `GetDevice` and both `ReadPixels` overloads.
 
-After submitting an offscreen frame, call `layer.ReadPixels().SavePng("layer.png")` on its device thread. The same chain works on a presented idle window canvas. Uploaded textures are readable after upload. Each read waits for the GPU and returns independent CPU pixels.
+After submitting an offscreen frame, call `layer.ReadPixels().SavePng("layer.png")` on its device thread. The same chain works on a presented idle window canvas. Reading a canvas or render texture waits for the copy fence. Uploaded textures return the original bytes from a CPU copy, including RGB under zero alpha. Every result owns its pixels.
 
 | `Texture` / `RenderTexture` / `TextureView` member | Behavior |
 | --- | --- |
@@ -2007,7 +2011,7 @@ if (const auto typed = input.GetSnapshot().GetTextInput(); !typed.empty())
 
 | `Frame` 成员 | 调用说明 |
 | --- | --- |
-| `void Frame::DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness = 1, int segments = 32)` | 在活动帧中用圆端线段绘制曲线。线宽以逻辑点计，段数小于一时抛出 `ArgumentError`。 |
+| `void Frame::DrawCubicBezier(Point start, Point control1, Point control2, Point end, Color color, float thickness = 1, int segments = 32)` | 以逻辑点指定线宽。整条曲线使用圆形端点，接缝和自交处只混合一次。`segments` 指定细分段数上限，非正数会抛出 `ArgumentError`。弦误差降至目标像素的 1/64 或达到 2048 段时停止细分。 |
 
 一条曲线的所有线段属于同一次绘制，任一段的参数错误都会回滚整条曲线。
 
@@ -2073,6 +2077,8 @@ if (const auto typed = input.GetSnapshot().GetTextInput(); !typed.empty())
 | `void DrawTexture(Rect destination, const TextureView& texture, const Canvas::TextureOptions& options = {})` | 默认绘制整个源图。可传具名选项修改采样，例如 `{.filter = vk_window_lib::Canvas::Filter::Nearest}`。 |
 
 绘制精灵图集时，用 `source_pixels` 按纹理像素选出其中一帧。放大像素画时，可以把过滤方式设为 `Canvas::Filter::Nearest`，让像素边缘保持清晰。
+
+绘制纹理或九宫格时，局部源区域只采样第零级 mip，避免低分辨率层混入相邻图块。线性过滤会把采样位置限制在源区域首尾像素的中心之间。某个方向的宽度不足一个纹理像素时，取该方向的中点。绘制整张图片时仍会使用生成的 mip 链。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -2215,9 +2221,11 @@ int main()
 
 内存中已有 RGBA 像素时，用 `CreateTexture` 上传。图像来自文件时，可以直接用 `LoadTexture`。创建或接收 `Texture` 值需包含 `<vk_window_lib/texture.hpp>`。上传在设备所属线程进行，纹理尺寸和更新区域都以物理像素计。
 
+颜色纹理在 GPU 上使用预乘线性 RGBA16。纹理过滤和 mipmap 生成会按不透明度加权颜色，避免透明像素产生彩边。不计暂存区和其他 mip 层，GPU 基础层每像素占 8 字节，保留原始 RGBA8 的 CPU 副本每像素占 4 字节。
+
 | `GraphicsDevice` 成员 | 调用说明 |
 | --- | --- |
-| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | 创建 sRGB 纹理并上传从左上角开始、紧密排列的非预乘 RGBA8。尺寸须为正，字节数须等于 `width × height × 4`。末尾参数设为 true 时生成 mipmap。须在可用设备的所属线程调用。 |
+| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | 上传从左上角开始、紧密排列的非预乘 sRGB RGBA8。尺寸须为正，字节数须等于 `width × height × 4`。末尾参数设为 true 时生成 mipmap。须在可用设备的所属线程调用。 |
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | 上传图像的尺寸与 RGBA8 像素，参数校验与线程要求同上。 |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | 同步解码图像文件并上传。解码器读取第一张图像，应用方向元数据，并转为非预乘 sRGB RGBA8。须在可用设备的所属线程调用。 |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | 在设备所属线程创建单级渲染目标。宽高须为正数且在设备支持的范围内。 |
@@ -2253,7 +2261,7 @@ int main()
 | `explicit operator bool() const noexcept` | 等同于 `IsValid()`。 |
 | `PixelSize GetSize() const` | 返回纹理像素尺寸。空句柄返回零尺寸。 |
 | `GraphicsDevice GetDevice() const noexcept` | 按值返回共享设备句柄。空纹理返回空设备。返回的句柄可在纹理销毁后继续使用。 |
-| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | 在设备所属线程用恰好宽 × 高 × 4 个紧密排列的字节更新非空区域，并重新生成已有的 mipmap。句柄为空或存在尚未提交的采样录制时抛 `StateError`。区域或字节数无效时抛 `ArgumentError`。上传前会同步已提交的 GPU 工作。 |
+| `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | 在设备所属线程用恰好宽 × 高 × 4 个紧密排列的字节更新非空区域，并重新生成已有的 mipmap。句柄为空或存在尚未提交的采样录制时抛 `StateError`。区域或字节数无效时抛 `ArgumentError`。共享队列保证更新排在已提交的绘制之后。复用仍在使用的暂存区时才等待对应的上传栅栏。 |
 | `void Reset() noexcept` | 释放当前句柄对纹理和设备的引用，使其变为空句柄。 |
 
 #### `RenderTexture` 离屏绘制目标
@@ -2296,7 +2304,7 @@ if (dirty)
 
 `Texture` 和 `RenderTexture` 都支持尺寸查询、设备查询、重置与读回，也都能隐式转换为只读 `TextureView`。视图持有同一份像素和设备，提供 `IsValid`、`GetSize`、`GetDevice` 和两个 `ReadPixels` 重载。
 
-离屏帧提交后，在设备所属线程调用 `layer.ReadPixels().SavePng("layer.png")`。对已呈现且处于空闲状态的窗口画布也能使用同一写法。上传纹理在上传结束后即可读回。每次读回均等待 GPU 并返回独立的 CPU 像素。
+离屏帧提交后，在设备所属线程调用 `layer.ReadPixels().SavePng("layer.png")`。对已呈现且处于空闲状态的窗口画布也能使用同一写法。读取画布或渲染纹理时会等待复制命令的栅栏。上传纹理从 CPU 副本返回原始字节，包括完全透明像素的 RGB。每次读回都返回独立的像素数据。
 
 | `Texture` / `RenderTexture` / `TextureView` 成员 | 调用说明 |
 | --- | --- |
