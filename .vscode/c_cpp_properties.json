@@ -1,43 +1,38 @@
 {
+    "env": {
+        "projectIncludePath": [
+            "${workspaceFolder}/include",
+            "${workspaceFolder}/src",
+            "${workspaceFolder}/examples",
+            "${workspaceFolder}/deps",
+            "${workspaceFolder}/deps/glfw/include",
+            "${workspaceFolder}/deps/miniaudio",
+            "${workspaceFolder}/out/windows-msvc",
+            "${workspaceFolder}/out/windows",
+            "${workspaceFolder}/out/macos",
+            "${workspaceFolder}/out/VulkanSDK/Include",
+            "/opt/homebrew/include"
+        ],
+        "projectDefines": ["NOMINMAX", "WIN32_LEAN_AND_MEAN", "UNICODE", "_UNICODE", "_WIN32_WINNT=0x0A00", "NODRAWTEXT"]
+    },
     "configurations": [
         {
             "name": "Win32",
-            "includePath": [
-                "${workspaceFolder}/include",
-                "${workspaceFolder}/src",
-                "${workspaceFolder}/examples",
-                "${workspaceFolder}/deps/glfw/include",
-                "${workspaceFolder}/deps/miniaudio",
-                "${workspaceFolder}/out/windows-msvc",
-                "${env:VULKAN_SDK}/Include",
-                "${workspaceFolder}/out/VulkanSDK/Include"
-            ],
-            "defines": ["NOMINMAX", "WIN32_LEAN_AND_MEAN", "UNICODE", "_UNICODE", "_WIN32_WINNT=0x0A00", "NODRAWTEXT"],
-            "intelliSenseMode": "windows-msvc-x64",
+            "includePath": ["${projectIncludePath}", "${env:VULKAN_SDK}/Include"],
+            "defines": ["${projectDefines}"],
+            "macFrameworkPath": ["/System/Library/Frameworks", "/Library/Frameworks"],
             "cStandard": "c17",
             "cppStandard": "c++20"
         },
         {
             "name": "Mac",
-            "includePath": [
-                "${workspaceFolder}/src",
-                "${workspaceFolder}/examples",
-                "${workspaceFolder}/include",
-                "${workspaceFolder}/deps",
-                "${workspaceFolder}/deps/glfw/include",
-                "${workspaceFolder}/out/macos",
-                "/opt/homebrew/include"
-            ],
-            "defines": [
-                "GLFW_EXPOSE_NATIVE_COCOA"
-            ],
-            "compileCommands": "${workspaceFolder}/out/macos/compile_commands.json",
+            "includePath": ["${projectIncludePath}", "${env:VULKAN_SDK}/Include"],
+            "defines": ["${projectDefines}"],
+            "macFrameworkPath": ["/System/Library/Frameworks", "/Library/Frameworks"],
             "cStandard": "c17",
-            "cppStandard": "c++20",
-            "intelliSenseMode": "macos-clang-arm64",
-            "compilerPath": "/usr/bin/clang++",
-            "compilerArgs": ["-fblocks"]
+            "cppStandard": "c++20"
         }
     ],
-    "version": 4
+    "version": 4,
+    "enableConfigurationSquiggles": false
 }

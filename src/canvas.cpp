@@ -271,6 +271,11 @@ void Frame::DrawShader(Rect destination, const Shader& shader, const Shader::Par
     DrawShader(destination, shader, std::span<const TextureView>{}, parameters);
 }
 
+void Frame::DrawShader(Rect destination, const Shader& shader, const Shader::Inputs& inputs)
+{
+    renderer_.RecordDrawing(&Renderer::RecordShader, destination, shader, inputs, Shader::Parameters{});
+}
+
 void Frame::DrawShader(Rect destination, const Shader& shader, const TextureView& source, const Shader::Parameters& parameters)
 {
     DrawShader(destination, shader, std::span{&source, 1}, parameters);
@@ -278,7 +283,7 @@ void Frame::DrawShader(Rect destination, const Shader& shader, const TextureView
 
 void Frame::DrawShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters)
 {
-    renderer_.RecordDrawing(&Renderer::RecordShader, destination, shader, sources, parameters);
+    renderer_.RecordDrawing(&Renderer::RecordShader, destination, shader, Shader::Inputs{.sources = sources}, parameters);
 }
 
 void Frame::DrawTexture(Rect destination, const TextureView& texture, const Canvas::TextureOptions& options)

@@ -138,7 +138,7 @@ class Renderer
     void RecordTexture(Rect destination_points, const TextureView& texture, const Canvas::TextureOptions& options);
     void RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices, const std::optional<TextureView>& texture,
                       std::optional<PixelRect> source_pixels);
-    void RecordShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters);
+    void RecordShader(Rect destination, const Shader& shader, const Shader::Inputs& inputs, const Shader::Parameters& parameters);
     std::shared_ptr<VulkanTexture> GetSampledTexture(const TextureView& texture) const;
     std::array<TextureVertex, 6> MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const;
     // Rounds a framebuffer rectangle and intersects it with the redraw region.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 1.1.0 LANGUAGES C CXX)
+project(vk_window_lib VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -108,6 +108,7 @@ add_library(vk_window_lib STATIC
     src/audio.cpp
     src/canvas.cpp
     src/draw_commands.cpp
+    src/fragment_source.cpp
     src/geometry.cpp
     src/image.cpp
     src/input.cpp
@@ -115,6 +116,7 @@ add_library(vk_window_lib STATIC
     src/renderer.cpp
     src/scene2d.cpp
     src/shader.cpp
+    src/shader_compiler.cpp
     src/text.cpp
     src/texture.cpp
     ${platform_sources}
@@ -184,6 +186,8 @@ if(VK_WINDOW_LIB_BUILD_TESTS)
 
     vk_window_lib_test(image image_io cpu)
     vk_window_lib_test(geometry geometry cpu)
+    vk_window_lib_test(shaders shader_compilation cpu)
+    target_include_directories(vk_window_lib_shaders_tests PRIVATE src)
     vk_window_lib_test(rendering rendering gpu)
     vk_window_lib_test(lifecycle resource_lifecycle gpu)
     target_include_directories(vk_window_lib_lifecycle_tests PRIVATE src "${VULKAN_INCLUDE_DIR}")

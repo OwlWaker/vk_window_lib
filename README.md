@@ -39,6 +39,7 @@ The drawing logic between `BeginDrawing` and `EndDrawing` goes in a `Canvas::Ren
 | Desktop app task | How VK Window Lib handles it |
 | --- | --- |
 | Open a preview window without uploading textures twice. | Each window has its own canvas and input. [Share a graphics device](docs/API.md#obtain-and-share-a-device) to reuse textures and shaders. |
+| Reuse a raylib fragment shader with `time` and `resolution`. | Call [`device.LoadShader("effect.fs")`](docs/API.md#shader-pipelines-and-glsl) once, then `frame.DrawShader(rect, shader, {.time = seconds})` each frame. The rectangle supplies the resolution. |
 | Catch a click that starts and ends between two calls to `IsMouseButtonDown`. | [`NextEvent`](docs/API.md#read-the-event-queue) returns press and release events in order, each with its own pointer position. `GetSnapshot` gives the state at the last event pump. |
 | Draw an offscreen image without [negating the source height](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52). | A window and a [render texture](docs/API.md#rendertexture-offscreen-targets) both use a top-left origin. Draw the texture directly with `DrawTexture`. |
 | Redraw only a blinking caret. | Use `WaitEvents` with a timeout, then [redraw the caret region](docs/API.md#submit-a-frame-with-render). Repaint the whole window if you get `NeedsFullRedraw`. |
@@ -102,7 +103,7 @@ Configure either platform with `-DVK_WINDOW_LIB_BUILD_TESTS=ON`. Run `ctest --te
 
 | CTest filter | Coverage |
 | --- | --- |
-| `-L cpu` | Image I/O, EXIF orientation, transforms, cameras and intersections. No window required. |
+| `-L cpu` | Image I/O, EXIF orientation, transforms, cameras, intersections and shader compilation. No window required. |
 | `-L gpu` | Offscreen pixels, filtering, curves, shaders, glyph caches, shared uploads, cancellation and simulated device loss. Requires a desktop session and Vulkan. |
 | `-L desktop` | Windows appearance, input, presentation and canvas readback. |
 
@@ -117,7 +118,7 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 1.1 CONFIG REQUIRED)
+find_package(vk_window_lib 1.2 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 

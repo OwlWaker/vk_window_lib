@@ -256,6 +256,7 @@ class Frame
     void DrawText(Point top_left, float alignment_width, std::string_view text, Color color, const TextFont& font,
                   Canvas::Align align = Canvas::Align::Left, float line_spacing = 1);
     void DrawShader(Rect destination, const Shader& shader, const Shader::Parameters& parameters = {});
+    void DrawShader(Rect destination, const Shader& shader, const Shader::Inputs& inputs);
     void DrawShader(Rect destination, const Shader& shader, const TextureView& source, const Shader::Parameters& parameters = {});
     void DrawShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters = {});
     void DrawTexture(Rect destination, const TextureView& texture, const Canvas::TextureOptions& options = {});

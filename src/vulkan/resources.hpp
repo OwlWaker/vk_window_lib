@@ -11,6 +11,7 @@
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/graphics_device.hpp>
 
+#include "shader_inputs.hpp"
 #include "vulkan/common.hpp"
 #include "vulkan/device.hpp"
 
@@ -35,6 +36,7 @@ struct VulkanShader
     // The device and its shared layouts must outlive the pipeline.
     GraphicsDevice device;
     BlendPipelines pipeline;
+    Shader::Format format = Shader::Format::Native;
 };
 
 struct ShaderUniform
@@ -43,7 +45,7 @@ struct ShaderUniform
     // Preserve the canvas shader ABI. All sampled color images now use premultiplied storage.
     float premultiplied = 1;
     std::uint32_t premultiplied_sources = (1u << Shader::max_sources) - 1;
-    Shader::Parameters parameters;
+    detail::ShaderPayload parameters;
 };
 
 static_assert(offsetof(ShaderUniform, parameters) == 16 && sizeof(ShaderUniform) == 80);

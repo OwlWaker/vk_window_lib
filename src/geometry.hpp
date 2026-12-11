@@ -12,6 +12,8 @@
 #include <vk_window_lib/drawing.hpp>
 #include <vk_window_lib/types.hpp>
 
+#include "shader_inputs.hpp"
+
 namespace vk_window_lib
 {
 enum class BeginFrameResult
@@ -187,7 +189,7 @@ struct ShaderCommand
     std::shared_ptr<VulkanShader> shader;
     std::array<std::shared_ptr<VulkanTexture>, Shader::max_sources> textures;
     std::array<TextureVertex, 6> vertices;
-    Shader::Parameters parameters;
+    detail::ShaderPayload parameters;
 };
 
 // Holds one operation with the target-pixel clipping captured during recording.

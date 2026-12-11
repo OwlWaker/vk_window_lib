@@ -62,7 +62,7 @@ C++ types and functions belong to the `vk_window_lib` namespace. Tables show mem
         - [Background decoding with `Image::LoadTask`](#background-decoding-with-imageloadtask)
     - [`GraphicsDevice` shared GPU device](#graphicsdevice-shared-gpu-device) · from `Window::GetDevice()`
         - [Obtain and share a device](#obtain-and-share-a-device)
-        - [Create textures and shaders](#create-textures-and-shaders) · `CreateTexture`, `CreateShader`
+        - [Create textures and shaders](#create-textures-and-shaders) · `CreateTexture`, `CreateShader`, `LoadShader`
         - [Resource ownership and upload counters](#resource-ownership-and-upload-counters) · `CanSample`, `GetUploadStats`
     - [`Texture` pixel updates](#texture-pixel-updates) · `Update`
     - [`RenderTexture` offscreen targets](#rendertexture-offscreen-targets) · from `GraphicsDevice::CreateRenderTexture`
@@ -871,6 +871,7 @@ Pass a compiled `Shader` to `frame.DrawShader` with parameters and any source te
 | `Frame` member | Behavior |
 | --- | --- |
 | `void DrawShader(Rect destination, const Shader& shader, const Shader::Parameters& parameters = {})` | Draws a procedural shader with no source images. Supply parameters directly as the third argument. |
+| `void DrawShader(Rect destination, const Shader& shader, const Shader::Inputs& inputs)` | Supplies named inputs for `main` or `mainImage`. The draw copies the values and retains the textures in `inputs.sources`. |
 | `void DrawShader(Rect destination, const Shader& shader, const TextureView& source, const Shader::Parameters& parameters = {})` | Shades the destination rectangle in the active frame, respecting the current transform and clip. The draw copies its parameters and retains the shader and optional source until GPU completion. An empty shader raises `StateError`. A foreign device raises `DeviceMismatchError`. Source textures obey the sampling rules of `DrawTexture`. Zero spans skip drawing after handle validation. |
 | `void DrawShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters = {})` | Binds textures in span order under the same drawing and lifetime rules as `DrawShader`. All sources must be sampleable on the canvas device. Passing more than `Shader::max_sources` (four) raises `ArgumentError`. |
 
@@ -998,7 +999,9 @@ Color textures use premultiplied linear RGBA16 on the GPU. Filtering and mipmap 
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | Uploads the size and RGBA8 data of an image under the same validation and threading rules. |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | Decodes an image file synchronously and uploads it. The decoder takes the first image, applies its orientation metadata and converts to straight sRGB RGBA8. Requires a usable device and its owning thread. |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | Allocates a single-level target on the owner thread. Width and height must be positive and within device limits. |
-| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | Compiles the supplied GLSL functions on the usable device’s owning thread. The fragment function is required. An empty vertex source selects the standard vertex transformation. |
+| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | Compiles GLSL with a `shade`, `main` or `mainImage` entry point on the device’s owning thread. An empty vertex source selects the standard vertex transformation. |
+| `Shader CreateShader(std::string_view fragment, Shader::Format format, std::string_view vertex = {}) const` | Selects the fragment format explicitly. A mismatched entry point raises `ShaderError`. |
+| `Shader LoadShader(std::string_view path, Shader::Format format = Shader::Format::Auto) const` | Reads a UTF-8 fragment file (optional BOM) and calls `CreateShader`. Empty paths and embedded NULs in paths raise `ArgumentError`. File or compilation failures raise `ShaderError` with the path. |
 
 ##### Resource ownership and upload counters
 
@@ -1084,13 +1087,57 @@ An invalid pixel region raises `ArgumentError`. An empty handle, active writer o
 
 #### `Shader` pipelines and GLSL
 
-Implement `shade(vec2 uv)` to choose the color of each pixel in a rectangle. Compile it with `CreateShader` on the device’s owning thread and call `DrawShader` during a frame. Copies of the resulting `Shader` share the compiled pipeline on that device.
+Load a file once with `LoadShader`, or pass the same source text to `CreateShader`. Copies of a `Shader` share the compiled pipeline on that device.
+
+`Shader::Format::Auto` checks active function definitions after macro expansion and conditional compilation. It prefers `shade` (Native), then `main` (Raylib), then `mainImage` (Shadertoy). Check the selected format with `effect.GetFormat()`. For files with several entry points, select one with `device.LoadShader(path, Shader::Format::Raylib)` or `device.CreateShader(source, Shader::Format::Shadertoy)`. Use `Shader::Format::Native` to bypass detection for a canvas function.
 
 | `Shader` member | Behavior |
 | --- | --- |
-| `Shader() noexcept` | Creates an empty shader handle. Copying a compiled handle shares its pipeline. |
+| `Shader() noexcept` | Creates an empty handle. |
 | `bool IsValid() const noexcept` | Reports whether the handle holds a compiled pipeline. |
+| `Shader::Format GetFormat() const noexcept` | Returns the resolved format, or `Auto` for an empty handle. |
 | `GraphicsDevice GetDevice() const noexcept` | Returns the creating device by value, or an empty device for an empty shader. |
+
+Use `Shader::Parameters` for native shaders and `Shader::Inputs` for imported effects. Passing nonzero raw parameters to an effect or supplying a mouse position, nonzero time or frame to a native shader raises `ArgumentError`. All formats allow omitted parameters and texture sources.
+
+##### Use a raylib or Shadertoy effect
+
+With your own `shaders/auroras.fs` file, load the shader before the render loop.
+
+```cpp
+auto effect = window.GetDevice().LoadShader("shaders/auroras.fs");
+// Call this for each frame. Supply elapsed seconds and the frame number.
+auto draw = [&](vk_window_lib::Frame& frame, float seconds, int index) {
+    frame.DrawShader({0, 0, 640, 360}, effect, {.time = seconds, .frame = index});
+};
+```
+
+To try the same draw without a file, replace the `LoadShader` line with this animated gradient.
+
+```cpp
+auto effect = window.GetDevice().CreateShader(R"(
+void mainImage(out vec4 color, in vec2 coord) {
+    vec2 uv = coord / iResolution.xy;
+    color = vec4(uv, 0.5 + 0.5 * sin(iTime), 1.0);
+}
+)");
+```
+
+The library recognizes raylib-style `void main()` writing `finalColor` and single-pass Shadertoy `void mainImage(out vec4 color, in vec2 coord)`. An optional `#version 330` or `#version 450` may include `core`. The file extension is unrestricted.
+
+| Input | raylib | Shadertoy |
+| --- | --- | --- |
+| Destination size in physical pixels before canvas transforms | `vec2 resolution` | `vec3 iResolution` with Z = 1 |
+| Pixel position from the bottom left of the rectangle | `gl_FragCoord.xy` | Second argument of `mainImage` |
+| `Shader::Inputs::time` in seconds and integer `frame`, both default to zero | `float time`, `int frame` | `float iTime`, `int iFrame` |
+| `mouse` as a local `Point` from the top left in logical units, converted to bottom-left pixels. Omit for (0, 0). | `vec2 mouse` | `iMouse.xy`, with Z and W zero |
+| `sources` as a span of up to four `TextureView`s | `texture(texture0, fragTexCoord)` uses the first source with top-left UVs | `texture(iChannel0, uv)` through `iChannel3` use bottom-left UVs |
+
+Both forms use straight sRGB for texture reads and output. The canvas clamps the output to [0, 1] and converts RGB to linear before blending. `fragColor`, `colDiffuse` and missing textures are opaque white. Use simple individual declarations and two-argument `texture` calls. Custom uniforms, additional passes and other sampler operations require manual adaptation. An optional `vertex` function can read `canvas.time`, `canvas.frame`, `canvas.mouse`, `canvas.resolution` and `canvas.targetSize`.
+
+##### Write a native canvas shader
+
+Implement `shade(vec2 uv)` for direct access to the four parameter vectors and linear color.
 
 | GLSL interface | Meaning |
 | --- | --- |
@@ -1293,7 +1340,7 @@ C++ 类型和函数均属于 `vk_window_lib` 命名空间，表中成员签名�
         - [用 `Image::LoadTask` 在后台解码图像](#用-imageloadtask-在后台解码图像)
     - [`GraphicsDevice` 共享图形设备](#graphicsdevice-共享图形设备) · 通过 `Window::GetDevice()` 获取
         - [取得与共享设备](#取得与共享设备)
-        - [创建纹理与着色器](#创建纹理与着色器) · `CreateTexture`、`CreateShader`
+        - [创建纹理与着色器](#创建纹理与着色器) · `CreateTexture`、`CreateShader`、`LoadShader`
         - [资源归属与上传计数](#资源归属与上传计数) · `CanSample`、`GetUploadStats`
     - [`Texture` 像素更新](#texture-像素更新) · `Update`
     - [`RenderTexture` 离屏绘制目标](#rendertexture-离屏绘制目标) · 通过 `GraphicsDevice::CreateRenderTexture` 获取
@@ -2102,6 +2149,7 @@ if (const auto typed = input.GetSnapshot().GetTextInput(); !typed.empty())
 | `Frame` 成员 | 调用说明 |
 | --- | --- |
 | `void DrawShader(Rect destination, const Shader& shader, const Shader::Parameters& parameters = {})` | 绘制无需源图像的程序化着色器。需要着色参数时直接用第三个参数传入。 |
+| `void DrawShader(Rect destination, const Shader& shader, const Shader::Inputs& inputs)` | 给 `main` 或 `mainImage` 传入具名参数。绘制时复制参数值并持有 `inputs.sources` 中的纹理。 |
 | `void DrawShader(Rect destination, const Shader& shader, const TextureView& source, const Shader::Parameters& parameters = {})` | 在活动帧内对目标矩形着色，遵循当前变换与裁剪。绘制时复制参数并持有着色器及可选源纹理，直至 GPU 完成。空着色器抛出 `StateError`，设备不匹配抛出 `DeviceMismatchError`。源纹理遵循 `DrawTexture` 的采样规则。目标任一边长为零时，在校验句柄后跳过绘制。 |
 | `void DrawShader(Rect destination, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters = {})` | 按传入顺序绑定源纹理，绘制与资源寿命规则同 `DrawShader`。所有源纹理均须可在画布设备上采样。数量超出 `Shader::max_sources`（四张）时抛出 `ArgumentError`。 |
 
@@ -2229,7 +2277,9 @@ int main()
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | 上传图像的尺寸与 RGBA8 像素，参数校验与线程要求同上。 |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | 同步解码图像文件并上传。解码器读取第一张图像，应用方向元数据，并转为非预乘 sRGB RGBA8。须在可用设备的所属线程调用。 |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | 在设备所属线程创建单级渲染目标。宽高须为正数且在设备支持的范围内。 |
-| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | 在可用设备的所属线程编译 GLSL 函数。片元函数必填，省略顶点源码时使用标准顶点变换。 |
+| `Shader CreateShader(std::string_view fragment, std::string_view vertex = {}) const` | 在设备所属线程编译以 `shade`、`main` 或 `mainImage` 为入口的 GLSL。省略顶点源码时使用标准顶点变换。 |
+| `Shader CreateShader(std::string_view fragment, Shader::Format format, std::string_view vertex = {}) const` | 显式选择片元格式。入口不匹配时抛出 `ShaderError`。 |
+| `Shader LoadShader(std::string_view path, Shader::Format format = Shader::Format::Auto) const` | 读取 UTF-8 片元着色器文件（可带 BOM）并调用 `CreateShader`。空路径或路径内含 NUL 时抛出 `ArgumentError`，读取或编译失败时抛出带路径的 `ShaderError`。 |
 
 ##### 资源归属与上传计数
 
@@ -2315,13 +2365,57 @@ if (dirty)
 
 #### `Shader` 管线与 GLSL
 
-给矩形中的每个像素指定颜色，可以实现片元函数 `shade(vec2 uv)`。在设备所属线程用 `CreateShader` 编译，然后在活动帧里调用 `DrawShader`。复制得到的 `Shader` 句柄共享同一设备上的已编译管线。
+用 `LoadShader` 加载一次文件，或将相同的源码字符串传给 `CreateShader`。复制得到的 `Shader` 句柄共享同一设备上的已编译管线。
+
+`Shader::Format::Auto` 在宏展开和条件编译后识别生效的函数定义，依次优先选择 `shade`（Native）、`main`（Raylib）、`mainImage`（Shadertoy）。可用 `effect.GetFormat()` 查看结果。存在多个入口时，可以用 `device.LoadShader(path, Shader::Format::Raylib)` 或 `device.CreateShader(source, Shader::Format::Shadertoy)` 指定格式。传入 `Shader::Format::Native` 可跳过识别，直接编译画布函数。
 
 | `Shader` 成员 | 调用说明 |
 | --- | --- |
-| `Shader() noexcept` | 创建空着色器句柄。复制已编译的句柄会共享管线。 |
+| `Shader() noexcept` | 创建空着色器句柄。 |
 | `bool IsValid() const noexcept` | 检查句柄是否持有已编译的管线。 |
+| `Shader::Format GetFormat() const noexcept` | 返回实际使用的格式，空句柄返回 `Auto`。 |
 | `GraphicsDevice GetDevice() const noexcept` | 按值返回创建设备，空着色器返回空设备。 |
+
+原生着色器用 `Shader::Parameters`，导入的特效用 `Shader::Inputs`。向特效传入非零原始参数，或向原生着色器传入鼠标位置、非零时间或帧号时，会抛出 `ArgumentError`。所有格式均可省略参数和源纹理。
+
+##### 使用 raylib 或 Shadertoy 特效
+
+假设你已有 `shaders/auroras.fs` 文件，在渲染循环前加载一次即可。
+
+```cpp
+auto effect = window.GetDevice().LoadShader("shaders/auroras.fs");
+// 每帧调用，传入经过的秒数和帧序号。
+auto draw = [&](vk_window_lib::Frame& frame, float seconds, int index) {
+    frame.DrawShader({0, 0, 640, 360}, effect, {.time = seconds, .frame = index});
+};
+```
+
+手头没有文件时，把上面调用 `LoadShader` 的一行换成下面的渐变动画即可试用。
+
+```cpp
+auto effect = window.GetDevice().CreateShader(R"(
+void mainImage(out vec4 color, in vec2 coord) {
+    vec2 uv = coord / iResolution.xy;
+    color = vec4(uv, 0.5 + 0.5 * sin(iTime), 1.0);
+}
+)");
+```
+
+库会识别写入 `finalColor` 的 raylib 风格 `void main()` 和 Shadertoy 单遍着色器 `void mainImage(out vec4 color, in vec2 coord)`。可选的 `#version 330` 或 `#version 450` 声明可带 `core`。文件扩展名不限。
+
+| 输入 | raylib | Shadertoy |
+| --- | --- | --- |
+| 画布变换前，绘制矩形的物理像素尺寸 | `vec2 resolution` | `vec3 iResolution`，Z 为 1 |
+| 相对矩形左下角的像素坐标 | `gl_FragCoord.xy` | `mainImage` 第二个参数 |
+| `Shader::Inputs::time`（秒）和整数帧号 `frame`，默认均为零 | `float time`、`int frame` | `float iTime`、`int iFrame` |
+| `mouse` 传相对矩形左上角的逻辑坐标 `Point`，库自动转为左下角像素坐标。省略时为 (0, 0) | `vec2 mouse` | `iMouse.xy`，Z 和 W 为零 |
+| `sources` 传最多四张 `TextureView` 组成的 span | `texture(texture0, fragTexCoord)` 读取第一张，UV 原点在左上角 | `texture(iChannel0, uv)` 至 `iChannel3`，UV 原点在左下角 |
+
+这两种入口的纹理采样与输出均使用非预乘 sRGB。画布将输出限制在 [0, 1] 范围内，混合前将 RGB 转为线性值。`fragColor`、`colDiffuse` 和未绑定的纹理均为不透明白色。请逐个声明变量，调用双参数 `texture`。自定义 uniform、多遍渲染和其他采样操作需要手动适配。可选的 `vertex` 函数能读取 `canvas.time`、`canvas.frame`、`canvas.mouse`、`canvas.resolution` 和 `canvas.targetSize`。
+
+##### 编写原生画布着色器
+
+需要直接访问四组参数向量或使用线性颜色时，实现 `shade(vec2 uv)`。
 
 | GLSL 接口 | 说明 |
 | --- | --- |

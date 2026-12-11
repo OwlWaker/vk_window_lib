@@ -39,6 +39,7 @@ VK Window Lib 是一个基于 Vulkan 的 C++20 二维绘图库，支持 macOS �
 | 桌面应用中的需求 | VK Window Lib 的处理方式 |
 | --- | --- |
 | 另开预览窗口，复用主窗口的纹理。 | 每个窗口有独立的画布和输入队列。[共享图形设备](docs/API.md#取得与共享设备)后，两个窗口可共用纹理和着色器。 |
+| 复用带有 `time` 和 `resolution` 的 raylib 片元着色器。 | 用 [`device.LoadShader("effect.fs")`](docs/API.md#shader-管线与-glsl) 加载一次，每帧调用 `frame.DrawShader(rect, shader, {.time = seconds})`。库会按矩形尺寸填入分辨率。 |
 | 两次查询 `IsMouseButtonDown` 之间，鼠标已经按下又松开。 | [`NextEvent`](docs/API.md#读取事件队列) 按顺序返回按下和松开事件，各自带有当时的指针位置。`GetSnapshot` 可读取最近一次 `PumpEvents` 发布的状态。 |
 | 把离屏图像画回窗口时，容易忘记[将源矩形高度取负](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52)。 | 窗口和[渲染纹理](docs/API.md#rendertexture-离屏绘制目标)都以左上角为原点，直接用 `DrawTexture` 绘制即可。 |
 | 编辑器里只有光标在闪。 | 用带超时的 `WaitEvents` 等待输入或下次闪烁，再[局部重绘](docs/API.md#用-render-提交一帧)光标区域。收到 `NeedsFullRedraw` 时重绘整个窗口。 |
@@ -102,7 +103,7 @@ cmake --build --preset windows
 
 | CTest 参数 | 覆盖范围 |
 | --- | --- |
-| `-L cpu` | 图像读写、EXIF 方向、坐标变换、相机和相交判定。无需创建窗口。 |
+| `-L cpu` | 图像读写、EXIF 方向、坐标变换、相机、相交判定和着色器编译。无需创建窗口。 |
 | `-L gpu` | 离屏像素、纹理过滤、曲线、着色器、字形缓存、跨窗口上传、绘制取消和模拟设备丢失。需要桌面会话和 Vulkan。 |
 | `-L desktop` | Windows 窗口外观、输入、呈现及画布读回。 |
 
@@ -117,7 +118,7 @@ cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
 ```cmake
-find_package(vk_window_lib 1.1 CONFIG REQUIRED)
+find_package(vk_window_lib 1.2 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 

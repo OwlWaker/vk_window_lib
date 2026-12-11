@@ -382,7 +382,7 @@ void Renderer::RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::spa
     commands_.push_back({frame_.scissor, std::move(mesh), frame_.blend});
 }
 
-void Renderer::RecordShader(Rect destination_points, const Shader& shader, std::span<const TextureView> sources, const Shader::Parameters& parameters)
+void Renderer::RecordShader(Rect destination_points, const Shader& shader, const Shader::Inputs& inputs, const Shader::Parameters& parameters)
 {
     const Rect destination = ToFramebuffer(destination_points);
     RequireRegion(destination);
@@ -395,6 +395,8 @@ void Renderer::RecordShader(Rect destination_points, const Shader& shader, std::
 
     if (!device.IsSameDevice(shader.GetDevice())) throw DeviceMismatchError("Shader belongs to a different graphics device");
 
+    const auto payload = detail::MakeShaderPayload(shader.GetFormat(), inputs, parameters, destination, frame_.display_scale);
+    const auto sources = inputs.sources;
     if (sources.size() > Shader::max_sources) throw ArgumentError("DrawShader accepts at most four textures");
 
     std::array<std::shared_ptr<VulkanTexture>, Shader::max_sources> textures;
@@ -414,7 +416,7 @@ void Renderer::RecordShader(Rect destination_points, const Shader& shader, std::
     {
         TrackRead(textures[i]);
     }
-    commands_.push_back({frame_.scissor, ShaderCommand{shader.resource_, std::move(textures), vertices, parameters}, frame_.blend});
+    commands_.push_back({frame_.scissor, ShaderCommand{shader.resource_, std::move(textures), vertices, payload}, frame_.blend});
 }
 
 std::array<TextureVertex, 6> Renderer::MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const

@@ -1,6 +1,9 @@
 #include <array>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
+#include <random>
 
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/errors.hpp>
@@ -13,6 +16,88 @@ using namespace test;
 
 namespace
 {
+void TestFragmentShaders(Window& window)
+{
+    const auto device = window.GetDevice();
+    auto& canvas = window.GetCanvas();
+    const float px = 1 / window.GetDisplayScale();
+    const auto target = device.CreateRenderTexture({6, 4});
+    const Rect rect{px, px, 4 * px, 2 * px};
+    const std::string path = "效果 " + std::to_string(std::random_device{}()) + ".fs";
+    const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+    ExpectError<ShaderError>([&] { device.LoadShader(path); }, "Missing shader accepted");
+    ExpectError<ArgumentError>([&] { device.LoadShader(std::string_view("a\0b", 3)); }, "Invalid shader path accepted");
+    std::ofstream(file, std::ios::binary) << "\xEF\xBB\xBF" << R"(// void mainImage() {}
+#version 330 core
+in vec2 fragTexCoord; in vec4 fragColor;
+uniform vec2 resolution;
+uniform float /* seconds */ time;
+uniform int frame;
+uniform vec2 mouse;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+void main() {
+    finalColor = vec4(1, 0, 0, 1);
+    if (distance(resolution, vec2(4, 2)) > 0.001 || frame != 16777217 || distance(mouse, vec2(2, 1.5)) > 0.001) return;
+    finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+    finalColor.rgb *= vec3(time, gl_FragCoord.y > 1.0 ? 1.0 : 0.0, gl_FragCoord.x < 1.0 ? 1.0 : 0.0);
+})";
+    Shader shader;
+    try
+    {
+        shader = device.LoadShader(path, Shader::Format::Raylib);
+        CheckTest(shader.GetFormat() == Shader::Format::Raylib, "Explicit file format");
+        try
+        {
+            device.LoadShader(path, Shader::Format::Shadertoy);
+            CheckTest(false, "Wrong file format accepted");
+        }
+        catch (const ShaderError& error)
+        {
+            CheckTest(std::string_view(error.what()).starts_with(path), "Shader diagnostic lost the UTF-8 file path");
+        }
+    }
+    catch (...)
+    {
+        std::filesystem::remove(file);
+        throw;
+    }
+    std::filesystem::remove(file);
+    const auto texture = device.CreateTexture(Image{{1, 1}, {255, 255, 255, 128}});
+    const std::array<TextureView, 1> sources{texture};
+    Render(canvas, target,
+           [&](Frame& f) { f.DrawShader(rect, shader, {.time = 0.5f, .mouse = Point{2 * px, 0.5f * px}, .frame = 16777217, .sources = sources}); });
+    const auto image = target.ReadPixels();
+    CheckPixel(image, 1, 1, {128, 255, 255, 128}, "Local fragment coordinates and display RGB");
+    CheckPixel(image, 4, 2, {128, 0, 0, 128}, "Fragment origin and alpha");
+    CheckPixel(image, 0, 0, {0, 0, 0, 0}, "Fragment escaped destination");
+
+    const auto toy = device.CreateShader(R"(
+        void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+            vec2 uv = fragCoord / iResolution.xy;
+            fragColor = vec4(iTime, uv.y, float(iFrame), texture(iChannel1, uv).a);
+        })");
+    CheckTest(toy.GetFormat() == Shader::Format::Shadertoy, "Auto-detected Shadertoy format");
+    const auto stripe = device.CreateTexture(Image{{1, 2}, {255, 255, 255, 128, 255, 255, 255, 255}});
+    const std::array<TextureView, 2> channels{target, stripe};
+    const auto other = device.CreateRenderTexture({6, 4});
+    Render(canvas, other, [&](Frame& f) {
+        f.DrawShader(rect, toy, {.time = 0.25f, .frame = 1, .sources = channels});
+        f.DrawShader({0, 0, px, px}, toy);
+    });
+    const auto pixels = other.ReadPixels();
+    CheckPixel(pixels, 1, 1, {64, 191, 255, 128}, "mainImage inputs");
+    CheckPixel(pixels, 1, 2, {64, 64, 255, 255}, "mainImage channel orientation");
+    CheckPixel(pixels, 0, 0, {0, 128, 0, 255}, "Default inputs and per-draw resolution");
+    const auto native = device.CreateShader("// void main() {}\nvec4 shade(vec2 uv) { return canvas.params[1]; }");
+    CheckTest(native.GetFormat() == Shader::Format::Native && Shader{}.GetFormat() == Shader::Format::Auto, "Native and empty shader formats");
+    Shader::Parameters params{};
+    params[1] = {1, 0, 0, 1};
+    Render(canvas, target, [&](Frame& f) { f.DrawShader(rect, native, params); });
+    CheckPixel(target.ReadPixels(), 1, 1, red, "Native shader parameters changed");
+}
+
 void TestCurves(Window& window)
 {
     auto& canvas = window.GetCanvas();
@@ -145,6 +230,7 @@ try
     options.width = 160;
     options.height = 100;
     Window window(options);
+    TestFragmentShaders(window);
     TestCurves(window);
     TestAtlas(window);
     TestFiltering(window);
