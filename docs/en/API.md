@@ -2,34 +2,188 @@
 
 English · [中文](../zh-CN/API.md) · [Examples](examples/README.md)
 
-`Application` dispatches events for all windows. Each `Window` owns an `Input` and a `Canvas`. Call `Canvas::Render` to record drawing commands on the `Frame&` passed to your callback.
+[Your first window](#your-first-window) · [Task index](#task-index) · [Adapt the example](#adapt-the-example) · [Build and link](../../README.md#install-and-link)
 
-Choose a feature and a task below. Tables show member signatures in the scope of the named type. All types and functions belong to `vk_window_lib`. [Build and installation](../../README.md#install-and-link)
+## Your first window
 
-| Feature | Tasks |
-| --- | --- |
-| [Application and event loop](#application-and-event-loop) | [Ownership and threads](#ownership-and-threads) · [Run the event loop](#run-the-event-loop) · [Measure elapsed time](#measure-elapsed-time) · [Enumerate displays](#enumerate-displays) · [Read and write clipboard text](#read-and-write-clipboard-text) |
-| [Window management](#window-management) | [Create a window](#create-a-window) · [Set initial window options](#set-initial-window-options) · [Position, size and scale](#position-size-and-scale) · [Resize policy and live resize](#resize-policy-and-live-resize) · [Choose a display and enter fullscreen](#choose-a-display-and-enter-fullscreen) · [Visibility and focus](#visibility-and-focus) · [Minimize, maximize and restore](#minimize-maximize-and-restore) · [Window level and mouse passthrough](#window-level-and-mouse-passthrough) · [Title and draggable area](#title-and-draggable-area) · [Transparency and background colors](#transparency-and-background-colors) · [Configure the native backdrop](#configure-the-native-backdrop) · [Query backdrop support](#query-backdrop-support) · [Request window closure](#request-window-closure) |
-| [Input](#input) | [Read the event queue](#read-the-event-queue) · [Event types and fields](#event-types-and-fields) · [Track touch contacts and gestures](#track-touch-contacts-and-gestures) · [Read the input snapshot](#read-the-input-snapshot) · [Keys and mouse buttons](#keys-and-mouse-buttons) · [Pointer and scrolling](#pointer-and-scrolling) · [Query the live pointer](#query-the-live-pointer) · [Set the cursor shape and mode](#set-the-cursor-shape-and-mode) · [Read committed text](#read-committed-text) · [Check input capabilities](#check-input-capabilities) · [Gamepad input](#gamepad-input) |
-| [Geometry and colors](#geometry-and-colors) | [Points, rectangles and pixels](#points-rectangles-and-pixels) · [Colors and palettes](#colors-and-palettes) · [Affine transforms](#affine-transforms) · [World and screen coordinates](#world-and-screen-coordinates) · [Test intersections](#test-intersections) · [Evaluate a cubic Bézier curve](#evaluate-a-cubic-bézier-curve) |
-| [Frame submission and redraw](#frame-submission-and-redraw) | [Submit a frame with `Render`](#submit-a-frame-with-render) · [Frame size, clearing and cancellation](#frame-size-clearing-and-cancellation) · [Handle frame results](#handle-frame-results) · [Partial redraw](#partial-redraw) · [Read window pixels](#read-window-pixels) · [Read draw and presentation counters](#read-draw-and-presentation-counters) |
-| [2D shapes and drawing state](#2d-shapes-and-drawing-state) | [Shapes and outlines](#shapes-and-outlines) · [Draw cubic Bézier curves](#draw-cubic-bézier-curves) · [Triangle meshes](#triangle-meshes) · [Blend modes](#blend-modes) · [Transform stack](#transform-stack) · [Scissor rectangles](#scissor-rectangles) |
-| [Fonts and text](#fonts-and-text) | [Configure the default font](#configure-the-default-font) · [Load and share a font](#load-and-share-a-font) · [Select a face and size](#select-a-face-and-size) · [Cache and remove glyphs](#cache-and-remove-glyphs) · [Measure text with `MeasureText`](#measure-text-with-measuretext) · [Draw cached text](#draw-cached-text) |
-| [CPU images](#cpu-images) | [Load and decode images](#load-and-decode-images) · [Decode images in the background](#decode-images-in-the-background) · [Crop, resize and save PNG](#crop-resize-and-save-png) |
-| [Graphics devices](#graphics-devices) | [Obtain and share a device](#obtain-and-share-a-device) · [Check ownership and sampling access](#check-ownership-and-sampling-access) · [Read upload counters](#read-upload-counters) |
-| [Textures and offscreen drawing](#textures-and-offscreen-drawing) | [Create and upload textures](#create-and-upload-textures) · [Update texture pixels](#update-texture-pixels) · [`RenderTexture` offscreen targets](#rendertexture-offscreen-targets) · [Use texture views](#use-texture-views) · [Texture sampling](#texture-sampling) · [Nine-patch panels](#nine-patch-panels) · [Read pixels from textures and views](#read-pixels-from-textures-and-views) |
-| [`Shader` pipelines and GLSL](#shader-pipelines-and-glsl) | [Compile and load shaders](#compile-and-load-shaders) · [Select a shader format](#select-a-shader-format) · [Set parameters and texture inputs](#set-parameters-and-texture-inputs) · [Draw with a shader](#draw-with-a-shader) · [Use a raylib or Shadertoy effect](#use-a-raylib-or-shadertoy-effect) · [Write a native canvas shader](#write-a-native-canvas-shader) |
-| [Audio playback](#audio-playback) | [Load and mix sounds](#load-and-mix-sounds) · [Control playback](#control-playback) |
-| [Build and version](#build-and-version) | [Platform dependencies](#platform-dependencies) · [Check the library version](#check-the-library-version) |
-| [Errors and recovery](#errors-and-recovery) | [Recognize library exceptions](#recognize-library-exceptions) · [Identify specific failures](#identify-specific-failures) · [Read diagnostics and native codes](#read-diagnostics-and-native-codes) · [Recover from device loss](#recover-from-device-loss) |
+This example draws a blue dot that follows the pointer. Save this as `main.cpp` and follow [Install and link](../../README.md#install-and-link).
+
+```cpp
+#include <functional>
+#include <optional>
+
+#include <vk_window_lib/application.hpp>
+#include <vk_window_lib/window.hpp>
+
+int main()
+{
+    // Application runs the event loop for all windows. Each Window owns its own Input and Canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Run pumps events before each call. Return true to continue or false to exit.
+    app.Run([&] {
+        // Input exposes both an ordered event queue and a snapshot of the latest state.
+        vk_window_lib::Input& input = window.GetInput();
+
+        // Each Event describes one input or window change. NextEvent returns an empty optional when the queue is empty.
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
+        {
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+        }
+
+        // The snapshot gives the pointer position as a Point. Both input and drawing use logical points from the top left.
+        const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+
+        // draw captures pointer by reference and returns void. The Frame supplied by Render is valid only during this call.
+        // DrawCircle records a blue circle centered at pointer with a radius of 10 logical points.
+        const std::function<void(vk_window_lib::Frame&)> draw = [&pointer](vk_window_lib::Frame& frame) {
+            frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+        };
+
+        // GetCanvas returns the window’s canvas. Render calls draw to record a full redraw, then tries to submit it.
+        // FrameResult reports the outcome. A minimized window can return Retry without calling draw.
+        const vk_window_lib::FrameResult result = window.GetCanvas().Render(draw);
+
+        // Submitted means submission succeeded. The frame may appear later. Wait for the next event.
+        if (result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+        // Otherwise, wait up to 1/60 s (about 16.67 ms) before retrying. An event can wake the app sooner.
+        else app.WaitEvents(1.0 / 60.0);
+
+        return true;
+    });
+}
+```
+
+## Task index
+
+Start with [Your first window](#your-first-window). Select a task to see the changes.
+
+[Application lifecycle and timing](#application-lifecycle-and-timing) · [Windows and displays](#windows-and-displays) · [User input](#user-input) · [Frames and drawing](#frames-and-drawing) · [Fonts and typography](#fonts-and-typography) · [Images and graphics resources](#images-and-graphics-resources) · [Shaders and effects](#shaders-and-effects) · [Sound and music](#sound-and-music) · [Build and troubleshooting](#build-and-troubleshooting)
+
+### Application lifecycle and timing
+
+- **Objects and threads** [Create the application or window independently and manage lifetimes](#ownership-and-threads)
+- **Event loop** [Integrate an existing loop](#run-the-event-loop) · [Measure elapsed time](#measure-elapsed-time) · [Animate while the pointer is still](#animate-the-dot-while-the-mouse-is-still)
+
+### Windows and displays
+
+- **Create a standard window** [Use the defaults](#create-a-standard-window) · [Set the initial title and size](#set-the-initial-title-and-size) · [Window options and defaults](#window-options-and-defaults)
+- **Create special-purpose windows**
+  - **Appearance and input** [Borderless window](#borderless-window) · [Custom title bar](#custom-title-bar) · [Native glass window](#native-glass-window) · [Transparent overlay](#transparent-overlay)
+  - **Size and placement** [Fixed-size window](#fixed-size-window) · [Window on a second display](#window-on-a-second-display)
+  - **Initial state** [Maximized window](#maximized-window) · [Fullscreen window](#fullscreen-window) · [Hidden window](#hidden-window)
+- **Adjust the layout** [Position, size and scale](#position-size-and-scale) · [Resize policy and live resize](#resize-policy-and-live-resize) · [Title and draggable area](#title-and-draggable-area)
+- **Manage displays** [Enumerate displays](#enumerate-displays) · [Choose a display and enter fullscreen](#choose-a-display-and-enter-fullscreen)
+- **Control window state** [Visibility and focus](#visibility-and-focus) · [Minimize, maximize and restore](#minimize-maximize-and-restore)
+- **Manage interaction** [Float a panel without taking focus](#float-a-panel-without-taking-focus) · [Toggle stacking and click-through at runtime](#toggle-stacking-and-click-through-at-runtime) · [Keep a transparent window interactive](#keep-a-transparent-window-interactive)
+- **Customize the background** [Transparency and background colors](#transparency-and-background-colors) · [Query backdrop support](#query-backdrop-support) · [Configure the native backdrop](#configure-the-native-backdrop)
+- **Use native APIs** [Get the native window handle](#get-the-native-window-handle)
+- **Close and clean up** [Request window closure](#request-window-closure) · [Destroy a window](#destroy-a-window)
+
+### User input
+
+- **Event queue** [Set capacity and count dropped events](#read-the-event-queue) · [Read dropped file paths](#event-types-and-fields)
+- **Keys and buttons** [Detect press, hold and release](#keys-and-mouse-buttons) · [Quit with Escape and draw while pressed](#exit-with-escape-or-draw-while-pressed)
+- **Pointer and scrolling** [Detect pointer exit](#read-the-input-snapshot) · [Query the live pointer](#query-the-live-pointer) · [Move the dot by scrolling](#pointer-and-scrolling) · [Change, hide or lock the cursor](#set-the-cursor-shape-and-mode)
+- **Text and clipboard** [Read committed text](#read-committed-text) · [Copy and paste](#read-and-write-clipboard-text)
+- **Input devices** [Check input support](#check-input-capabilities) · [Track touches and gestures](#track-touch-contacts-and-gestures) · [Read gamepad sticks and buttons](#gamepad-input)
+
+### Frames and drawing
+
+- **Frame submission** [Disable vertical sync](#disable-vertical-sync) · [Submit a full frame](#submit-a-frame-with-render) · [Clear a region or cancel a frame](#frame-size-clearing-and-cancellation) · [Handle frame results and retries](#handle-frame-results)
+- **Redraw and readback** [Set the background and redraw region](#set-the-background-or-redraw-a-region) · [Redraw the dot’s old and new bounds](#partial-redraw) · [Save a screenshot](#read-window-pixels) · [Read draw and presentation counters](#read-draw-and-presentation-counters)
+- **Coordinates** [Work with logical and pixel regions](#points-rectangles-and-pixels) · [Map the pointer to local space](#affine-transforms) · [Convert world and screen coordinates](#world-and-screen-coordinates)
+- **Hit testing** [Test intersections](#test-intersections) · [Recolor the dot on hover](#change-the-dot-color-and-react-to-hovering)
+- **Shapes and curves** [Draw shapes and outlines](#shapes-and-outlines) · [Draw a triangle mesh](#triangle-meshes) · [Draw a Bézier curve](#draw-cubic-bézier-curves) · [Evaluate a point on the curve](#evaluate-a-cubic-bézier-curve)
+- **Color and blending** [Define colors and use the palette](#colors-and-palettes) · [Set blending for one shape](#blend-modes)
+- **Transforms and clipping** [Save and restore local transforms](#transform-stack) · [Clip a ring to a panel](#draw-a-ring-and-clip-it-to-a-panel) · [Nest clip regions](#scissor-rectangles)
+
+### Fonts and typography
+
+- **Font setup** [Configure the default font and atlas](#configure-the-default-font) · [Load and share a font](#load-and-share-a-font) · [Select a face and size](#select-a-face-and-size)
+- **Glyphs and layout** [Cache and remove glyphs](#cache-and-remove-glyphs) · [Draw a UTF-8 label](#draw-utf-8-text-beside-the-dot) · [Measure and center text vertically](#measure-text-with-measuretext) · [Center lines and adjust spacing](#draw-cached-text)
+
+### Images and graphics resources
+
+- **Images** [Display an image file](#load-a-file-and-show-it-under-the-dot) · [Decode from memory](#load-and-decode-images) · [Decode in the background and upload](#decode-images-in-the-background) · [Crop, resize and save a PNG](#crop-resize-and-save-png)
+- **Shared devices** [Open a preview on the same device](#open-a-preview-on-the-same-gpu-device) · [Keep the device across window replacement](#obtain-and-share-a-device) · [Check ownership and sampling access](#check-ownership-and-sampling-access) · [Measure uploads](#read-upload-counters)
+- **Texture updates** [Upload RGBA8 pixels and generate mipmaps](#create-and-upload-textures) · [Update a texture region](#update-texture-pixels) · [Keep a read-only view](#use-texture-views)
+- **Texture drawing** [Crop, rotate and sample a texture](#texture-sampling) · [Draw a nine-patch panel](#nine-patch-panels)
+- **Offscreen textures** [Cache a background and export a PNG](#cache-a-background-or-export-a-png) · [Render once and reuse the result](#rendertexture-offscreen-targets) · [Read pixels from textures or views](#read-pixels-from-textures-and-views)
+
+### Shaders and effects
+
+- **Shader setup** [Compile or load a shader](#compile-and-load-shaders) · [Choose an entry format](#select-a-shader-format) · [Pass parameters and textures](#set-parameters-and-texture-inputs)
+- **Shader drawing** [Draw a GLSL gradient](#draw-a-glsl-gradient-behind-the-dot) · [Blend two textures](#draw-with-a-shader) · [Use raylib or Shadertoy effects](#use-a-raylib-or-shadertoy-effect) · [Customize vertex and fragment processing](#write-a-native-canvas-shader)
+
+### Sound and music
+
+- **Sounds and mixing** [Play a sound on click](#play-a-sound-on-a-click) · [Mix music and sound effects](#load-and-mix-sounds)
+- **Playback controls** [Pause, seek and stop](#control-playback)
+
+### Build and troubleshooting
+
+- **Build and version** [Select Vulkan linkage on macOS](#platform-dependencies) · [Check the minimum version](#check-the-library-version) · [Show the version in the title bar](#show-the-library-version-in-the-title)
+- **Exceptions** [Report startup and drawing errors](#report-startup-and-rendering-failures) · [Handle invalid arguments](#recognize-library-exceptions) · [Continue after an image fails to load](#identify-specific-failures)
+- **Diagnostics and recovery** [Log diagnostics and native error codes](#read-diagnostics-and-native-codes) · [Rebuild resources after device loss](#recover-from-device-loss)
+
+## Adapt the example
+
+On the main thread, `Application` and `Window` can be created independently. They share the native runtime. Here `main` calls `app.Run` once. Each iteration calls `PumpEvents()` and checks the outer callback’s return value. Returning `true` starts another iteration. Returning `false` hands control back to `main`. The inner callback, `draw`, runs when `Render` needs to record commands.
+
+When combining changes, keep a single event loop and combine the variables in the capture list of `draw`.
+
+Create long-lived resources before `app.Run`. Read input and update state once per iteration. Record drawing commands inside `draw`. Check `FrameResult` and wait outside `Render`. In the tables below, signatures omit the enclosing type and the `vk_window_lib` namespace.
+
+Each section starts from [Your first window](#your-first-window) unless it names a different starting point. For changes before window construction, replace `vk_window_lib::Window window;` with the two lines below and insert the options between them. Paths are relative to the program’s working directory. Place additional standard headers before project headers.
+
+```cpp
+vk_window_lib::Window::Options options;
+vk_window_lib::Window window(options);
+```
 
 ## Application and event loop
+
+### Animate the dot while the mouse is still
+
+Make the radius oscillate between 6 and 14 logical points. Add `#include <cmath>` above `<functional>`. After the line that declares `pointer`, compute a radius from the application clock.
+
+```cpp
+const float radius = 10.0f + 4.0f * static_cast<float>(std::sin(vk_window_lib::Application::Now() * 3.0));
+```
+
+Change the capture to `[&pointer, radius]` and replace `10` in `DrawCircle` with `radius`. Replace the entire final `if` / `else` wait block with the line below. Keep `return true;`.
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+The timeout wakes the loop after roughly 16.67 ms even without input. Events can wake it earlier, and drawing also takes time. The clock keeps the animation speed independent of the number of redraws. [Animated shader](examples/gradient.md)
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
 
 Use `Application` for the event loop, clock, displays and clipboard. It also publishes [gamepad snapshots](#gamepad-input) for all windows.
 
 [application.hpp](../../include/vk_window_lib/application.hpp)
 
 ### Ownership and threads
+
+**Edit the example** · To query displays without opening a window, keep only the application in main. For an offscreen-only program, a [hidden window](#hidden-window) can acquire the runtime on its own.
+
+Replace the body of main
+
+```cpp
+vk_window_lib::Application app;
+if (!app.GetPrimaryDisplay()) return 1;
+
+return 0;
+```
+
+**Reference**
 
 Create, use and destroy `Application` and `Window` on the main thread. `Application::Wake` can also be called by a worker. Neither owner can be copied or moved. If a native callback requests closure, wait until dispatch returns to destroy the window.
 
@@ -47,6 +201,33 @@ Create, use and destroy `Application` and `Window` on the main thread. `Applicat
 
 ### Run the event loop
 
+**Edit the example** · To integrate an existing main loop, replace the entire Run call with this loop. Pump once for all windows. A worker can call `vk_window_lib::Application::Wake();` after publishing data to wake a waiting loop.
+
+Replace the entire app.Run call
+
+```cpp
+while (true)
+{
+    app.PumpEvents();
+    vk_window_lib::Input& input = window.GetInput();
+    while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
+    {
+        if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return 0;
+    }
+
+    const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+    const vk_window_lib::FrameResult result = window.GetCanvas().Render([pointer](vk_window_lib::Frame& frame) {
+        frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+    });
+
+    if (result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+    else app.WaitEvents(1.0 / 60.0);
+}
+```
+
+**Reference**
+
 `Application::Run` calls `PumpEvents()` before each iteration. For a custom loop, call `PumpEvents()` once per iteration yourself. Closing the last window does not end `Run` automatically. Return `false` from the loop callback to stop.
 
 | `Application` member | Behavior |
@@ -61,30 +242,56 @@ Pump or wait between drawing callbacks. Calling either operation inside `Render`
 
 ### Measure elapsed time
 
+**Edit the example** · Measure the interval between updates, including time spent waiting. Use elapsed seconds for motion. For continuous updates use the timed wait from the animation example.
+
+Additional headers · `<string>`
+
+Before `app.Run`
+
+```cpp
+double previous = vk_window_lib::Application::Now();
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+const double now = vk_window_lib::Application::Now();
+const double elapsed = now - previous;
+previous = now;
+window.SetTitle(std::to_string(elapsed) + " s");
+```
+
+**Reference**
+
 For frame timing, subtract the previous value of `Application::Now()` from the current one.
 
 | `Application` member | Behavior |
 | --- | --- |
 | `static double Now()` | Reads the GLFW clock in seconds while the runtime is initialized. Subtract two readings to measure an interval. Calling before initialization raises `WindowError`. |
 
-### Enumerate displays
-
-To move a window to a particular monitor, pass its index in `GetDisplays()` to `Window::SetDisplay`.
-
-| `Application` member | Behavior |
-| --- | --- |
-| `std::optional<Application::Display> GetPrimaryDisplay() const` | Returns the first display or `std::nullopt` when the list is empty. Native query failures raise `WindowError`. |
-| `std::vector<Application::Display> GetDisplays() const` | Returns an owned snapshot of connected displays, primary first. Refresh the list before using an index after a topology change. |
-
-| `Application::Display` field and default | Behavior |
-| --- | --- |
-| `std::string name` | UTF-8 display name. |
-| `Rect bounds` | Entire display in desktop logical coordinates. |
-| `Rect work_area` | Usable desktop rectangle in the same coordinates. `Window::SetDisplay` centers the window here. |
-| `Point scale` | Horizontal and vertical content scale factors. |
-| `std::optional<int> refresh_rate{}` | Current refresh rate in hertz, empty if unknown. |
-
 ### Read and write clipboard text
+
+**Edit the example** · Use Ctrl+C or Command+C to copy a label. Paste it into the title with Ctrl+V or Command+V. Ignore key repeats.
+
+Additional headers · `<string>`
+
+Inside while, after the close check
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::KeyPress && !event->repeat && (event->control || event->super))
+{
+    if (event->key == vk_window_lib::Input::Key::C) app.SetClipboardText("Pointer");
+
+    if (event->key == vk_window_lib::Input::Key::V)
+    {
+        const std::optional<std::string> text = app.GetClipboardText();
+
+        if (text) window.SetTitle(*text);
+    }
+}
+```
+
+**Reference**
 
 For a paste command, read the clipboard through `Application` on the main thread. An empty string means text is available and contains zero characters. An empty optional means the clipboard has no text.
 
@@ -97,19 +304,34 @@ Native clipboard failures raise `WindowError`.
 
 ## Window management
 
-Each window owns its canvas and input and can share its graphics device with other windows. [`GetCanvas()`](#frame-submission-and-redraw) · [`GetInput()`](#input) · [`GetDevice()`](#obtain-and-share-a-device)
+[Task index](#task-index) · [Your first window](#your-first-window)
 
-[window.hpp](../../include/vk_window_lib/window.hpp)
+[`GetCanvas()`](#frame-submission-and-redraw) · [`GetInput()`](#input) · [`GetDevice()`](#obtain-and-share-a-device) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
-### Create a window
+### Create a standard window
 
-Construct `Window` with no arguments for the defaults, or pass `Window::Options` to choose the initial settings. The window owns its `Canvas` and `Input`. References borrowed from the window expire when it is destroyed.
+In `main`, declare `vk_window_lib::Window window;` to open a window with the defaults. To customize its title or size, fill in `Window::Options` before passing it to the constructor.
+
+#### Set the initial title and size
+
+**Start with a 960 × 540 window.** Replace `vk_window_lib::Window window;` with this block. Set any additional options before the constructor call.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.title = "Pointer preview";
+options.width = 960;
+options.height = 540;
+vk_window_lib::Window window(options);
+```
+
+**Reference**
+
+Each window owns its canvas and input object. Borrowed references expire when the window is destroyed. Multiple windows can share a graphics device.
 
 | `Window` member | Behavior |
 | --- | --- |
 | `Window()` | Creates a window with default `Options`. |
 | `explicit Window(const Options& options)` | Validates options and creates native and drawing resources. Invalid options raise `UsageError` subclasses. |
-| `~Window()` | Releases drawing resources before the native window. Destruction during its drawing callback or native dispatch or on a different thread terminates the process. |
 | `Canvas& GetCanvas() noexcept`<br>`const Canvas& GetCanvas() const noexcept` | Borrows the window’s drawing interface. The const overload returns `const Canvas&`. |
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | Borrows the window’s input interface. The const overload returns `const Input&`. |
 | `GraphicsDevice GetDevice() const` | Returns a shared handle to the graphics device that owns this window’s GPU resources. |
@@ -118,7 +340,7 @@ Construct `Window` with no arguments for the defaults, or pass `Window::Options`
 
 Operations marked idle require the window’s `Render` callback to have returned, even after `Cancel()`. Operations marked windowed require fullscreen to be off. Violating either condition raises `StateError`.
 
-### Set initial window options
+#### Window options and defaults
 
 Set the fields you need in `Window::Options` and pass it to the constructor. The remaining fields keep the defaults below.
 
@@ -151,7 +373,168 @@ Set the fields you need in `Window::Options` and pass it to the constructor. The
 
 For `Window::Options::font`, see [Configure the default font](#configure-the-default-font).
 
+### Create special-purpose windows
+
+Each of the nine examples starts from [Your first window](#your-first-window). Replace `vk_window_lib::Window window;` with the corresponding block unless you are adding an overlay or rendering to a hidden window.
+
+#### Borderless window
+
+Remove the title bar, system buttons and shadow while keeping mouse and keyboard input.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.decorated = false;
+options.shadow = false;
+vk_window_lib::Window window(options);
+```
+
+Add an Escape shortcut after `GetInput()` and before the `while` loop.
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Escape).pressed) window.RequestClose();
+```
+
+#### Custom title bar
+
+Extend drawing behind the title bar and keep the system buttons. The drag region starts 100 logical points from the left and measures 400 × 32 points. [Update it on resize](#title-and-draggable-area).
+
+```cpp
+vk_window_lib::Window::Options options;
+options.full_size_content = true;
+options.title_visible = false;
+options.titlebar_transparent = true;
+options.titlebar_region = {100, 0, 400, 32};
+vk_window_lib::Window window(options);
+```
+
+#### Native glass window
+
+Enable transparency and request the system glass material. Keep the default transparent clear color so the backdrop remains visible. Appearance depends on [platform support](#query-backdrop-support).
+
+```cpp
+vk_window_lib::Window::Options options;
+options.transparent = true;
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+vk_window_lib::Window window(options);
+```
+
+#### Transparent overlay
+
+Keep the main window and add a second window before `app.Run`. It displays a stationary blue dot above ordinary windows and passes clicks through. Closing the main window exits both.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.decorated = false;
+options.shadow = false;
+options.transparent = true;
+options.floating = true;
+options.focus_on_show = false;
+options.mouse_passthrough = true;
+vk_window_lib::Window overlay(options);
+```
+
+Draw the overlay after the original `Render(draw)` call and before waiting for events. Use a timed wait if either window needs a retry.
+
+```cpp
+const vk_window_lib::FrameResult overlay_result = overlay.GetCanvas().Render([](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({80, 60}, 10, vk_window_lib::color_blue);
+});
+```
+
+Replace the existing wait branches with the following lines and keep `return true;`.
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted && overlay_result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+else app.WaitEvents(1.0 / 60.0);
+```
+
+#### Fixed-size window
+
+Keep the content area at 640 × 360 logical points. Disable edge resizing and fullscreen and set matching minimum and maximum sizes. To disable only edge resizing, set just `options.resizable = false;`.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.width = 640;
+options.height = 360;
+options.resizable = false;
+options.allow_fullscreen = false;
+options.size_limits.minimum = vk_window_lib::Window::SizeLimits::Extent{640, 360};
+options.size_limits.maximum = vk_window_lib::Window::SizeLimits::Extent{640, 360};
+vk_window_lib::Window window(options);
+```
+
+#### Window on a second display
+
+Start hidden, center the window in the second display’s work area and show it in windowed mode. With one display, just show the window.
+
+```cpp
+vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+
+if (app.GetDisplays().size() > 1) window.SetDisplay(1);
+
+window.Show();
+```
+
+#### Maximized window
+
+Keep the default `resizable = true` so the window can start maximized and the user can restore it with the system controls.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.maximized = true;
+vk_window_lib::Window window(options);
+```
+
+#### Fullscreen window
+
+Select a display after construction, then enter fullscreen. With only one display, stay on the current screen. Add the [F11 toggle](#choose-a-display-and-enter-fullscreen) to leave fullscreen.
+
+```cpp
+vk_window_lib::Window window;
+
+if (app.GetDisplays().size() > 1) window.SetDisplay(1);
+
+window.SetFullscreen(true);
+```
+
+#### Hidden window
+
+Replace the entire body of `main`. The window supplies a device and canvas. Draw the dot into an offscreen texture, [export a PNG](examples/readback.md) and exit. This replaces any existing `layer.png` in the working directory.
+
+```cpp
+vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
+const float side = 256.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+
+layer.ReadPixels().SavePng("layer.png");
+return 0;
+```
+
 ### Position, size and scale
+
+**Edit the example** · Move and resize the content area in logical points. Inspect the actual position, logical size, physical framebuffer size and scale together.
+
+Additional headers · `<cstdio>`
+
+Before `app.Run`
+
+```cpp
+window.Move(80, 60);
+window.Resize(960, 540);
+const vk_window_lib::Point origin = window.GetPosition();
+const vk_window_lib::Size size = window.GetSize();
+const vk_window_lib::PixelSize pixels = window.GetFramebufferSize();
+std::printf("%.0f,%.0f  %.0fx%.0f  %dx%d  %.2fx\n", origin.x, origin.y, size.width, size.height,
+            pixels.width, pixels.height, window.GetDisplayScale());
+```
+
+**Reference**
 
 `Move` positions the top left of the content area on the screen. `Resize` sets its width and height in logical points. Use `GetFramebufferSize()` when you need physical pixel dimensions.
 
@@ -169,6 +552,31 @@ For `Window::Options::font`, see [Configure the default font](#configure-the-def
 On Windows, client coordinates use the current window DPI divided by 96. For example, 800 logical points correspond to 1200 framebuffer pixels at 150%. Screen coordinates use the primary monitor scale across the virtual desktop so that `Move`, `GetPosition` and move notifications use one continuous coordinate system. A maximized Win32 window remains windowed. Call `SetFullscreen(true)` to enter fullscreen.
 
 ### Resize policy and live resize
+
+**Edit the example** · Redraw during native resizing, including when the main loop is waiting. The next normal frame retries an unavailable draw. Clear the callback with `window.SetLiveResizeCallback({});` when it is no longer needed.
+
+Additional headers · `<string>`
+
+Before `app.Run`
+
+```cpp
+window.SetResizable(true);
+window.SetSizeLimits({.minimum = {vk_window_lib::Window::SizeLimits::Extent{480, 270}}, .maximum = {{1600, 900}}});
+const vk_window_lib::Window::SizeLimits limits = window.GetSizeLimits();
+
+if (limits.minimum) window.SetTitle("Minimum width " + std::to_string(limits.minimum->width));
+
+window.SetLiveResizeCallback([&window] {
+    const vk_window_lib::Point point = window.GetInput().QueryMousePositionNow();
+    const vk_window_lib::FrameResult resized = window.GetCanvas().Render([point](vk_window_lib::Frame& frame) {
+        frame.DrawCircle(point, 10, vk_window_lib::color_blue);
+    });
+
+    if (resized != vk_window_lib::FrameResult::Submitted) vk_window_lib::Application::Wake();
+});
+```
+
+**Reference**
 
 Use `SetSizeLimits` to constrain the content area. To redraw while the user drags a window edge, register a live resize callback.
 
@@ -195,9 +603,80 @@ Passing empty limits clears both bounds.
 
 Example · [Constrain the window size](examples/size-limits.md)
 
+### Title and draggable area
+
+**Edit the example** · Start with the [custom title bar](#custom-title-bar). On resize, reserve 100 logical points on each side and make the middle draggable. To hide the native buttons, set `options.window_controls_visible = false;` before construction and provide another way to close the window.
+
+Additional headers · `<algorithm>`
+
+Inside while, after the close check
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::Resized)
+{
+    vk_window_lib::Rect drag = window.GetTitlebarRegion();
+    drag.w = std::max(0.0f, event->size.width - 200);
+    window.SetTitlebarRegion(drag);
+}
+```
+
+**Reference**
+
+For a custom title bar, pass the draggable part of the content area to `SetTitlebarRegion`. The system handles native dragging and title-bar double clicks inside that rectangle.
+
+Update this rectangle when the layout changes.
+
+| `Window` member | Behavior |
+| --- | --- |
+| `void SetTitle(std::string_view title)` | Copies the system title. Raises `ArgumentError` on embedded NUL. |
+| `void SetTitlebarRegion(Rect region)` | Updates the custom title bar hit region in logical content coordinates for native dragging and title bar double-click actions. A zero extent disables it. Negative extents or nonfinite bounds raise `ArgumentError`. |
+| `Rect GetTitlebarRegion() const` | Returns the current custom title bar hit region. |
+
+### Enumerate displays
+
+**Edit the example** · Give the window the name of its current monitor. Read a fresh list when the monitor configuration changes.
+
+Additional headers · `<cstddef>`, `<vector>`
+
+Before `app.Run`
+
+```cpp
+const std::vector<vk_window_lib::Application::Display> displays = app.GetDisplays();
+const std::size_t index = window.GetDisplayIndex();
+
+if (index < displays.size()) window.SetTitle(displays[index].name);
+```
+
+**Reference**
+
+To move a window to a particular monitor, pass its index in `GetDisplays()` to `Window::SetDisplay`.
+
+| `Application` member | Behavior |
+| --- | --- |
+| `std::optional<Application::Display> GetPrimaryDisplay() const` | Returns the first display or `std::nullopt` when the list is empty. Native query failures raise `WindowError`. |
+| `std::vector<Application::Display> GetDisplays() const` | Returns an owned snapshot of connected displays, primary first. Refresh the list before using an index after a topology change. |
+
+| `Application::Display` field and default | Behavior |
+| --- | --- |
+| `std::string name` | UTF-8 display name. |
+| `Rect bounds` | Entire display in desktop logical coordinates. |
+| `Rect work_area` | Usable desktop rectangle in the same coordinates. `Window::SetDisplay` centers the window here. |
+| `Point scale` | Horizontal and vertical content scale factors. |
+| `std::optional<int> refresh_rate{}` | Current refresh rate in hertz, empty if unknown. |
+
 ### Choose a display and enter fullscreen
 
-To open a window fullscreen on a particular display, first choose an index from `application.GetDisplays()`. Call `window.SetDisplay(index)` while windowed, then `window.SetFullscreen(true)`. Refresh the display list after a monitor is connected or disconnected.
+**Edit the example** · Press F11 to toggle fullscreen on the current display. For another monitor, start with [Window on a second display](#window-on-a-second-display). On macOS, wait for the transition to finish before toggling again.
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F11).pressed) window.SetFullscreen(!window.IsFullscreen());
+```
+
+**Reference**
+
+Call `SetDisplay` only in windowed mode. If already fullscreen, exit fullscreen and wait for the transition to finish before moving the window. Refresh the display list after connecting or disconnecting a monitor.
 
 | `Window` member | Behavior |
 | --- | --- |
@@ -209,6 +688,47 @@ To open a window fullscreen on a particular display, first choose an index from 
 Windows uses the current display mode and restores the window placement on exit. On macOS the system animates the transition to a fullscreen Space. Continue pumping events and check `IsFullscreen()` before requesting another transition or moving or resizing the window.
 
 ### Visibility and focus
+
+**Edit the example** · Show the main window without activation. With the main window focused, F4 opens or hides a second panel and F5 focuses it. Closing the panel hides it for reuse.
+
+Before window construction, set these [`options` fields](#adapt-the-example)
+
+```cpp
+options.visible = false;
+```
+
+Before `app.Run`
+
+```cpp
+window.ShowWithoutActivating();
+
+if (window.IsVisible() && !window.IsFocused()) window.RequestAttention();
+
+vk_window_lib::Window::Options panelOptions;
+panelOptions.visible = false;
+vk_window_lib::Window panel(panelOptions);
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+if (keys.GetState(vk_window_lib::Input::Key::F4).pressed)
+{
+    if (panel.IsVisible()) panel.Hide();
+
+    else panel.Show();
+}
+
+if (panel.IsVisible() && keys.GetState(vk_window_lib::Input::Key::F5).pressed) panel.Focus();
+
+while (const std::optional<vk_window_lib::Input::Event> panelEvent = panel.GetInput().NextEvent())
+{
+    if (panelEvent->type == vk_window_lib::Input::Event::Type::CloseRequested) panel.Hide();
+}
+```
+
+**Reference**
 
 Call `ShowWithoutActivating()` to show a tool window without taking keyboard focus. A later `Focus()` can activate it while it is visible.
 
@@ -224,6 +744,23 @@ Call `ShowWithoutActivating()` to show a tool window without taking keyboard foc
 
 ### Minimize, maximize and restore
 
+**Edit the example** · Use F6 to minimize and F7 to switch between maximized and normal size. Restore a minimized window from the system UI or another window.
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F6).pressed) window.Minimize();
+
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F7).pressed && !window.IsFullscreen())
+{
+    if (window.IsMaximized() || window.IsMinimized()) window.Restore();
+
+    else if (window.IsResizable()) window.Maximize();
+}
+```
+
+**Reference**
+
 Call `Minimize`, `Maximize` or `Restore` after the drawing callback returns. To maximize, the window must also be resizable and in windowed mode.
 
 | `Window` member | Behavior |
@@ -236,7 +773,40 @@ Call `Minimize`, `Maximize` or `Restore` after the drawing callback returns. To 
 
 ### Window level and mouse passthrough
 
-For a floating overlay that passes clicks to the window underneath, enable both `SetFloating(true)` and `SetMousePassthrough(true)`.
+#### Float a panel without taking focus
+
+Create the panel before `app.Run`. Set `floating` to keep it above ordinary windows and `focus_on_show = false` to leave focus with the main window.
+
+```cpp
+vk_window_lib::Window::Options panelOptions;
+panelOptions.title = "Overlay";
+panelOptions.floating = true;
+panelOptions.focus_on_show = false;
+panelOptions.width = 240;
+panelOptions.height = 120;
+vk_window_lib::Window panel(panelOptions);
+```
+
+#### Toggle stacking and click-through at runtime
+
+Start with the [floating panel](#window-level-and-mouse-passthrough) above. In the main window, F8 toggles its stacking level and F10 toggles click-through on the panel. Insert this code after draining the main window’s event queue and before declaring `pointer`.
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+
+if (keys.GetState(vk_window_lib::Input::Key::F8).pressed) window.SetFloating(!window.IsFloating());
+
+if (keys.GetState(vk_window_lib::Input::Key::F10).pressed) panel.SetMousePassthrough(!panel.IsMousePassthrough());
+
+while (const std::optional<vk_window_lib::Input::Event> panelEvent = panel.GetInput().NextEvent())
+{
+    if (panelEvent->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+}
+```
+
+**Reference**
+
+For click-through from startup, see [Transparent overlay](#transparent-overlay).
 
 | `Window` member | Behavior |
 | --- | --- |
@@ -245,19 +815,29 @@ For a floating overlay that passes clicks to the window underneath, enable both 
 | `void SetMousePassthrough(bool enabled)` | Chooses whether pointer input reaches the windows below. |
 | `bool IsMousePassthrough() const` | Reports whether pointer input passes through the window. |
 
-### Title and draggable area
+### Keep a transparent window interactive
 
-For a custom title bar, pass the draggable part of the content area to `SetTitlebarRegion`. The system handles native dragging and title-bar double clicks inside that rectangle.
-
-Update this rectangle when the layout changes.
-
-| `Window` member | Behavior |
-| --- | --- |
-| `void SetTitle(std::string_view title)` | Copies the system title. Raises `ArgumentError` on embedded NUL. |
-| `void SetTitlebarRegion(Rect region)` | Updates the custom title bar hit region in logical content coordinates for native dragging and title bar double-click actions. A zero extent disables it. Negative extents or nonfinite bounds raise `ArgumentError`. |
-| `Rect GetTitlebarRegion() const` | Returns the current custom title bar hit region. |
+Start with the [borderless window](#borderless-window). Add `options.transparent = true;` before construction and keep the default `mouse_passthrough = false` and the Escape shortcut. The dot still follows the pointer and the window receives clicks. To pass clicks to the window underneath, use the [transparent overlay](#transparent-overlay).
 
 ### Transparency and background colors
+
+**Edit the example** · Use a transparent window and leave the native material disabled. This request uses the window default. Set request.background to `vk_window_lib::color_transparent` to force a clear background. An opaque full-window rectangle would hide the desktop.
+
+Before window construction, set these [`options` fields](#adapt-the-example)
+
+```cpp
+options.transparent = true;
+```
+
+Replace the result declaration
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+request.background = window.GetDefaultBackground();
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+```
+
+**Reference**
 
 An ordinary window shows its native background before the first frame. Setting `transparent = true` gives it a clear native background.
 
@@ -267,7 +847,70 @@ For a clear overlay, set `transparent = true` and leave the backdrop at its defa
 
 If the native composition path is unavailable at startup, the library falls back to the Vulkan window surface. That surface must support `PRE_MULTIPLIED` or `INHERIT` for a transparent window. Missing transparent presentation support raises `SurfaceError` during window creation or frame acquisition.
 
+### Query backdrop support
+
+**Edit the example** · Start with the [native glass window](#native-glass-window). Apply only the settings exposed by the selected backend. For an AppKit material such as Sidebar, use the same check for within_window, state and emphasized.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Window::BackdropSupport support = window.GetBackdropSupport();
+vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
+
+if (support.corner_radius) backdrop.corner_radius = 16;
+
+if (support.clear_glass) backdrop.clear_glass = true;
+
+if (support.tint) backdrop.tint = vk_window_lib::color_blue_100;
+
+if (support.interactive) backdrop.interactive = true;
+
+window.SetBackdrop(backdrop);
+```
+
+**Reference**
+
+`Window::BackdropSupport::effect` identifies the selected implementation. Each boolean reports whether it can apply the corresponding `Backdrop` field, even if the requested value is false. Accessibility or power settings can suppress the visible effect.
+
+| `Window` member | Behavior |
+| --- | --- |
+| `BackdropSupport GetBackdropSupport() const` | Reports the selected native `effect` and a support flag for each of the seven other backdrop fields. |
+
+| `Window::BackdropSupport::Effect` | Supported fields (all other flags are false) |
+| --- | --- |
+| `None` | Default. No material or supported fields. |
+| `VisualEffect` | AppKit supports `within_window`, `state`, `emphasized` and `corner_radius`. |
+| `LiquidGlass` | Supports `corner_radius`, `clear_glass` and `tint`. `interactive` requires macOS 27 or later and a supporting SDK. |
+| `Mica`, `DesktopAcrylic` | Windows DWM controls both effects. All seven flags are false. |
+
+On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
+
 ### Configure the native backdrop
+
+**Edit the example** · Switch the native material on and off with F9. Transparency must be enabled at construction.
+
+Before window construction, set these [`options` fields](#adapt-the-example)
+
+```cpp
+options.transparent = true;
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F9).pressed)
+{
+    vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
+
+    if (backdrop.material == vk_window_lib::Window::Backdrop::Material::None) backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+
+    else backdrop.material = vk_window_lib::Window::Backdrop::Material::None;
+
+    window.SetBackdrop(backdrop);
+}
+```
+
+**Reference**
 
 At window construction, set `transparent = true` to allow a native material behind the content. `Window::Options::backdrop` sets the initial material. The methods below change it on an existing window.
 
@@ -304,24 +947,30 @@ At window construction, set `transparent = true` to allow a native material behi
 | `Inactive` | Forces inactive appearance. |
 | `Count` | Enum range sentinel. Passing it as a state raises `ArgumentError`. |
 
-### Query backdrop support
+### Get the native window handle
 
-`Window::BackdropSupport::effect` identifies the selected implementation. Each boolean reports whether it can apply the corresponding `Backdrop` field, even if the requested value is false. Accessibility or power settings can suppress the visible effect.
+**Edit the example** · For native interop, borrow the platform handle after constructing the window. Never free it or keep it beyond the window’s lifetime.
 
-| `Window` member | Behavior |
-| --- | --- |
-| `BackdropSupport GetBackdropSupport() const` | Reports the selected native `effect` and a support flag for each of the seven other backdrop fields. |
+Additional headers · `<cstdio>`
 
-| `Window::BackdropSupport::Effect` | Supported fields (all other flags are false) |
-| --- | --- |
-| `None` | Default. No material or supported fields. |
-| `VisualEffect` | AppKit supports `within_window`, `state`, `emphasized` and `corner_radius`. |
-| `LiquidGlass` | Supports `corner_radius`, `clear_glass` and `tint`. `interactive` requires macOS 27 or later and a supporting SDK. |
-| `Mica`, `DesktopAcrylic` | Windows DWM controls both effects. All seven flags are false. |
+Before `app.Run`
 
-On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
+```cpp
+void* nativeWindow = window.GetNativeHandle();
+std::printf("Native window %p\n", nativeWindow);
+```
 
 ### Request window closure
+
+**Edit the example** · Route Escape through the same close handler as the system close button. Insert this before draining the queue so the loop can consume the request immediately.
+
+After GetInput, before while
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Escape).pressed) window.RequestClose();
+```
+
+**Reference**
 
 Handle `CloseRequested` in the target window’s event loop. The close button targets one window. The macOS Quit command (⌘Q) requests closure of every open window. The application decides which windows to close and whether its loop should end.
 
@@ -329,13 +978,71 @@ Handle `CloseRequested` in the target window’s event loop. The close button ta
 | --- | --- |
 | `void RequestClose()` | Requests closure and wakes the event loop. If the queue already ends in `CloseRequested`, that event covers both requests. The caller decides whether to hide or destroy the window. |
 
+### Destroy a window
+
+In [Your first window](#your-first-window), the callback returns `false` on `CloseRequested`, so `app.Run` returns. When `main` ends, the local variable `window` is destroyed before `app`. To keep the window for reuse, call `window.Hide()` when handling the request and keep the event loop running.
+
+| `Window` member | Behavior |
+| --- | --- |
+| `~Window()` | Releases drawing resources before the native window. Destruction during its drawing callback or native dispatch or on a different thread terminates the process. |
+
 ## Input
+
+### Exit with Escape or draw while pressed
+
+**Exit with Escape.** Insert this after the `while` block and before `pointer`. It runs even when the event queue was empty.
+
+```cpp
+const vk_window_lib::Input::Snapshot& snapshot = input.GetSnapshot();
+
+if (snapshot.GetState(vk_window_lib::Input::Key::Escape).pressed) return false;
+```
+
+**Draw only while the left button is down.** Keep the snapshot declaration above. Change `[&pointer]` to `[&pointer, &snapshot]` and replace the line inside `draw`.
+
+```cpp
+if (snapshot.GetState(vk_window_lib::Input::MouseButton::Left).down) frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+Use `.pressed` for a new press and `.down` for a held button. For the exact location of each click, handle `MousePress` inside `while` and use `event->position`. [Complete example](examples/pointer.md)
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
 
 Each window has an event queue and an input snapshot. Read the queue when the order of clicks, keystrokes or close requests matters. Read the snapshot to find out which controls are held during the current iteration.
 
 [application.hpp](../../include/vk_window_lib/application.hpp) · [input.hpp](../../include/vk_window_lib/input.hpp)
 
 ### Read the event queue
+
+**Edit the example** · Raise the queue capacity and report changes to the cumulative drop count. To reuse an event buffer, replace the optional loop with `vk_window_lib::Input::Event event;` and `while (input.NextEvent(event))`, then access fields with a dot.
+
+Additional headers · `<cstddef>`, `<cstdio>`
+
+Before window construction, set these [`options` fields](#adapt-the-example)
+
+```cpp
+options.event_queue_capacity = 8192;
+```
+
+Before `app.Run`
+
+```cpp
+std::size_t dropped = 0;
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetDroppedEventCount() != dropped)
+{
+    dropped = input.GetDroppedEventCount();
+    std::printf("Dropped %zu events\n", dropped);
+}
+```
+
+**Reference**
 
 `Input` is the noncopyable, nonmovable interface borrowed from `Window::GetInput()`. Native callbacks enqueue notifications during `Application::PumpEvents()`, `WaitEvents()` or window operations. `PumpEvents()` publishes a separate snapshot of keys, buttons, text, relative pointer motion and scroll for each window. Draining the queue does not consume the snapshot.
 
@@ -348,6 +1055,24 @@ Each window has an event queue and an input snapshot. Read the queue when the or
 Consecutive events of the same type coalesce before the capacity check. `PointerMove`, `Moved`, `Resized`, `FramebufferResized` and `ContentScaleChanged` keep the latest payload. Repeated `Refresh` or `CloseRequested` keeps one notification. Coalescing leaves the drop count unchanged.
 
 ### Event types and fields
+
+**Edit the example** · List all paths dropped on the window. Copy any path you want to keep after the current event expires. For position, scale, focus and refresh changes, select the payload by type using the table below.
+
+Additional headers · `<cstdio>`
+
+Inside while, after the close check
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::FilesDropped)
+{
+    for (const std::string& path : event->paths)
+    {
+        std::puts(path.c_str());
+    }
+}
+```
+
+**Reference**
 
 `Input::Event::type` selects the payload to read. A default-constructed `Input::Event` has type `None`.
 
@@ -369,7 +1094,7 @@ Consecutive events of the same type coalesce before the capacity check. `Pointer
 | `PointerMove` | `position` is the pointer location in content-area logical coordinates at the event. |
 | `MousePress`, `MouseRelease` | `button` identifies the button and `position` gives the location at the event. `shift`, `control`, `alt` and `super` record the modifiers at that event. Win32 routes caption clicks to the system. After a native drag in the custom title bar, the snapshot can report left-button release even if AppKit consumed the `MouseRelease` event. |
 | `Scroll` | `position` gives the event location. `scroll` holds the native-direction delta. `precise` true means logical points, false means wheel steps. |
-| `KeyPress`, `KeyRelease` | `key` identifies the physical key, `position` is the pointer location sampled when the key callback runs, and `shift`, `control`, `alt`, `super` hold the modifier flags. `repeat` marks a system auto-repeat press. |
+| `KeyPress`, `KeyRelease` | `key` identifies the physical key, `position` is the pointer location sampled when the key callback runs, and `shift`, `control`, `alt`, `super` hold the modifier flags. `repeat` marks a key press repeated by the system. |
 | `TextInput` | `codepoint` holds one committed Unicode code point. IME pre-edit text does not emit this event. |
 | `FocusGained`, `FocusLost` | The window gains or loses keyboard focus. Focus loss clears pending input state. |
 | `PointerEnter`, `PointerLeave` | The pointer crosses the content area boundary. |
@@ -387,6 +1112,46 @@ Consecutive events of the same type coalesce before the capacity check. `Pointer
 
 ### Track touch contacts and gestures
 
+**Edit the example** · Track active contacts independently on each surface. Apply magnification and rotation to a camera, then use the camera drawing example below.
+
+Additional headers · `<algorithm>`, `<cstdint>`, `<map>`, `<utility>`, `<vk_window_lib/scene2d.hpp>`
+
+Before `app.Run`
+
+```cpp
+std::map<std::pair<vk_window_lib::Input::TouchSurface, std::uint64_t>, vk_window_lib::Point> contacts;
+vk_window_lib::Camera2D camera;
+```
+
+Inside while, after the close check
+
+```cpp
+switch (event->type)
+{
+case vk_window_lib::Input::Event::Type::TouchBegan:
+case vk_window_lib::Input::Event::Type::TouchMoved:
+
+    contacts[{event->touch.surface, event->touch.id}] = event->touch.position;
+    break;
+
+case vk_window_lib::Input::Event::Type::TouchEnded:
+case vk_window_lib::Input::Event::Type::TouchCancelled:
+
+    contacts.erase({event->touch.surface, event->touch.id});
+    break;
+
+case vk_window_lib::Input::Event::Type::Magnify:
+
+    camera.zoom = std::clamp(camera.zoom * (1 + event->gesture_delta), 0.1f, 10.0f);
+    break;
+
+case vk_window_lib::Input::Event::Type::Rotate: camera.rotation_degrees -= event->gesture_delta; break;
+default: break;
+}
+```
+
+**Reference**
+
 Track a contact by the pair `(event.touch.surface, event.touch.id)` from `TouchBegan` through `TouchEnded` or `TouchCancelled`. Losing focus cancels the window’s active contacts. Hardware that produces only pointer or scroll events and gestures reserved by the OS may yield no touch events.
 
 `Input::TouchPoint` holds a `std::uint64_t id` (default 0), `TouchSurface surface` (default `Screen`) and `Point position` (default origin). Read `event.touch.position` for a contact and `event.position` for a gesture anchor.
@@ -402,6 +1167,22 @@ When the Windows precision touchpad APIs are available, the window registers for
 
 ### Read the input snapshot
 
+**Edit the example** · Hide the dot when the pointer leaves the content area. Keep submitting a frame so the previous dot is erased.
+
+After the event loop, before declaring pointer
+
+```cpp
+const bool hovered = input.GetSnapshot().IsHovered();
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &hovered]`
+
+```cpp
+if (hovered) frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+**Reference**
+
 After `PumpEvents()`, read the keyboard, pointer and committed text for this iteration from the same snapshot.
 
 | `Input` member | Behavior |
@@ -409,6 +1190,22 @@ After `PumpEvents()`, read the keyboard, pointer and committed text for this ite
 | `const Input::Snapshot& GetSnapshot() const` | Borrows the window’s latest snapshot on the main thread. Before the first pump it contains defaults. The next pump overwrites the same object. Copy it to preserve a round, including its text. |
 
 ### Keys and mouse buttons
+
+**Edit the example** · Use a single press to start a drag, down for continuous motion, and release to finish. Check modifiers and ignore key repeats in the event queue for shortcuts.
+
+After the event loop, before declaring pointer
+
+```cpp
+const vk_window_lib::ButtonState left = input.GetSnapshot().GetState(vk_window_lib::Input::MouseButton::Left);
+
+if (left.pressed) window.SetTitle("Pressed");
+
+if (left.down) window.SetTitle("Dragging");
+
+if (left.released) window.SetTitle("Released");
+```
+
+**Reference**
 
 Use `input.GetSnapshot().GetState(key).pressed` for a shortcut or `.down` for continuous movement. The same call accepts a mouse button.
 
@@ -438,6 +1235,30 @@ Use `input.GetSnapshot().GetState(key).pressed` for a shortcut or `.down` for co
 
 ### Pointer and scrolling
 
+**Edit the example** · Scroll the dot vertically. The example maps one wheel step to 32 logical points. Use GetMousePixelPosition for pixel picking and GetMouseDelta for relative motion.
+
+Additional headers · `<cstdio>`
+
+Before `app.Run`
+
+```cpp
+float scrollY = 0;
+```
+
+Replace the pointer declaration
+
+```cpp
+const vk_window_lib::Input::Snapshot& snapshot = input.GetSnapshot();
+const vk_window_lib::Point pixels = snapshot.GetMousePixelPosition();
+const vk_window_lib::Point delta = snapshot.GetMouseDelta();
+const vk_window_lib::Input::ScrollDelta scroll = snapshot.GetScrollDelta();
+std::printf("Pixel %.1f %.1f, motion %.1f %.1f, scale %.2f\n", pixels.x, pixels.y, delta.x, delta.y, snapshot.GetDisplayScale());
+scrollY += scroll.precise_points.y + 32.0f * scroll.wheel_steps.y;
+const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition() + vk_window_lib::Point{0, scrollY};
+```
+
+**Reference**
+
 Hit-test a click with `event.position`. For per-pump input, read the pointer, hover state, display scale and deltas from the same `input.GetSnapshot()`. Pointer positions use logical points from the content area’s top left. [Live pointer queries](#query-the-live-pointer)
 
 | `Input::Snapshot` member | Behavior |
@@ -455,6 +1276,18 @@ Example · [Draw at the pointer](examples/pointer.md)
 
 ### Query the live pointer
 
+**Edit the example** · Use a live pointer query during interactive resize. Keep snapshot reads for normal event handling so positions match the same input round.
+
+Replace the pointer declaration
+
+```cpp
+vk_window_lib::Point pointer{-100, -100};
+
+if (input.QueryHoveredNow()) pointer = input.QueryMousePositionNow();
+```
+
+**Reference**
+
 On the main thread, these calls query the native pointer immediately, including inside a live-resize callback. [Pointer state for the current event loop iteration](#pointer-and-scrolling)
 
 | `Input` member | Behavior |
@@ -463,6 +1296,27 @@ On the main thread, these calls query the native pointer immediately, including 
 | `bool QueryHoveredNow() const` | Queries whether the pointer currently hovers over the content area. |
 
 ### Set the cursor shape and mode
+
+**Edit the example** · Use a crosshair. Press F2 to toggle unbounded relative motion. Use Hidden instead of Locked to hide the cursor without locking it.
+
+Before `app.Run`
+
+```cpp
+window.GetInput().SetCursorShape(vk_window_lib::Input::CursorShape::Crosshair);
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F2).pressed)
+{
+    if (input.GetCursorMode() == vk_window_lib::Input::CursorMode::Normal) input.SetCursorMode(vk_window_lib::Input::CursorMode::Locked);
+
+    else input.SetCursorMode(vk_window_lib::Input::CursorMode::Normal);
+}
+```
+
+**Reference**
 
 Use `SetCursorShape` to show a text cursor over an editing area or a resize cursor over a divider. For unbounded relative movement, set the mode to `Locked` and read `input.GetSnapshot().GetMouseDelta()` each iteration.
 
@@ -476,6 +1330,29 @@ Use `SetCursorShape` to show a text cursor over an editing area or a resize curs
 
 ### Read committed text
 
+**Edit the example** · Append committed text to the title once per pump. To draw it, use this string in the text caching recipe.
+
+Additional headers · `<string>`, `<string_view>`
+
+Before `app.Run`
+
+```cpp
+std::string typed;
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+const std::string_view committed = input.GetSnapshot().GetTextInput();
+if (!committed.empty())
+{
+    typed.append(committed);
+    window.SetTitle(typed);
+}
+```
+
+**Reference**
+
 Append `input.GetSnapshot().GetTextInput()` once per event pump, for example in the `Application::Run` callback before drawing. A window can skip a draw or render more than once during one input round.
 
 | `Input::Snapshot` member | Behavior |
@@ -486,6 +1363,20 @@ In the `NextEvent()` loop that handles keys and clicks, read `event->codepoint` 
 
 ### Check input capabilities
 
+**Edit the example** · Check the backend before offering optional input controls. The result describes support, not whether a device is connected.
+
+Additional headers · `<cstdio>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Input& capabilities = window.GetInput();
+std::printf("Raw motion %d, trackpad %d, button 4 %d\n", capabilities.IsRawMouseMotionSupported(),
+            capabilities.IsTrackpadInputSupported(), capabilities.IsMouseButtonSupported(vk_window_lib::Input::MouseButton::Button4));
+```
+
+**Reference**
+
 Check which input features the platform and window support before enabling optional controls. These calls do not detect connected devices.
 
 | `Input` member | Behavior |
@@ -495,6 +1386,35 @@ Check which input features the platform and window support before enabling optio
 | `bool IsTrackpadInputSupported() const` | Reports whether the native trackpad observer is installed for this window. Hardware presence is independent. |
 
 ### Gamepad input
+
+**Edit the example** · Move the dot with the first mapped controller and exit on A. Poll periodically because gamepad changes alone may not wake a waiting window.
+
+Additional headers · `<span>`
+
+Replace the pointer declaration
+
+```cpp
+vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+const std::span<const vk_window_lib::Application::GamepadSnapshot> pads = app.GetGamepadSnapshots();
+if (!pads.empty())
+{
+    const vk_window_lib::Application::GamepadSnapshot& pad = pads.front();
+    const vk_window_lib::Application::GamepadButton exitButton = vk_window_lib::Application::GamepadButton::A;
+
+    if (pad.IsButtonMapped(exitButton) && pad.GetState(exitButton).pressed) return false;
+
+    pointer.x = 200 + 150 * pad.GetAxis(vk_window_lib::Application::GamepadAxis::LeftX);
+    pointer.y = 200 + 150 * pad.GetAxis(vk_window_lib::Application::GamepadAxis::LeftY);
+}
+```
+
+Replace both wait branches, keep return true
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+**Reference**
 
 `PumpEvents()` samples mapped gamepads once per round across all windows. If sampling fails, it reports the error and retains the previous list. Copy entries before the next pump or runtime destruction.
 
@@ -514,11 +1434,44 @@ Each `GamepadSnapshot` stores a slot `int id` and mapping name `std::string name
 
 ## Geometry and colors
 
+### Change the dot color and react to hovering
+
+Replace `frame.DrawCircle(...);` with this block. The dot turns red when its center enters the rectangle. Both use logical points, so no display-scale conversion is needed.
+
+```cpp
+const vk_window_lib::Rect area{40, 40, 240, 120};
+vk_window_lib::Color dot = vk_window_lib::color_blue;
+
+if (area.Contains(pointer)) dot = vk_window_lib::color_red;
+
+frame.DrawRect(area, vk_window_lib::color_gray_100);
+frame.DrawCircle(pointer, 10, dot);
+```
+
+For a zoomable view, include `<vk_window_lib/scene2d.hpp>`. Use the same `Camera2D` for `frame.PushTransform(camera.GetTransform())` and `area.Contains(camera.ScreenToWorld(pointer))`. Call `frame.PopTransform()` before drawing screen-space controls.
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Points, rectangles, colors and transforms are values you can prepare before opening a window. For example, a button can use the same rectangle for layout and pointer hit testing.
 
 [types.hpp](../../include/vk_window_lib/types.hpp) · [color_palette.hpp](../../include/vk_window_lib/color_palette.hpp) · [scene2d.hpp](../../include/vk_window_lib/scene2d.hpp)
 
 ### Points, rectangles and pixels
+
+**Edit the example** · Draw a panel from its bounds and mark its center and corners. Use PixelRegion for integer readback coordinates and PixelRect for fractional texture crops.
+
+Replace the body of `draw` and set its capture list to `[]`
+
+```cpp
+const vk_window_lib::Rect panel = vk_window_lib::Rect::FromSize(240, 120);
+frame.DrawRect(panel, vk_window_lib::color_gray_100);
+frame.DrawLine(panel.GetTopLeft(), {panel.GetRight(), panel.GetBottom()}, vk_window_lib::color_blue, 2);
+frame.DrawCircle({panel.GetCenterX(), panel.GetCenterY()}, 6, vk_window_lib::color_red);
+```
+
+**Reference**
 
 Content coordinates start at the top left, with X increasing rightward and Y downward. Layout, text and drawing geometry use logical points. The top left of a window uses screen logical coordinates, which can be negative.
 
@@ -553,6 +1506,23 @@ The drawing surface converts logical points to physical pixels using the display
 
 ### Colors and palettes
 
+**Edit the example** · Define reusable colors once. Pass straight sRGB and linear opacity to MakeColor.
+
+After the includes, before main
+
+```cpp
+constexpr vk_window_lib::Color highlight = vk_window_lib::MakeColor(0.1f, 0.5f, 1.0f, 0.5f);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+frame.DrawRect({10, 10, 240, 120}, vk_window_lib::color_amber_400);
+frame.DrawCircle(pointer, 30, highlight);
+```
+
+**Reference**
+
 Named colors and `MakeColor` can both supply fills, outlines and tints.
 
 | Type or function | Behavior |
@@ -584,6 +1554,35 @@ Example · [Blend a translucent fill](examples/color.md)
 
 ### Affine transforms
 
+**Edit the example** · Rotate a panel and map the pointer back into local coordinates. Skip hit testing when the matrix cannot be inverted.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+const vk_window_lib::Transform2D pose = vk_window_lib::Transform2D::Translation(160, 120) *
+                                        vk_window_lib::Transform2D::Rotation(25) * vk_window_lib::Transform2D::Scale(2, 1);
+const vk_window_lib::Rect panel{-40, -25, 80, 50};
+vk_window_lib::Transform2D inverse;
+vk_window_lib::Color fill = vk_window_lib::color_blue;
+
+vk_window_lib::Point local = pointer;
+
+if (!pose.IsIdentity())
+{
+    if (!pose.TryInvert(inverse)) return;
+
+    local = inverse.ToTransformed(pointer);
+}
+
+if (panel.Contains(local)) fill = vk_window_lib::color_red;
+
+frame.PushTransform(pose);
+frame.DrawRect(panel, fill);
+frame.PopTransform();
+```
+
+**Reference**
+
 `Transform2D` defaults to the identity transform. `m00`, `m01`, `m10`, `m11` form the linear matrix and `tx`, `ty` are translations. For a column vector the output is `(m00*x + m01*y + tx, m10*x + m11*y + ty)`.
 
 In `translation * scale`, the point is scaled first and translated second. Given a transform from local to canvas coordinates, its inverse maps a point on the canvas back to local coordinates.
@@ -602,6 +1601,30 @@ The factories require finite inputs. Invalid components or an unrepresentable re
 
 ### World and screen coordinates
 
+**Edit the example** · Set the camera once, then map clicks and draw in world units. When combining this with gestures, reuse the same camera declaration.
+
+Additional headers · `<vk_window_lib/scene2d.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::Camera2D camera;
+camera.offset = {240, 120};
+camera.zoom = 2;
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &camera]`
+
+```cpp
+const vk_window_lib::Point world = camera.ScreenToWorld(pointer);
+frame.PushTransform(camera.GetTransform());
+frame.DrawCircle(world, 8, vk_window_lib::color_blue);
+frame.PopTransform();
+frame.DrawCircleOutline(camera.WorldToScreen(world), 20, vk_window_lib::color_red);
+```
+
+**Reference**
+
 Set `Camera2D::target` to the world point you want to see at `offset` on the canvas. Both points default to the origin. `rotation_degrees` defaults to zero and positive angles rotate clockwise. `zoom` defaults to one and must be finite and positive.
 
 | `Camera2D` member | Behavior |
@@ -611,6 +1634,30 @@ Set `Camera2D::target` to the world point you want to see at `offset` on the can
 | `Point ScreenToWorld(Point screen) const` | Converts a position such as `Input::Snapshot::GetMousePosition()` into world coordinates. Raises `ArgumentError` if the inverse transform cannot be represented. |
 
 ### Test intersections
+
+**Edit the example** · Turn the moving circle red on contact with a line. Use Overlaps for positive rectangle overlap and Intersects when touching also counts.
+
+Additional headers · `<vk_window_lib/scene2d.hpp>`
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+const vk_window_lib::Segment2D edge{{40, 80}, {300, 160}};
+const vk_window_lib::Circle2D dot{pointer, 16};
+vk_window_lib::Color fill = vk_window_lib::color_blue;
+
+if (vk_window_lib::Intersects(dot, edge)) fill = vk_window_lib::color_red;
+
+const vk_window_lib::Rect box{pointer.x - 16, pointer.y - 16, 32, 32};
+const vk_window_lib::Rect zone{20, 20, 120, 48};
+
+if (vk_window_lib::Overlaps(box, zone)) frame.DrawRect(zone, vk_window_lib::color_gray_100);
+
+frame.DrawLine(edge.start, edge.end, vk_window_lib::color_black);
+frame.DrawCircle(dot.center, dot.radius, fill);
+```
+
+**Reference**
 
 Keep both shapes in the same coordinate space. A `Circle2D` has a `Point center` and a `float radius`. A `Segment2D` has `Point start` and `end`. For these tests, coordinates and rectangle edges must be finite, and circle radii and rectangle spans must be nonnegative. Invalid geometry raises `ArgumentError`.
 
@@ -629,6 +1676,21 @@ Keep both shapes in the same coordinate space. A `Circle2D` has a `Point center`
 
 ### Evaluate a cubic Bézier curve
 
+**Edit the example** · Mark the midpoint in parameter space. Move the marker by varying t between zero and one.
+
+Additional headers · `<vk_window_lib/scene2d.hpp>`
+
+Replace the body of `draw` and set its capture list to `[]`
+
+```cpp
+const vk_window_lib::Point a{20, 160}, b{80, 20}, c{240, 20}, d{300, 160};
+const float t = 0.5f;
+frame.DrawCubicBezier(a, b, c, d, vk_window_lib::color_blue, 3);
+frame.DrawCircle(vk_window_lib::CubicBezierPoint(a, b, c, d, t), 6, vk_window_lib::color_red);
+```
+
+**Reference**
+
 Use the same endpoints and control points to place an object along the curve or draw its path. [Draw the curve on a frame](#draw-cubic-bézier-curves)
 
 | Function | Behavior |
@@ -637,11 +1699,44 @@ Use the same endpoints and control points to place an object along the curve or 
 
 ## Frame submission and redraw
 
+### Disable vertical sync
+
+Set `options.vsync = false;` [before creating the window](#adapt-the-example). Vulkan surfaces may still fall back to FIFO. See [Window options and defaults](#window-options-and-defaults) for backend details.
+
+### Set the background or redraw a region
+
+**Clear to white.** Replace the line declaring `result`. Leave the callback and wait logic intact.
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+request.background = vk_window_lib::color_white;
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+```
+
+**Redraw just the moving dot.** Keep the previous submitted position outside `app.Run`. Leave `request.region` empty for the first frame. Later, cover both the old and new circles and repaint everything in that rectangle. Update the saved position only on `Submitted`. On `Retry`, keep the request. On `NeedsFullRedraw`, reset the region and submit a full frame. [Complete partial redraw loop](examples/partial-redraw.md)
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Borrow the window’s canvas and pass a drawing function to `Render`. A dirty region restricts a draw to part of the last valid window image.
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### Submit a frame with `Render`
+
+**Edit the example** · Submit a full frame with a custom clear color. The callback runs synchronously at most once. Do not nest another Render on the same canvas.
+
+Replace the result declaration
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+if (!canvas.IsDrawingUsable()) return false;
+
+const vk_window_lib::FrameResult result = canvas.Render({.background = vk_window_lib::color_gray_100}, draw);
+```
+
+**Reference**
 
 `Canvas` is borrowed from its window and cannot be copied or moved. Call `Render` on the main thread. A missing callback raises `ArgumentError`. Starting a second frame on the same canvas before its callback returns raises `StateError`. All four overloads are `[[nodiscard]]`. Check the result before clearing a pending redraw.
 
@@ -662,6 +1757,31 @@ Borrow the window’s canvas and pass a drawing function to `Render`. A dirty re
 
 ### Frame size, clearing and cancellation
 
+**Edit the example** · Cancel undersized frames. Otherwise clear a rectangle in target coordinates after drawing. A cleared hole reveals the desktop only on a transparent window.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+const vk_window_lib::PixelSize size = frame.GetPixelSize();
+if (size.width < 64 || size.height < 64)
+{
+    frame.Cancel();
+    return;
+}
+frame.DrawCircle(pointer, 30, vk_window_lib::color_blue);
+frame.ClearTargetRegion({20, 20, 80, 60});
+```
+
+Replace both wait branches, keep return true
+
+```cpp
+if (result == vk_window_lib::FrameResult::Retry) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**Reference**
+
 `Frame&` is a noncopyable, nonmovable borrow that expires when the synchronous callback returns. Each frame starts with identity transform, a clip equal to the redraw region and `Canvas::BlendMode::Alpha`.
 
 | `Frame` member | Behavior |
@@ -673,6 +1793,30 @@ Borrow the window’s canvas and pass a drawing function to `Render`. A dirty re
 `ClearTargetRegion` uses logical points. It bypasses the blend mode, transform and scissor. A zero extent clears nothing. Negative extents or nonfinite edges here or in `WindowFrameOptions::region` raise `ArgumentError`.
 
 ### Handle frame results
+
+**Edit the example** · For full-window rendering, wait for input after success, an empty region or a deliberate cancellation. Retry transient failures. For partial redraw, also clear the region on NeedsFullRedraw.
+
+Replace both wait branches, keep return true
+
+```cpp
+switch (result)
+{
+case vk_window_lib::FrameResult::Retry:
+case vk_window_lib::FrameResult::NeedsFullRedraw:
+
+    app.WaitEvents(1.0 / 60.0);
+    break;
+
+case vk_window_lib::FrameResult::Submitted:
+case vk_window_lib::FrameResult::Empty:
+case vk_window_lib::FrameResult::Cancelled:
+
+    app.WaitEvents();
+    break;
+}
+```
+
+**Reference**
 
 Keep simulation and input processing outside `draw` so a skipped or retried callback cannot change the simulation rate.
 
@@ -686,6 +1830,54 @@ Keep simulation and input processing outside `draw` so a skipped or retried call
 
 ### Partial redraw
 
+**Edit the example** · Redraw the union of the old and new dot bounds with one point of padding. Invalidate the saved position after a resize or refresh. Only a successful submission advances it.
+
+Additional headers · `<algorithm>`
+
+Before `app.Run`
+
+```cpp
+std::optional<vk_window_lib::Point> previous;
+```
+
+Inside while, after the close check
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::Refresh || event->type == vk_window_lib::Input::Event::Type::Resized ||
+    event->type == vk_window_lib::Input::Event::Type::ContentScaleChanged || event->type == vk_window_lib::Input::Event::Type::FramebufferResized ||
+    event->type == vk_window_lib::Input::Event::Type::Restored)
+{
+    previous.reset();
+}
+```
+
+Replace the result declaration
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+if (previous)
+{
+    const float x = std::min(previous->x, pointer.x) - 11;
+    const float y = std::min(previous->y, pointer.y) - 11;
+    request.region = vk_window_lib::Rect{x, y, std::max(previous->x, pointer.x) + 11 - x, std::max(previous->y, pointer.y) + 11 - y};
+}
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+
+if (result == vk_window_lib::FrameResult::Submitted) previous = pointer;
+
+else if (result == vk_window_lib::FrameResult::NeedsFullRedraw) previous.reset();
+```
+
+Replace both wait branches, keep return true
+
+```cpp
+if (result == vk_window_lib::FrameResult::Retry || result == vk_window_lib::FrameResult::NeedsFullRedraw) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**Reference**
+
 Set `WindowFrameOptions::region` to the damaged rectangle in window logical points. The canvas clears that region and clips drawing to it. Repaint every visible element in the region, including the background beneath an object that moved. For motion, cover both the old and new bounds.
 
 Leave `region` empty for the initial full frame. Keep the request for `Retry`. On `NeedsFullRedraw`, reset `region` and draw the whole window. Presentation can still copy the entire canvas.
@@ -696,6 +1888,23 @@ Example · [Partial redraw for a blinking caret](examples/partial-redraw.md)
 
 ### Read window pixels
 
+**Edit the example** · Press F5 to save the presented canvas once. ReadPixels also accepts a PixelRegion within GetCanvasSize(). The named PNG is replaced if it exists.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+After Render, before waiting
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted && input.GetSnapshot().GetState(vk_window_lib::Input::Key::F5).pressed)
+{
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+    const vk_window_lib::PixelSize size = canvas.GetCanvasSize();
+    canvas.ReadPixels({0, 0, size.width, size.height}).SavePng("window.png");
+}
+```
+
+**Reference**
+
 Read window pixels after presenting a frame, while the canvas is idle. Bound the region by `Canvas::GetCanvasSize()`. `Window::GetFramebufferSize()` reports the native framebuffer extent, which can differ from the canvas.
 
 | `Canvas` member | Behavior |
@@ -705,6 +1914,23 @@ Read window pixels after presenting a frame, while the canvas is idle. Bound the
 | `Image ReadPixels() const` | Reads the entire valid window image with the same representation and preconditions. |
 
 ### Read draw and presentation counters
+
+**Edit the example** · Read counters before and after submission to separate draw calls from presentation work.
+
+Additional headers · `<iostream>`
+
+Replace the result declaration
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::Canvas::Stats before = canvas.GetStats();
+const vk_window_lib::FrameResult result = canvas.Render(draw);
+const vk_window_lib::Canvas::Stats after = canvas.GetStats();
+std::cout << after.recorded_draws - before.recorded_draws << " draws, "
+          << after.presentation_copy_pixels - before.presentation_copy_pixels << " pixels\n";
+```
+
+**Reference**
 
 These counters start at zero for each window. Subtract two readings from the same canvas to measure an interval.
 
@@ -721,11 +1947,42 @@ For an offscreen target use `layer.ReadPixels()`. The device reports upload coun
 
 ## 2D shapes and drawing state
 
+### Draw a ring and clip it to a panel
+
+Replace `DrawCircle` with the following calls. The ring has a radius of 16 logical points and a stroke width of 2. Restore the clip before drawing other controls.
+
+```cpp
+frame.PushScissor({20, 20, 300, 180});
+frame.DrawCircleOutline(pointer, 16, vk_window_lib::color_blue, 2);
+frame.PopScissor();
+```
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Use `Frame` inside the drawing callback to draw shapes and change the drawing state. See also [Fonts and text](#fonts-and-text) · [Textures and offscreen drawing](#textures-and-offscreen-drawing) · [`Shader` pipelines and GLSL](#shader-pipelines-and-glsl).
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [scene2d.hpp](../../include/vk_window_lib/scene2d.hpp)
 
 ### Shapes and outlines
+
+**Edit the example** · Build a card with a border, independent corner radii, a triangle, a line and a circular marker.
+
+Replace the body of `draw` and set its capture list to `[]`
+
+```cpp
+const vk_window_lib::Canvas::Border border{vk_window_lib::color_blue, 2};
+const vk_window_lib::Canvas::CornerRadii corners{16, 16, 4, 4};
+frame.DrawRoundedRect({20, 20, 220, 140}, corners, vk_window_lib::color_gray_100, border);
+frame.DrawRoundedOutline({40, 40, 64, 64}, 8, vk_window_lib::color_blue, 2);
+frame.DrawTriangle({60, 54}, {88, 72}, {60, 90}, vk_window_lib::color_blue);
+frame.DrawLine({40, 130}, {220, 130}, vk_window_lib::color_black, 2);
+frame.DrawCircle({130, 130}, 6, vk_window_lib::color_red);
+frame.DrawCircleOutline({130, 130}, 10, vk_window_lib::color_red);
+```
+
+**Reference**
 
 A rectangle can have a fill, an inward border or both. For a rounded rectangle, pass one radius to use at all four corners, or specify each corner separately.
 
@@ -758,6 +2015,16 @@ Each radius and the border width are capped at half the shorter side after pixel
 
 ### Draw cubic Bézier curves
 
+**Edit the example** · Move the first control point with the pointer. The final argument caps the subdivision count.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+frame.DrawCubicBezier({20, 180}, pointer, {280, 20}, {360, 180}, vk_window_lib::color_blue, 4, 128);
+```
+
+**Reference**
+
 To draw a cubic Bézier curve, supply its two endpoints and two control points in logical points. The same curve can supply positions along a path.
 
 | `Frame` member | Behavior |
@@ -770,6 +2037,22 @@ To evaluate a position along the same curve, call `CubicBezierPoint`. [Curve eva
 
 ### Triangle meshes
 
+**Edit the example** · Draw two triangles with four shared vertices. For a textured mesh, capture a prepared TextureView called view and pass it as the third argument. Use white vertex colors for an untinted texture.
+
+Additional headers · `<cstdint>`
+
+Replace the body of `draw` and set its capture list to `[]`
+
+```cpp
+const vk_window_lib::Canvas::Vertex2D vertices[]{
+    {{20, 20}, {0, 0}, vk_window_lib::color_red}, {{180, 20}, {1, 0}, vk_window_lib::color_green},
+    {{180, 140}, {1, 1}, vk_window_lib::color_blue}, {{20, 140}, {0, 1}, vk_window_lib::color_white}};
+const std::uint32_t indices[]{0, 1, 2, 0, 2, 3};
+frame.DrawMesh2D(vertices, indices);
+```
+
+**Reference**
+
 Use a triangle mesh for shapes with vertex colors or custom texture coordinates. Each `Canvas::Vertex2D` contains a logical-point `position`, normalized texture coordinates `uv`, and a straight sRGB `color` that defaults to white. The canvas interpolates vertex colors in linear space.
 
 | `Frame` member | Behavior |
@@ -779,6 +2062,20 @@ Use a triangle mesh for shapes with vertex colors or custom texture coordinates.
 The element count must be divisible by three. Vertex and index counts must each fit in an `int`, and every index must refer to a vertex. Violations raise `ArgumentError`. A supplied texture must be sampleable on the canvas device.
 
 ### Blend modes
+
+**Edit the example** · Apply additive blending only to the second circle. Substitute Multiply for a darkening effect.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+const vk_window_lib::Canvas::BlendMode saved = frame.GetBlendMode();
+frame.DrawCircle({100, 100}, 60, vk_window_lib::color_red);
+frame.SetBlendMode(vk_window_lib::Canvas::BlendMode::Additive);
+frame.DrawCircle(pointer, 60, vk_window_lib::color_blue);
+frame.SetBlendMode(saved);
+```
+
+**Reference**
 
 To change blending for one shape, save the current mode with `GetBlendMode()` and restore it after drawing the shape.
 
@@ -795,6 +2092,21 @@ To change blending for one shape, save the current mode with `GetBlendMode()` an
 
 ### Transform stack
 
+**Edit the example** · Place a local origin at the pointer. ResetTransform resets the current level. PopTransform restores the saved parent.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+frame.PushTransform(vk_window_lib::Transform2D::Translation(pointer.x, pointer.y));
+frame.DrawRect({-20, -10, 40, 20}, vk_window_lib::color_blue);
+const vk_window_lib::Point center = frame.GetTransform().ToTransformed({0, 0});
+frame.ResetTransform();
+frame.DrawCircle(center, 4, vk_window_lib::color_white);
+frame.PopTransform();
+```
+
+**Reference**
+
 A transform maps subsequent drawing from local coordinates onto the canvas. The clip rectangle always uses the drawing target’s logical coordinates. For example, you can keep a list’s clip fixed while translating its rows as the list scrolls.
 
 | `Frame` member | Behavior |
@@ -805,6 +2117,21 @@ A transform maps subsequent drawing from local coordinates onto the canvas. The 
 | `void ResetTransform()` | Restores identity at the current level. `PopTransform` can still restore each saved transform. |
 
 ### Scissor rectangles
+
+**Edit the example** · Clip the child to its parent, restore the parent, then remove the user clip. All clip rectangles use target coordinates.
+
+Replace the body of `draw` and set its capture list to `[&pointer]`
+
+```cpp
+frame.SetScissor({20, 20, 180, 120});
+frame.PushScissor({60, 40, 180, 80});
+frame.DrawCircle(pointer, 60, vk_window_lib::color_blue);
+frame.PopScissor();
+frame.DrawCircleOutline(pointer, 60, vk_window_lib::color_red);
+frame.ClearScissor();
+```
+
+**Reference**
 
 For nested panels, call `PushScissor` before drawing each panel and `PopScissor` afterwards. Each child stays within its parent’s clip.
 
@@ -819,11 +2146,47 @@ Scissors use the same pixel rounding and clipping as the redraw region. A zero e
 
 ## Fonts and text
 
+### Draw UTF-8 text beside the dot
+
+Add `#include <string_view>` after `<optional>`. Inside the loop, insert the following after `pointer` and before defining `draw`. Checking each iteration also handles a change of display scale.
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::TextFont font{.size = 18};
+const std::string_view label = "Pointer";
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+```
+
+Change the capture to `[&pointer, &font, &label]`. Append this line after `DrawCircle` inside `draw`. The 160-point width controls alignment. Use a scissor for clipping.
+
+```cpp
+frame.DrawText({pointer.x + 14, pointer.y - 9}, 160, label, vk_window_lib::color_blue, font);
+```
+
+For [typed text](examples/text-input.md), keep a `std::string` outside `Run`, append committed text once per iteration, then check the complete string. `DrawText` never prepares missing glyphs.
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Text rendering has two steps. Prepare the glyphs on an idle canvas with `CacheText`, then draw the text in an active frame with `DrawText`. Each window keeps the glyph cache for its default font.
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### Configure the default font
+
+**Edit the example** · Load the default font at startup with a larger atlas. Leave the path empty for the system UI font. Eager loading still requires CacheText.
+
+Before window construction, set these [`options` fields](#adapt-the-example)
+
+```cpp
+options.font.path = "ui.ttf";
+options.font.atlas_size = 2048;
+options.font.eager = true;
+```
+
+**Reference**
 
 Set `Window::Options::font` before constructing the window. Leave the path empty to use the system UI font.
 
@@ -834,6 +2197,31 @@ Set `Window::Options::font` before constructing the window. Leave the path empty
 | `bool eager = false` | Set true to load the font when constructing the window. Otherwise the font loads when first needed. |
 
 ### Load and share a font
+
+**Edit the example** · Keep a separate font cache across frames. A preview on the same device can use the same face. Check readiness separately for its pixel size.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Canvas::FontFace face = window.GetCanvas().LoadFont("");
+const vk_window_lib::TextFont font{.size = 20, .face = face};
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+if (!canvas.IsFontCached("Preview", font)) canvas.CacheText("Preview", font);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 180, "Preview", vk_window_lib::color_blue, font);
+```
+
+**Reference**
 
 To use a separate cache, call `canvas.LoadFont(path)` and pass the returned face in `TextFont` to all cache, measurement and drawing calls.
 
@@ -851,6 +2239,28 @@ Copies of a `FontFace` share the same cache and retain its graphics device. The 
 
 ### Select a face and size
 
+**Edit the example** · Change the logical font size once and reuse the same TextFont for both preparation and drawing.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::TextFont font{.size = 28};
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (!window.GetCanvas().IsFontCached("Title", font)) window.GetCanvas().CacheText("Title", font);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 200, "Title", vk_window_lib::color_blue, font);
+```
+
+**Reference**
+
 Use the same `TextFont` for caching, measuring and drawing a run of text. Set `face` to select a loaded font.
 
 | `TextFont` field and default | Behavior |
@@ -861,6 +2271,38 @@ Use the same `TextFont` for caching, measuring and drawing a run of text. Set `f
 The cache key uses `floor(font.size × display_scale + 0.5)`. Size validation applies even to empty text. Check the cache again after a scale change.
 
 ### Cache and remove glyphs
+
+**Edit the example** · Prepare counter digits at the current scale. Press F3 to remove this group and skip drawing it during the current iteration. Removing shared glyphs affects other labels.
+
+Additional headers · `<string_view>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::TextFont font{.size = 22};
+const std::string_view digits = "0123456789";
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F3).pressed)
+{
+    canvas.RemoveTextCache(digits, font);
+    return true;
+}
+
+if (!canvas.IsFontCached(digits, font)) canvas.CacheText(digits, font);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 120, "100", vk_window_lib::color_blue, font);
+```
+
+**Reference**
 
 Cache the complete text at its intended size. The required keys include code points, shaped glyphs and the line-break marker for multiline text. Preparing the whole run also covers ligatures, contextual forms and fallback faces. Text that uses only cached keys can reuse them, as the demo does for decimal digits.
 
@@ -877,6 +2319,31 @@ For `CacheText`, `IsFontCached`, `RemoveTextCache` and `DrawText`, LF (`\n`) and
 A glyph that the font cannot provide raises `GlyphUnavailableError` during caching. If drawing reports `GlyphCacheMissError`, cancel the frame or let the exception propagate. Cache the run while idle and retry.
 
 ### Measure text with `MeasureText`
+
+**Edit the example** · Center the visible ink vertically at the pointer. Measure one line at a time. Omit the last argument when only advance width is needed.
+
+Additional headers · `<string_view>`
+
+After the event loop, before declaring pointer
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::TextFont font{.size = 24};
+const std::string_view label = "Center";
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+
+const vk_window_lib::Canvas::TextMetrics metrics = canvas.MeasureText(label, font, true);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &metrics, &font, &label]`
+
+```cpp
+const float y = pointer.y - metrics.ascent - (metrics.ink_top + metrics.ink_bottom) * 0.5f;
+frame.DrawText({pointer.x - metrics.width * 0.5f, y}, metrics.width, label, vk_window_lib::color_blue, font);
+```
+
+**Reference**
 
 Measure text while the canvas is idle and draw the prepared run during a frame. Use the advance width to position the next label. When alignment depends on the visible glyphs, cache them first and pass `include_ink = true` to `MeasureText`.
 
@@ -897,6 +2364,28 @@ The visible vertical interval is `[ink_top, ink_bottom)` relative to the baselin
 
 ### Draw cached text
 
+**Edit the example** · Center two lines in a 280-point column with extra spacing. Cache the line break with the entire string.
+
+Additional headers · `<string_view>`
+
+After the event loop, before declaring pointer
+
+```cpp
+const std::string_view label = "First line\nSecond line";
+const vk_window_lib::TextFont font{.size = 20};
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+```
+
+Replace the body of `draw` and set its capture list to `[&font, &label]`
+
+```cpp
+frame.DrawText({20, 20}, 280, label, vk_window_lib::color_blue, font, vk_window_lib::Canvas::Align::Center, 1.25f);
+```
+
+**Reference**
+
 Pass the prepared text and `TextFont` to `frame.DrawText`. [Cache and remove glyphs](#cache-and-remove-glyphs) · [Text measurement](#measure-text-with-measuretext)
 
 | `Frame` member | Behavior |
@@ -911,11 +2400,53 @@ Example · [Cache and draw committed text](examples/text-input.md)
 
 ## CPU images
 
+### Load a file and show it under the dot
+
+Include `<vk_window_lib/texture.hpp>` after the application header. Put `photo.png` in the working directory. Insert these lines after window construction and before `app.Run`.
+
+```cpp
+const vk_window_lib::Image image = vk_window_lib::Image::Load("photo.png");
+const vk_window_lib::Texture texture = window.GetDevice().CreateTexture(image);
+```
+
+Change the capture to `[&pointer, &texture]`. Insert the line below **before** `DrawCircle` to keep the dot on top. The rectangle stretches the image to 320 × 180 logical points.
+
+```cpp
+frame.DrawTexture({20, 20, 320, 180}, texture);
+```
+
+For large files, keep an [asynchronous load task](#decode-images-in-the-background) outside the loop. Poll `TryTake()` before drawing and use a timed wait while pending. Upload on the device thread once the image is ready.
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 An `Image` owns editable pixels in CPU memory. Upload them to a `Texture` to draw the same image across frames. Each draw call sets its position, size and sampling on the canvas.
 
 [image.hpp](../../include/vk_window_lib/image.hpp)
 
 ### Load and decode images
+
+**Edit the example** · Decode an image from memory. Here EncodePng creates sample bytes. In an application pass your existing encoded buffer directly to Decode.
+
+Additional headers · `<cstdint>`, `<vector>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Image source{{1, 1}, {255, 128, 0, 255}};
+const std::vector<std::uint8_t> encoded = source.EncodePng();
+const vk_window_lib::Image decoded = vk_window_lib::Image::Decode(encoded);
+const vk_window_lib::Texture texture = window.GetDevice().CreateTexture(decoded);
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 160}, texture);
+```
+
+**Reference**
 
 Use `Image` to edit pixels in CPU memory before uploading a texture. The `PixelSize size{}` field gives the width and height in physical pixels. The `std::vector<std::uint8_t> rgba8` buffer owns tightly packed rows starting at the top left. Each pixel holds straight sRGB red, green and blue followed by linear alpha. Copying an image copies its pixels. These operations can run without a window or graphics device.
 
@@ -926,6 +2457,48 @@ Use `Image` to edit pixels in CPU memory before uploading a texture. The `PixelS
 | `static Image Decode(std::span<const std::uint8_t> encoded)` | Decodes the first image from encoded bytes in memory with the same orientation rules. Empty input raises `ArgumentError`. The result owns its pixels independently of the byte span. |
 
 ### Decode images in the background
+
+**Edit the example** · Keep the asynchronous task alive across updates. Poll without blocking, upload once, then return to event-driven waits. Press Enter to wait synchronously instead. This can block the UI.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::Image::LoadTask task = vk_window_lib::Image::LoadAsync("photo.png");
+vk_window_lib::Texture texture;
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (task.IsValid() && input.GetSnapshot().GetState(vk_window_lib::Input::Key::Enter).pressed)
+{
+    texture = window.GetDevice().CreateTexture(task.Wait());
+}
+else if (task.IsValid() && task.IsReady())
+{
+    const std::optional<vk_window_lib::Image> loaded = task.TryTake();
+
+    if (loaded) texture = window.GetDevice().CreateTexture(*loaded);
+}
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+if (texture.IsValid()) frame.DrawTexture({20, 20, 320, 180}, texture);
+```
+
+Replace both wait branches, keep return true
+
+```cpp
+if (task.IsValid() || result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**Reference**
 
 The task returned by `Image::LoadAsync` is move-only. Take its `Image` once. Upload it separately with `device.CreateTexture(image)` on the device thread. The CPU pixels remain available if the upload fails.
 
@@ -942,6 +2515,21 @@ The task returned by `Image::LoadAsync` is move-only. Take its `Image` once. Upl
 
 ### Crop, resize and save PNG
 
+**Edit the example** · Crop the largest square from the top left and export a thumbnail. SavePng replaces an existing file at the destination.
+
+Additional headers · `<algorithm>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Image photo = vk_window_lib::Image::Load("photo.png");
+const int side = std::min(photo.size.width, photo.size.height);
+const vk_window_lib::Image thumbnail = photo.Crop({0, 0, side, side}).ResizeNearest({96, 96});
+thumbnail.SavePng("thumbnail.png");
+```
+
+**Reference**
+
 `Crop` and `ResizeNearest` each return a new image. Use `EncodePng` for an in-memory result or `SavePng` to write a file.
 
 | `Image` member | Behavior |
@@ -955,11 +2543,61 @@ Cropping, resizing and encoding require positive dimensions with `width × heigh
 
 ## Graphics devices
 
+### Open a preview on the same GPU device
+
+Insert this after the original window declaration. Each window has its own event queue and canvas. Supplying the same device lets them use the same textures, shaders and explicit font faces.
+
+```cpp
+vk_window_lib::Window::Options options;
+options.title = "Preview";
+options.device = window.GetDevice();
+vk_window_lib::Window preview(options);
+```
+
+Keep one `app.Run`. After the original `result` declaration, replace both wait branches with this block. Both windows show the main window’s pointer coordinates. Closing either ends this example. [Share a texture between windows](examples/shared-device.md)
+
+```cpp
+while (const std::optional<vk_window_lib::Input::Event> event = preview.GetInput().NextEvent())
+{
+    if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+}
+
+const vk_window_lib::FrameResult previewResult = preview.GetCanvas().Render(draw);
+
+if (result == vk_window_lib::FrameResult::Submitted && previewResult == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+else app.WaitEvents(1.0 / 60.0);
+```
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 A `GraphicsDevice` owns GPU resources. Windows on the same device can share textures, shaders and font faces.
 
 [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### Obtain and share a device
+
+**Edit the example** · Keep the device when replacing a window. Check its status independently of handle validity. Log the generation to identify which device owned a resource.
+
+Additional headers · `<iostream>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+
+if (!device.IsValid()) return 1;
+
+if (device.GetStatus() == vk_window_lib::GraphicsDevice::Status::Lost) return 2;
+
+if (!device.IsUsable()) return 1;
+
+std::cout << "Device " << device.GetGeneration() << '\n';
+```
+
+**Reference**
 
 `GraphicsDevice` is a copyable and movable shared handle. A default-constructed handle is empty. A window that has finished construction gives you its device by value through `GetDevice()`. A valid handle can outlive its window.
 
@@ -984,6 +2622,29 @@ Example · [Share a texture between windows](examples/shared-device.md)
 
 ### Check ownership and sampling access
 
+**Edit the example** · Check ownership and readiness before sampling an optional resource. Skip the texture while it is being written.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+Replace the body of `draw` and set its capture list to `[&device, &texture]`
+
+```cpp
+if (device.IsSameDevice(texture.GetDevice()) && device.CanSample(texture))
+{
+    frame.DrawTexture({20, 20, 160, 80}, texture);
+}
+```
+
+**Reference**
+
 Check ownership with `device.IsSameDevice(resource.GetDevice())` for textures, views, compiled shaders and font faces. To check a texture’s sampling readiness on the device thread use `CanSample`. Drawing checks again when recording the sample.
 
 A recorded sample prevents writes through every alias until all reading frames submit or cancel, including on other windows. This applies to meshes, textures, nine-patches and shader draws. A conflicting `Texture::Update` or offscreen write raises `StateError`. Use separate textures for two versions in one frame.
@@ -993,6 +2654,31 @@ A recorded sample prevents writes through every alias until all reading frames s
 | `bool CanSample(const TextureView& texture) const` | True for committed pixels on this usable device with no active writer. Returns false for empty handles or a foreign device. |
 
 ### Read upload counters
+
+**Edit the example** · Measure bytes, submissions and wait time for one upload. These totals include other windows sharing the device.
+
+Additional headers · `<iostream>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+const vk_window_lib::GraphicsDevice::UploadStats before = device.GetUploadStats();
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::GraphicsDevice::UploadStats after = device.GetUploadStats();
+std::cout << after.texture_upload_bytes - before.texture_upload_bytes << " bytes, "
+          << after.upload_submissions - before.upload_submissions << " batches, "
+          << after.upload_wait_ms - before.upload_wait_ms << " ms\n";
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture);
+```
+
+**Reference**
 
 Handles for the same device share these counters. Subtract two readings to measure uploads across its windows, glyph atlases and textures.
 
@@ -1008,11 +2694,51 @@ Handles for the same device share these counters. Subtract two readings to measu
 
 ## Textures and offscreen drawing
 
+### Cache a background or export a PNG
+
+Include `<vk_window_lib/texture.hpp>` after the application header. Before `app.Run`, allocate a 256 × 256 pixel target. Divide by the window scale because drawing uses logical points.
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
+const float side = 256.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, [side](vk_window_lib::Frame& frame) {
+    frame.DrawRect({0, 0, side, side}, vk_window_lib::color_gray_100);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+```
+
+Change the original capture to `[&pointer, &layer]` and insert `frame.DrawTexture({20, 20, 256, 256}, layer);` before `DrawCircle`. To export once, add `layer.ReadPixels().SavePng("layer.png");` after the submission check, before `Run`. The file contains only the layer. [Reuse a cached layer](examples/cached-layer.md) · [Export without showing a window](examples/readback.md)
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Upload pixels to a `Texture` or draw into a `RenderTexture`. Both can supply a `TextureView` for sampling.
 
 [texture.hpp](../../include/vk_window_lib/texture.hpp) · [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [drawing.hpp](../../include/vk_window_lib/drawing.hpp)
 
 ### Create and upload textures
+
+**Edit the example** · Upload tightly packed RGBA8 bytes and request mipmaps. For a file use `device.LoadTexture("photo.png", true)` instead. Omit source_pixels to allow mip sampling.
+
+Additional headers · `<cstdint>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const std::uint8_t rgba[]{255, 0, 0, 255, 0, 0, 255, 255};
+const vk_window_lib::Texture texture = device.CreateTexture({2, 1}, rgba, true);
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture);
+```
+
+**Reference**
 
 Use `CreateTexture` for pixels already in memory and `LoadTexture` for an image file. Include `<vk_window_lib/texture.hpp>` when creating or receiving a `Texture`. Uploads run on the device’s owning thread. Texture dimensions and update regions use physical pixels.
 
@@ -1028,6 +2754,36 @@ Creating or loading a GPU resource requires the owning thread (`ThreadError`), a
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | Allocates a single-level target on the owner thread. Width and height must be positive and within device limits. |
 
 ### Update texture pixels
+
+**Edit the example** · Press Space to replace the left pixel. Write before recording a draw that samples the texture.
+
+Additional headers · `<cstdint>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Space).pressed)
+{
+    const std::uint8_t green[]{0, 255, 0, 255};
+    texture.Update({0, 0, 1, 1}, green);
+}
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture, {.filter = vk_window_lib::Canvas::Filter::Nearest});
+```
+
+**Reference**
 
 `Texture` is a shared handle to GPU pixels and their creating device. Copying shares both the pixels and later updates. Moving transfers the handle. `Reset()` and destruction release that handle’s references. Pending drawing work can retain the resources until it completes.
 
@@ -1045,6 +2801,31 @@ Creating or loading a GPU resource requires the owning thread (`ThreadError`), a
 Both `ReadPixels` overloads return a copy of the uploaded bytes. [Readback rules](#read-pixels-from-textures-and-views)
 
 ### `RenderTexture` offscreen targets
+
+**Edit the example** · Clear an offscreen target to white, paint once and display the same image twice. Omitting the background clears to transparent black.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({128, 128});
+const float side = 128.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, vk_window_lib::color_white, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+```
+
+Replace the body of `draw` and set its capture list to `[&layer]`
+
+```cpp
+frame.DrawTexture({20, 20, 64, 64}, layer);
+frame.DrawTexture({100, 20, 128, 128}, layer);
+```
+
+**Reference**
 
 To reuse a static grid or background, draw it into a texture and sample it in later frames. The same texture can serve as the input to a shader when you want to adjust its colors.
 
@@ -1068,6 +2849,28 @@ Examples · [Draw an offscreen texture](examples/render-texture.md) · [Reuse a 
 
 ### Use texture views
 
+**Edit the example** · Retain read-only sampling access after resetting the writable handle. A view holds a reference to the pixels and sees subsequent updates through other handles.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::TextureView view = texture;
+texture.Reset();
+```
+
+Replace the body of `draw` and set its capture list to `[&device, &view]`
+
+```cpp
+if (view.IsValid() && device.CanSample(view)) frame.DrawTexture({20, 20, 160, 80}, view);
+```
+
+**Reference**
+
 A `TextureView` keeps an uploaded texture or offscreen target alive. Pass it to texture, mesh or shader draws. Changes to the shared resource are visible through existing views.
 
 | `TextureView` member | Behavior |
@@ -1078,6 +2881,31 @@ A `TextureView` keeps an uploaded texture or offscreen target alive. Pass it to 
 | `GraphicsDevice GetDevice() const noexcept` | Returns a shared handle to the creating device or an empty device for an empty view. |
 
 ### Texture sampling
+
+**Edit the example** · Crop the second texel, rotate it clockwise and magnify it with nearest sampling. Remove source_pixels to draw the full image.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+Replace the body of `draw` and set its capture list to `[&texture]`
+
+```cpp
+vk_window_lib::Canvas::TextureOptions sampling;
+sampling.source_pixels = vk_window_lib::PixelRect{1, 0, 1, 1};
+sampling.rotation_degrees = 15;
+sampling.filter = vk_window_lib::Canvas::Filter::Nearest;
+sampling.tint = vk_window_lib::color_white;
+frame.DrawTexture({60, 60, 120, 120}, texture, sampling);
+```
+
+**Reference**
 
 In an active frame, `DrawTexture(destination, texture)` draws the whole image into a rectangle in logical points. The texture must belong to the window’s device. By default the canvas uses linear filtering and a white tint.
 
@@ -1100,6 +2928,26 @@ A recorded sample keeps the texture alive and prevents updates until the frame s
 
 ### Nine-patch panels
 
+**Edit the example** · Use a panel image at least 25 pixels wide and high. Keep twelve pixels on each edge and stretch the center.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Texture panel = window.GetDevice().LoadTexture("panel.png");
+```
+
+Replace the body of `draw` and set its capture list to `[&panel]`
+
+```cpp
+vk_window_lib::NinePatchOptions patch;
+patch.insets = {12, 12, 12, 12};
+frame.DrawNinePatch({20, 20, 320, 160}, panel, patch);
+```
+
+**Reference**
+
 `NinePatchOptions` defaults to the full texture (`source_pixels = std::nullopt`), zero borders (`PatchInsets insets{}`) and `tint = color_white`. The corners keep their size when space permits. The edges stretch along one axis and the center stretches along both.
 
 | `Frame` member | Behavior |
@@ -1109,6 +2957,27 @@ A recorded sample keeps the texture alive and prevents updates until the frame s
 For both texture draws, a zero source or destination extent skips drawing after validation. Negative extents, out-of-bounds sources or invalid insets raise `ArgumentError`. The texture must still be sampleable.
 
 ### Read pixels from textures and views
+
+**Edit the example** · Read the middle 64 × 64 pixels after submission. Omit the rectangle for the full image. The same calls work through a TextureView.
+
+Additional headers · `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({128, 128});
+const float side = 128.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, vk_window_lib::color_white, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+const vk_window_lib::TextureView view = layer;
+const vk_window_lib::PixelSize size = view.GetSize();
+view.ReadPixels({(size.width - 64) / 2, (size.height - 64) / 2, 64, 64}).SavePng("center.png");
+```
+
+**Reference**
 
 Read back on the device thread. Reading a canvas or render texture waits for the copy fence. Uploaded textures return the original bytes from a CPU copy, including RGB under zero alpha. Every result owns its pixels.
 
@@ -1123,11 +2992,55 @@ Example · [Save a render texture as PNG](examples/readback.md)
 
 ## `Shader` pipelines and GLSL
 
+### Draw a GLSL gradient behind the dot
+
+Compile the shader once before `app.Run`. The native `shade` function receives texture coordinates and returns straight linear RGBA.
+
+```cpp
+const vk_window_lib::Shader gradient = window.GetDevice().CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return vec4(uv.x, uv.y, 0.25, 1.0);
+    }
+)");
+```
+
+Use `[&pointer, &gradient, &window]` and insert these lines before `DrawCircle`. Reading the size on each redraw keeps the gradient fitted to the window.
+
+```cpp
+const vk_window_lib::Size size = window.GetSize();
+frame.DrawShader({0, 0, size.width, size.height}, gradient);
+```
+
+For an animated effect, see [Shadertoy time and frame inputs](examples/gradient.md). For image filters, see [native parameters](examples/grayscale.md) and [offscreen layers](examples/layer-shader.md).
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Load a file once with `LoadShader`, or pass the same source text to `CreateShader`. Copies of a `Shader` share the compiled pipeline on that device.
 
 [shader.hpp](../../include/vk_window_lib/shader.hpp) · [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [drawing.hpp](../../include/vk_window_lib/drawing.hpp)
 
 ### Compile and load shaders
+
+**Edit the example** · Load `auroras.fs` from the [raylib example](examples/load-shader.md) once. Check the selected entry format before passing effect inputs.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().LoadShader("auroras.fs");
+
+if (!effect.IsValid() || effect.GetFormat() != vk_window_lib::Shader::Format::Raylib) return 1;
+```
+
+Replace the body of `draw` and set its capture list to `[&effect]`
+
+```cpp
+frame.DrawShader({0, 0, 400, 240}, effect, vk_window_lib::Shader::Inputs{});
+```
+
+**Reference**
 
 Use `CreateShader` for GLSL source strings and `LoadShader` for a fragment shader file. Supply custom vertex code through `CreateShader`.
 
@@ -1140,6 +3053,27 @@ Use `CreateShader` for GLSL source strings and `LoadShader` for a fragment shade
 Empty fragment source, embedded NUL in GLSL or compilation errors raise `ShaderError`. An unknown format value raises `ArgumentError`.
 
 ### Select a shader format
+
+**Edit the example** · Explicitly select a single-pass Shadertoy entry. Use Auto for detection or Native for a shade function.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    void mainImage(out vec4 color, in vec2 coord)
+    {
+        color = vec4(coord / iResolution.xy, 0.5, 1.0);
+    }
+)", vk_window_lib::Shader::Format::Shadertoy);
+```
+
+Replace the body of `draw` and set its capture list to `[&effect]`
+
+```cpp
+frame.DrawShader({0, 0, 400, 240}, effect, vk_window_lib::Shader::Inputs{});
+```
+
+**Reference**
 
 Use `effect.GetFormat()` to inspect the chosen entry point. Select one explicitly with `device.LoadShader(path, Shader::Format::Raylib)` or `device.CreateShader(source, Shader::Format::Shadertoy)`.
 
@@ -1159,6 +3093,29 @@ Use `effect.GetFormat()` to inspect the chosen entry point. Select one explicitl
 
 ### Set parameters and texture inputs
 
+**Edit the example** · Pass native parameters separately from imported effect inputs. The C++ element at `[0][0]` maps to `canvas.params[0].x`.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return vec4(uv, canvas.params[0].x, 1.0);
+    }
+)");
+```
+
+Replace the body of `draw` and set its capture list to `[&effect]`
+
+```cpp
+vk_window_lib::Shader::Parameters parameters{};
+parameters[0][0] = 0.75f;
+frame.DrawShader({20, 20, 300, 160}, effect, parameters);
+```
+
+**Reference**
+
 Use `Shader::Parameters` for native shaders and `Shader::Inputs` for imported effects. Passing nonzero raw parameters to an effect or supplying a mouse position, nonzero time or frame to a native shader raises `ArgumentError`. All formats allow omitted parameters and texture sources.
 
 `Shader::Parameters` is `std::array<std::array<float, 4>, 4>`. An omitted parameter block is zero-initialized.
@@ -1174,6 +3131,34 @@ For a native shader, `Shader::Inputs{.sources = views}` is also valid if the oth
 
 ### Draw with a shader
 
+**Edit the example** · Mix two textures in a single pass. Use sampleSource(uv) and pass only one texture for a single input.
+
+Additional headers · `<span>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::Texture second = device.CreateTexture(vk_window_lib::Image{{1, 1}, {0, 255, 0, 255}});
+const vk_window_lib::Shader blend = device.CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return mix(sampleSource(0, uv), sampleSource(1, uv), 0.5);
+    }
+)");
+```
+
+Replace the body of `draw` and set its capture list to `[&texture, &second, &blend]`
+
+```cpp
+const vk_window_lib::TextureView sources[]{texture, second};
+frame.DrawShader({20, 20, 320, 160}, blend, std::span<const vk_window_lib::TextureView>{sources});
+```
+
+**Reference**
+
 Pass a compiled `Shader` to `frame.DrawShader` with parameters and any source textures.
 
 | `Frame` member | Behavior |
@@ -1188,6 +3173,48 @@ All overloads use a destination in logical points under the current transform an
 Example · [Apply a shader to an offscreen layer](examples/layer-shader.md)
 
 ### Use a raylib or Shadertoy effect
+
+**Edit the example** · Animate an imported shader. Subtract the destination origin from the pointer, and advance the frame number only after a successful submission.
+
+Additional headers · `<cstdint>`
+
+Before `app.Run`
+
+```cpp
+const double start = vk_window_lib::Application::Now();
+std::int32_t index = 0;
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    void mainImage(out vec4 color, in vec2 coord)
+    {
+        float d = length(coord - iMouse.xy);
+        color = vec4(coord / iResolution.xy, 0.5 + 0.5 * sin(iTime + d * 0.05), 1.0);
+    }
+)", vk_window_lib::Shader::Format::Shadertoy);
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &start, &index, &effect]`
+
+```cpp
+vk_window_lib::Shader::Inputs inputs;
+inputs.time = static_cast<float>(vk_window_lib::Application::Now() - start);
+inputs.frame = index;
+inputs.mouse = vk_window_lib::Point{pointer.x - 20, pointer.y - 20};
+frame.DrawShader({20, 20, 400, 240}, effect, inputs);
+```
+
+After Render, before waiting
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted) ++index;
+```
+
+Replace both wait branches, keep return true
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+**Reference**
 
 The library recognizes raylib-style `void main()` writing `finalColor` and single-pass Shadertoy `void mainImage(out vec4 color, in vec2 coord)`. An optional `#version 330` or `#version 450` may include `core`. The file extension is unrestricted.
 
@@ -1205,6 +3232,24 @@ Examples · [Load a raylib fragment shader](examples/load-shader.md) · [Animate
 
 ### Write a native canvas shader
 
+**Edit the example** · Supply a vertex function as a second source string. This offsets the right edge downward by 16 physical pixels.
+
+Before `app.Run`
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(
+    "vec4 shade(vec2 uv) { return vec4(uv, 0.4, 1.0); }",
+    "vec2 vertex(vec2 position, vec2 uv) { return position + vec2(0.0, uv.x * 16.0); }");
+```
+
+Replace the body of `draw` and set its capture list to `[&effect]`
+
+```cpp
+frame.DrawShader({20, 20, 320, 160}, effect);
+```
+
+**Reference**
+
 Implement `shade(vec2 uv)` for direct access to the four parameter vectors and linear color.
 
 | GLSL interface | Meaning |
@@ -1221,11 +3266,58 @@ Example · [Control grayscale with native shader parameters](examples/grayscale.
 
 ## Audio playback
 
+### Play a sound on a click
+
+Include `<vk_window_lib/audio.hpp>` after the application header. Put `click.wav` in the working directory. Before `app.Run`, open the output device and load the sound.
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound click = audio.LoadSound("click.wav");
+```
+
+Insert this inside the `while` loop after the close check. Replaying a single voice from the beginning cuts off its previous playback.
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::MousePress && event->button == vk_window_lib::Input::MouseButton::Left)
+{
+    click.Stop();
+    click.Play();
+}
+```
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 An `AudioDevice` mixes sounds on the default output device. Playback continues independently of the window event loop.
 
 [audio.hpp](../../include/vk_window_lib/audio.hpp)
 
 ### Load and mix sounds
+
+**Edit the example** · Stream music at reduced gain and play a short effect on a click. Load separate voices for overlapping effects.
+
+Additional headers · `<vk_window_lib/audio.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound music = audio.OpenMusic("music.mp3");
+vk_window_lib::Sound click = audio.LoadSound("click.wav");
+audio.SetVolume(0.8f);
+music.SetVolume(0.4f);
+music.SetLooping(true);
+music.Play();
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::MouseButton::Left).pressed) click.Play();
+```
+
+**Reference**
 
 Use `LoadSound` for a short effect you play repeatedly. For a longer track, `OpenMusic` streams the file during playback. Both accept UTF-8 paths to WAV, FLAC or MP3 files.
 
@@ -1241,6 +3333,36 @@ Use `LoadSound` for a short effect you play repeatedly. For a longer track, `Ope
 A `Sound` keeps its device alive. Copies share the playback position, volume and loop setting. To overlap two plays of the same effect, load a separate voice for each. Empty paths and paths containing NUL raise `ArgumentError`. Device, file and playback failures raise `Error`.
 
 ### Control playback
+
+**Edit the example** · Space toggles pause, Right seeks ahead five seconds, and Home stops and rewinds.
+
+Additional headers · `<algorithm>`, `<vk_window_lib/audio.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound music = audio.OpenMusic("music.mp3");
+music.Play();
+```
+
+After the event loop, before declaring pointer
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+if (keys.GetState(vk_window_lib::Input::Key::Space).pressed)
+{
+    if (music.IsPlaying()) music.Pause();
+
+    else music.Play();
+}
+
+if (keys.GetState(vk_window_lib::Input::Key::Right).pressed) music.Seek(std::min(music.GetPosition() + 5.0f, music.GetDuration()));
+
+if (keys.GetState(vk_window_lib::Input::Key::Home).pressed) music.Stop();
+```
+
+**Reference**
 
 Use `Pause` to keep the playback position or `Stop` to rewind. Copies of a `Sound` control the same playback instance.
 
@@ -1260,17 +3382,52 @@ Use `Pause` to keep the playback position or `Stop` to rewind. Copies of a `Soun
 
 ## Build and version
 
+### Show the library version in the title
+
+Include `<vk_window_lib/version.hpp>` before the window header. Immediately after declaring `window`, set its title to the version of the headers used to build the app.
+
+```cpp
+window.SetTitle(vk_window_lib::kVersionString);
+```
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Link the CMake target `vk_window_lib::vk_window_lib` from a C++20 project. [Build and installation](../../README.md#install-and-link)
 
 [version.hpp](../../include/vk_window_lib/version.hpp)
 
 ### Platform dependencies
 
-The default macOS build links MoltenVK directly. Configuring with `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` selects the Vulkan loader and requires an installed MoltenVK ICD at runtime. Windows uses the Vulkan loader and the installed GPU driver. [Build dependencies](../../README.md#run-game-of-life)
+**Edit the example** · Select the loader when configuring the library on macOS. To return to direct MoltenVK linking set the option to OFF. To build the desktop demo on either platform add `-DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON`. Set `-DVK_WINDOW_LIB_WERROR=ON` to treat project warnings as errors.
+
+At the repository root
+
+```sh
+cmake --preset macos -DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON
+cmake --build --preset macos
+```
+
+**Reference**
+
+The default macOS build links MoltenVK directly. Configuring with `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` selects the Vulkan loader and requires an installed MoltenVK ICD at runtime. Windows uses the Vulkan loader and the installed GPU driver. [Build dependencies](../../README.md#build-requirements)
 
 On Windows, if you need `windows.h` or `windowsx.h`, include them before the library headers. The library undefines `DrawText`, `IsMinimized` and `IsMaximized` so these macros cannot rewrite member calls. If Win32 headers define them later, undefine them again. Native code can call `DrawTextW`, `DrawTextA`, `IsIconic` and `IsZoomed`.
 
 ### Check the library version
+
+**Edit the example** · Require at least 1.2.0 at compile time. Its encoded value is `1 × 10000 + 2 × 100 + 0 = 10200`. For an exact version in CMake use `find_package(vk_window_lib 1.2.2 EXACT CONFIG REQUIRED)`.
+
+Additional headers · `<vk_window_lib/version.hpp>`
+
+After the includes, before main
+
+```cpp
+static_assert(vk_window_lib::kVersion >= 10200, "Requires vk_window_lib 1.2.0 or later");
+```
+
+**Reference**
 
 Use `kVersionString` in an About dialog or a log. For a compile-time check, compare `kVersion` or use the individual version macros in a preprocessor condition.
 
@@ -1282,11 +3439,54 @@ Use `kVersionString` in an About dialog or a log. For a compile-time check, comp
 
 ## Errors and recovery
 
+### Report startup and rendering failures
+
+Add `#include <cstdio>` before `<functional>` and `#include <vk_window_lib/errors.hpp>` after the application header. Insert `try` between `int main()` and its opening brace. Append the handlers below after the closing brace of `main`.
+
+```cpp
+catch (const vk_window_lib::VulkanError& error)
+{
+    std::fprintf(stderr, "Vulkan (%d): %s\n", static_cast<int>(error.GetResult()), error.what());
+    return 1;
+}
+catch (const vk_window_lib::Error& error)
+{
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+}
+```
+
+A normal `FrameResult::Retry` stays in the event loop. To continue after a device loss, follow the [recovery procedure](#recover-from-device-loss) before submitting more work.
+
+---
+
+[Task index](#task-index) · [Your first window](#your-first-window)
+
 Catch `vk_window_lib::Error` to handle library exceptions. Use the derived type to decide whether a resource can be reused.
 
 [errors.hpp](../../include/vk_window_lib/errors.hpp)
 
 ### Recognize library exceptions
+
+**Edit the example** · Handle invalid user settings at the call site. Leave unexpected device errors to the outer handler.
+
+Additional headers · `<iostream>`, `<vk_window_lib/errors.hpp>`
+
+Before `app.Run`
+
+```cpp
+try
+{
+    window.SetSizeLimits({.minimum = {{320, 200}}});
+}
+catch (const vk_window_lib::UsageError& error)
+{
+    std::cerr << error.what() << '\n';
+    window.SetSizeLimits({});
+}
+```
+
+**Reference**
 
 Catch `const vk_window_lib::Error&` for a library failure and read its `what()` message. Standard exceptions such as allocation failures can also propagate. The arrow points from an exception to its direct base.
 
@@ -1301,6 +3501,38 @@ Catch `const vk_window_lib::Error&` for a library failure and read its `what()` 
 In `Window::Options`, an embedded NUL in `title` raises `ArgumentError`. The same character in `font.path` raises `FontConfigurationError`, which derives from [`FontUsageError`](#identify-specific-failures). Catch `const vk_window_lib::UsageError&` to handle both.
 
 ### Identify specific failures
+
+**Edit the example** · Keep the window usable when an optional image is missing or cannot be decoded. More specific handlers must come first.
+
+Additional headers · `<iostream>`, `<vk_window_lib/errors.hpp>`, `<vk_window_lib/texture.hpp>`
+
+Before `app.Run`
+
+```cpp
+vk_window_lib::Texture icon;
+try
+{
+    icon = window.GetDevice().LoadTexture("icon.png");
+}
+catch (const vk_window_lib::ImageOpenError& error)
+{
+    std::cerr << "Missing icon: " << error.what() << '\n';
+}
+catch (const vk_window_lib::ImageError& error)
+{
+    std::cerr << "Invalid icon: " << error.what() << '\n';
+}
+```
+
+Replace the body of `draw` and set its capture list to `[&pointer, &icon]`
+
+```cpp
+if (icon.IsValid()) frame.DrawTexture({10, 10, 48, 48}, icon);
+
+else frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+**Reference**
 
 Catch a specific exception before its base class when it needs different handling. The arrow points to the direct base.
 
@@ -1334,6 +3566,27 @@ Catch a specific exception before its base class when it needs different handlin
 
 ### Read diagnostics and native codes
 
+**Edit the example** · Add these handlers before the general Error handler in this chapter. Keep the VulkanError handler for VkResult. The two GetCode methods belong to different error domains.
+
+Additional headers · `<iostream>`
+
+Inside the exception example, before catch (const vk_window_lib::Error& error)
+
+```cpp
+catch (const vk_window_lib::WindowError& error)
+{
+    std::cerr << "GLFW " << error.GetCode() << " " << error.what() << '\n';
+    return 1;
+}
+catch (const vk_window_lib::CompositionDeviceLostError& error)
+{
+    std::cerr << "DXGI " << error.GetCode() << " " << error.what() << '\n';
+    return 1;
+}
+```
+
+**Reference**
+
 For a log entry, start with the message from `what()`. When tracing a native failure, `WindowError::GetCode()` supplies the GLFW code and `VulkanError::GetResult()` supplies the Vulkan result.
 
 | Interface | Behavior |
@@ -1350,5 +3603,22 @@ For a log entry, start with the message from `what()`. When tracing a native fai
 Except for `ShaderError`, the message-only exception classes accept `explicit T(const std::string& message)` and `explicit T(const char* message)`, where `T` is the exception type. `ShaderError` declares only `explicit ShaderError(const std::string& message)`.
 
 ### Recover from device loss
+
+**Edit the example** · For this single-window program, recreate the window once on device loss. Keep the application outside the retry loop. Put all per-device initialization inside the helper. A second failure propagates to the outer handler. For multiple windows follow the rules below.
+
+In the exception example, wrap everything from the window declaration through the end of app.Run in a local lambda named runWindow. Put the following code immediately after it. Start the lambda with `const std::function<void()> runWindow = [&app] {` and end it with `};`.
+
+```cpp
+try
+{
+    runWindow();
+}
+catch (const vk_window_lib::DeviceLostError&)
+{
+    runWindow();
+}
+```
+
+**Reference**
 
 After `DeviceLostError`, stop submitting work on that device. Destroy its windows, create a window with an empty `Window::Options::device` and recreate textures, render targets, shaders and font faces. Prepare glyphs again. For `CompositionDeviceLostError`, check `GetDevice().GetStatus()`. If it is `Ready`, recreate the affected window and reuse resources on the shared device.

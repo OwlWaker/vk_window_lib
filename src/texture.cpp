@@ -36,7 +36,7 @@ bool GraphicsDevice::IsUsable() const noexcept
 
 GraphicsDevice::Status GraphicsDevice::GetStatus() const noexcept
 {
-    const auto resources = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
     if (!resources) return GraphicsDevice::Status::Unavailable;
 
@@ -45,7 +45,7 @@ GraphicsDevice::Status GraphicsDevice::GetStatus() const noexcept
 
 GraphicsDevice::UploadStats GraphicsDevice::GetUploadStats() const
 {
-    const auto resources = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
     if (!resources) throw StateError("GetUploadStats requires a valid graphics device");
 
@@ -55,7 +55,7 @@ GraphicsDevice::UploadStats GraphicsDevice::GetUploadStats() const
 
 std::uint64_t GraphicsDevice::GetGeneration() const noexcept
 {
-    const auto resources = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
     if (!resources) return 0;
 
@@ -78,7 +78,7 @@ bool GraphicsDevice::CanSample(const TextureView& texture) const
 
     if (!IsUsable() || !IsSameDevice(texture.GetDevice())) return false;
 
-    const auto resource = detail::TextureAccess::GetResource(texture);
+    const std::shared_ptr<VulkanTexture> resource = detail::TextureAccess::GetResource(texture);
     return resource && resource->CanSample();
 }
 
@@ -101,7 +101,7 @@ Texture GraphicsDevice::CreateTexture(const Image& image, bool generate_mipmaps)
 
 Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps) const
 {
-    const auto resources = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
     if (!resources) throw StateError("GraphicsDevice is not valid");
 
@@ -114,7 +114,7 @@ Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8
 
 RenderTexture GraphicsDevice::CreateRenderTexture(PixelSize size) const
 {
-    const auto resources = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
     if (!resources) throw StateError("CreateRenderTexture requires a valid graphics device");
 
@@ -141,7 +141,7 @@ GraphicsDevice TextureView::GetDevice() const noexcept
 
 PixelSize TextureView::GetSize() const
 {
-    const auto resource = detail::TextureAccess::GetResource(*this);
+    const std::shared_ptr<VulkanTexture> resource = detail::TextureAccess::GetResource(*this);
 
     if (!resource) return {};
 
@@ -150,8 +150,8 @@ PixelSize TextureView::GetSize() const
 
 void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8)
 {
-    const auto resource = detail::TextureAccess::GetResource(view_);
-    const auto resources = detail::DeviceAccess::Get(GetDevice());
+    const std::shared_ptr<VulkanTexture> resource = detail::TextureAccess::GetResource(view_);
+    const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(GetDevice());
 
     if (!resource || !resources) throw StateError("Texture::Update requires a valid texture");
 
@@ -161,7 +161,7 @@ void Texture::Update(PixelRegion region, std::span<const std::uint8_t> rgba8)
 
 Image TextureView::ReadPixels(PixelRegion region) const
 {
-    const auto texture = detail::TextureAccess::GetResource(*this);
+    const std::shared_ptr<VulkanTexture> texture = detail::TextureAccess::GetResource(*this);
 
     if (!texture) throw StateError("ReadPixels requires a valid texture");
 
@@ -211,7 +211,7 @@ std::shared_ptr<VulkanSharedResources> DeviceAccess::Get(const GraphicsDevice& d
 
 void DeviceAccess::RequireMainThread(const GraphicsDevice& device)
 {
-    if (auto resources = Get(device)) resources->device_resources->RequireMainThread("GraphicsDevice");
+    if (std::shared_ptr<VulkanSharedResources> resources = Get(device)) resources->device_resources->RequireMainThread("GraphicsDevice");
 }
 
 std::shared_ptr<VulkanTexture> TextureAccess::GetResource(const TextureView& texture)

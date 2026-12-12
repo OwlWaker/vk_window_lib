@@ -94,7 +94,7 @@ void CommandCleanup::RequireUsable(std::string_view owner) const
 {
     if (!HasFailed()) return;
 
-    auto result = reset_result;
+    VkResult result = reset_result;
 
     if (end_result != VK_SUCCESS) result = end_result;
 
@@ -105,7 +105,7 @@ void CommandCleanup::RequireUsable(std::string_view owner) const
 
 [[noreturn]] void CommandCleanup::Rethrow(std::string_view owner) const
 {
-    const auto original = std::current_exception();
+    const std::exception_ptr original = std::current_exception();
 
     if (!HasFailed()) std::rethrow_exception(original);
 

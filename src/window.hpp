@@ -182,8 +182,8 @@ class Renderer
 template <class Operation, class... Args> void Renderer::RecordDrawing(Operation operation, Args&&... args)
 {
     RequireActiveFrame();
-    const auto first_command = commands_.size();
-    const auto first_read = sampling_reads_.size();
+    const std::size_t first_command = commands_.size();
+    const std::size_t first_read = sampling_reads_.size();
     try
     {
         (this->*operation)(std::forward<Args>(args)...);

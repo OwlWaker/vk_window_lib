@@ -15,7 +15,7 @@ bool IsNativeMouseButtonSupported(Input::MouseButton button) noexcept
 
 void HandleTouchMessage(HWND hwnd, GLFWwindow* window, UINT dpi, UINT message, WPARAM wparam)
 {
-    auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(window));
+    WindowEvents* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(window));
 
     if (!events) return;
 

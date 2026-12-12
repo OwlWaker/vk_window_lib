@@ -39,7 +39,7 @@ static std::string ReadShaderSource(std::string_view path)
         throw ArgumentError("Invalid shader file path");
     }
     std::ifstream file(filename, std::ios::binary | std::ios::ate);
-    const auto size = file.tellg();
+    const std::streampos size = file.tellg();
     if (size < 0) throw ShaderError("Cannot open shader file: " + std::string(path));
     std::string source(static_cast<std::size_t>(size), '\0');
     file.seekg(0);
@@ -53,7 +53,7 @@ Shader GraphicsDevice::LoadShader(std::string_view path, Shader::Format format) 
     RequireMainThread();
     if (!IsUsable()) throw DeviceUnavailableError("LoadShader requires a usable graphics device");
 
-    const auto source = ReadShaderSource(path);
+    const std::string source = ReadShaderSource(path);
     try
     {
         return CreateShader(source, format);
@@ -71,7 +71,7 @@ Shader GraphicsDevice::CreateShader(std::string_view fragment, std::string_view 
 
 Shader GraphicsDevice::CreateShader(std::string_view fragment, Shader::Format format, std::string_view vertex) const
 {
-    const auto shared = detail::DeviceAccess::Get(*this);
+    const std::shared_ptr<VulkanSharedResources> shared = detail::DeviceAccess::Get(*this);
 
     if (!shared) throw StateError("CreateShader requires a valid graphics device");
 
@@ -79,10 +79,10 @@ Shader GraphicsDevice::CreateShader(std::string_view fragment, Shader::Format fo
 
     if (!IsUsable()) throw DeviceUnavailableError("CreateShader requires a usable graphics device");
 
-    const auto compiled = detail::CompileShader(fragment, format, vertex);
+    const detail::CompiledShader compiled = detail::CompileShader(fragment, format, vertex);
     try
     {
-        auto resource = std::make_shared<VulkanShader>();
+        std::shared_ptr<VulkanShader> resource = std::make_shared<VulkanShader>();
         resource->device = *this;
         resource->format = compiled.format;
         resource->pipeline = shared->pipelines.CreateShaderPipeline(shared->device_resources->GetDevice(), compiled.fragment, compiled.vertex);

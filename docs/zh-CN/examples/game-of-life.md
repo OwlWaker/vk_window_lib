@@ -8,9 +8,9 @@
 
 ## 源码导读
 
-- [main.cpp](../../../examples/main.cpp) 处理输入、推进模拟，并等待下次事件或计时更新。
-- [life.hpp](../../../examples/life.hpp) 保存细胞状态并计算下一代。
-- [view.hpp](../../../examples/view.hpp) 将静态网格缓存到离屏纹理，并提前缓存代数计数器使用的十个数字。计数器从 99 变为 100 时无需再加载字形。
+- [main.cpp](../../../examples/main.cpp) 中的 `Application` 负责事件循环，`Window` 持有输入队列和画布。`Demo` 处理输入，按播放速度调用 `Board::Step`，并在需要重绘时调用 `DemoView::Draw`。
+- [life.hpp](../../../examples/life.hpp) 中的 `Board` 保存细胞的存活状态并计算下一代。`Cell` 用列号和行号定位一个格子，`Pattern` 指定初始图案。
+- [view.hpp](../../../examples/view.hpp) 中的 `Layout` 计算绘制区域，也用这些区域判断鼠标指向哪个按钮或格子。`Controls` 保存播放、悬停和按下状态。`DemoView` 复用网格纹理，并提前缓存十个数字，计数器从 99 变为 100 时无需再加载字形。
 
 ## 相关 API
 

@@ -16,37 +16,44 @@
 将可执行目标链接到 [`vk_window_lib::vk_window_lib`](../../../README.zh-CN.md#安装与链接)。
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
-    const Rect caret{80, 64, 3, 32};
-    WindowFrameOptions request{.background = color_white};
+    // Application 统一处理系统事件。每个 Window 都有独立的输入队列和画布。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas 负责把绘制命令提交到窗口或离屏纹理。
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // caret 描述光标所在的矩形，单位为逻辑点。request.region 留空时重绘整个窗口，设为 caret 时只重绘光标区域。
+    const vk_window_lib::Rect caret{80, 64, 3, 32};
+    vk_window_lib::WindowFrameOptions request{.background = vk_window_lib::color_white};
+
+    // dirty 表示需要重绘，visible 决定是否画出光标，nextBlink 记录下次切换的时间。
     bool dirty = true;
     bool visible = true;
-    double nextBlink = Application::Now() + 0.5;
+    double nextBlink = vk_window_lib::Application::Now() + 0.5;
 
     app.Run([&] {
-        using Type = Input::Event::Type;
-        while (const auto event = window.GetInput().NextEvent())
+        // NextEvent 每次从当前窗口的 Input 队列中取出一个事件。
+        while (const std::optional<vk_window_lib::Input::Event> event = window.GetInput().NextEvent())
         {
-            if (event->type == Type::CloseRequested) return false;
-            if (event->type == Type::Refresh || event->type == Type::Resized ||
-                event->type == Type::FramebufferResized || event->type == Type::Restored ||
-                event->type == Type::ContentScaleChanged)
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::Refresh || event->type == vk_window_lib::Input::Event::Type::Resized ||
+                event->type == vk_window_lib::Input::Event::Type::FramebufferResized || event->type == vk_window_lib::Input::Event::Type::Restored ||
+                event->type == vk_window_lib::Input::Event::Type::ContentScaleChanged)
             {
                 request.region.reset();
                 dirty = true;
             }
         }
 
-        const double now = Application::Now();
+        const double now = vk_window_lib::Application::Now();
         if (now >= nextBlink)
         {
             visible = !visible;
@@ -57,15 +64,21 @@ int main()
 
         if (dirty)
         {
-            const auto result = canvas.Render(request, [&](Frame& frame) {
-                frame.DrawRoundedRect({48, 48, 280, 64}, 8, color_gray_100);
-                if (visible) frame.DrawRect(caret, color_blue_700);
+            // Frame 只在回调中有效，用来记录绘制命令。FrameResult 告诉调用方这一帧是否提交成功。
+            const vk_window_lib::FrameResult result = canvas.Render(request, [&](vk_window_lib::Frame& frame) {
+                frame.DrawRoundedRect({48, 48, 280, 64}, 8, vk_window_lib::color_gray_100);
+                if (visible) frame.DrawRect(caret, vk_window_lib::color_blue_700);
             });
-            if (result == FrameResult::NeedsFullRedraw) request.region.reset();
-            else if (result != FrameResult::Retry) dirty = false;
+
+            // 收到 NeedsFullRedraw 时清除区域限制，下一次重绘整个窗口。收到 Retry 时保留当前请求。
+            if (result == vk_window_lib::FrameResult::NeedsFullRedraw) request.region.reset();
+            else if (result != vk_window_lib::FrameResult::Retry) dirty = false;
         }
 
-        const double wait = dirty ? 1.0 / 60.0 : nextBlink - Application::Now();
+        double wait = nextBlink - vk_window_lib::Application::Now();
+
+        if (dirty) wait = 1.0 / 60.0;
+
         if (wait > 0) app.WaitEvents(wait);
         return true;
     });

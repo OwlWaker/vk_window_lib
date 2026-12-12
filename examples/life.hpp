@@ -6,6 +6,7 @@
 #include <span>
 #include <string_view>
 
+// Selects the initial arrangement of live cells.
 enum class Pattern
 {
     Pulsars,
@@ -13,6 +14,7 @@ enum class Pattern
     Blank
 };
 
+// A column and row on the board, independent of the window size.
 struct Cell
 {
     int x;
@@ -21,6 +23,7 @@ struct Cell
     bool operator==(const Cell&) const = default;
 };
 
+// Stores live cells and computes the next generation without any window or drawing state.
 class Board
 {
   public:
@@ -48,7 +51,7 @@ class Board
     int Population() const
     {
         int count = 0;
-        for (const auto& row : cells_)
+        for (const std::array<bool, columns>& row : cells_)
         {
             count += static_cast<int>(std::ranges::count(row, true));
         }
@@ -115,7 +118,7 @@ class Board
   private:
     void Stamp(Cell origin, std::span<const std::string_view> pattern)
     {
-        for (const auto row : pattern)
+        for (const std::string_view row : pattern)
         {
             int x = origin.x;
             for (const char mark : row)

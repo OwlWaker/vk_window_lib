@@ -33,7 +33,7 @@ static constexpr uint32_t kSpirvOffsetDecoration = 35;
 
 static consteval uint32_t ReadSpirvWord(std::span<const unsigned char> bytes, std::size_t word)
 {
-    const auto byte = word * 4;
+    const std::size_t byte = word * 4;
     return uint32_t(bytes[byte]) | (uint32_t(bytes[byte + 1]) << 8) | (uint32_t(bytes[byte + 2]) << 16) | (uint32_t(bytes[byte + 3]) << 24);
 }
 
@@ -41,7 +41,7 @@ static consteval std::size_t FindSpirvInstruction(std::span<const unsigned char>
 {
     for (std::size_t word = kSpirvHeaderWords; word < bytes.size() / 4;)
     {
-        const auto instruction = ReadSpirvWord(bytes, word);
+        const uint32_t instruction = ReadSpirvWord(bytes, word);
         if ((instruction & 0xffff) == uint16_t(opcode) && ReadSpirvWord(bytes, word + operand) == value) return word;
 
         word += instruction >> 16;
@@ -52,29 +52,29 @@ static consteval std::size_t FindSpirvInstruction(std::span<const unsigned char>
 // Compares SPIR-V push constant member names and byte offsets against the expected C++ layout at compile time.
 static consteval bool MatchesShaderLayout(std::span<const unsigned char> bytes, std::span<const ShaderMember> members)
 {
-    const auto variable = FindSpirvInstruction(bytes, SpirvOpcode::Variable, 3, kSpirvPushConstantStorage);
+    const std::size_t variable = FindSpirvInstruction(bytes, SpirvOpcode::Variable, 3, kSpirvPushConstantStorage);
     if (!variable) return members.empty();
 
-    const auto pointer = FindSpirvInstruction(bytes, SpirvOpcode::TypePointer, 1, ReadSpirvWord(bytes, variable + 1));
+    const std::size_t pointer = FindSpirvInstruction(bytes, SpirvOpcode::TypePointer, 1, ReadSpirvWord(bytes, variable + 1));
     if (!pointer) return false;
 
-    const auto structure = ReadSpirvWord(bytes, pointer + 3);
+    const uint32_t structure = ReadSpirvWord(bytes, pointer + 3);
     std::size_t names = 0;
     std::size_t offsets = 0;
     for (std::size_t word = kSpirvHeaderWords; word < bytes.size() / 4;)
     {
-        const auto instruction = ReadSpirvWord(bytes, word);
-        const auto opcode = SpirvOpcode(instruction & 0xffff);
-        const auto word_count = instruction >> 16;
+        const uint32_t instruction = ReadSpirvWord(bytes, word);
+        const SpirvOpcode opcode = SpirvOpcode(instruction & 0xffff);
+        const uint32_t word_count = instruction >> 16;
         if ((opcode == SpirvOpcode::MemberName || opcode == SpirvOpcode::MemberDecorate) && ReadSpirvWord(bytes, word + 1) == structure)
         {
-            const auto index = ReadSpirvWord(bytes, word + 2);
+            const uint32_t index = ReadSpirvWord(bytes, word + 2);
             if (index >= members.size()) return false;
 
-            const auto& member = members[index];
+            const ShaderMember& member = members[index];
             if (opcode == SpirvOpcode::MemberName)
             {
-                const auto name = bytes.subspan((word + 3) * 4, static_cast<std::size_t>(word_count - 3) * 4);
+                const std::span<const unsigned char> name = bytes.subspan((word + 3) * 4, static_cast<std::size_t>(word_count - 3) * 4);
                 if (member.name.size() >= name.size() || name[member.name.size()] != 0) return false;
 
                 if (!std::ranges::equal(member.name, name.first(member.name.size()))) return false;
@@ -260,10 +260,10 @@ static BlendPipelines MakePipelines(VkDevice device, VkRenderPass pass, VkPipeli
     ci.subpass = 0;
 
     BlendPipelines result;
-    for (const auto mode : {Canvas::BlendMode::Alpha, Canvas::BlendMode::Additive, Canvas::BlendMode::Multiply})
+    for (const Canvas::BlendMode mode : {Canvas::BlendMode::Alpha, Canvas::BlendMode::Additive, Canvas::BlendMode::Multiply})
     {
         blend = PremultipliedBlendAttachment(mode);
-        auto& pipeline = result.modes[static_cast<std::size_t>(mode)];
+        PipelineOwner& pipeline = result.modes[static_cast<std::size_t>(mode)];
         pipeline.SetDeleter({device});
         Check(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, pipeline.Put()), "Cannot create the graphics pipeline");
     }
@@ -272,7 +272,7 @@ static BlendPipelines MakePipelines(VkDevice device, VkRenderPass pass, VkPipeli
 
 BlendPipelines PipelineResources::CreateShaderPipeline(VkDevice device, std::span<const uint32_t> fragment, std::span<const uint32_t> vertex) const
 {
-    auto fs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(fragment.data()), fragment.size_bytes());
+    ShaderModuleOwner fs = MakeShaderModule(device, reinterpret_cast<const unsigned char*>(fragment.data()), fragment.size_bytes());
     ShaderModuleOwner vs;
 
     if (vertex.empty()) vs = MakeShaderModule(device, kFontVertSpv, kFontVertSpv_size);

@@ -17,10 +17,10 @@ const Image red_pixel{{1, 1}, {255, 0, 0, 255}};
 
 void TestRollback(Window& window)
 {
-    auto& canvas = window.GetCanvas();
-    auto device = window.GetDevice();
-    auto texture = device.CreateTexture(red_pixel);
-    auto target = device.CreateRenderTexture({1, 1});
+    Canvas& canvas = window.GetCanvas();
+    GraphicsDevice device = window.GetDevice();
+    Texture texture = device.CreateTexture(red_pixel);
+    RenderTexture target = device.CreateRenderTexture({1, 1});
     const Rect rect{0, 0, 1, 1};
     CheckTest(!device.CanSample(target), "Uninitialized target was sampleable");
     ExpectError<StateError>([&] { target.ReadPixels(); }, "Uninitialized target was readable");
@@ -33,7 +33,7 @@ void TestRollback(Window& window)
     });
     CheckPixel(target.ReadPixels(), 0, 0, red, "Valid draw after a usage error");
 
-    const auto cancelled = canvas.Render(target, [&](Frame& f) {
+    const FrameResult cancelled = canvas.Render(target, [&](Frame& f) {
         f.DrawTexture(rect, texture);
         ExpectError<StateError>([&] { texture.Update({0, 0, 1, 1}, green_pixel.rgba8); }, "Pending sample allowed an update");
         f.Cancel();
@@ -62,22 +62,30 @@ void TestRollback(Window& window)
 
 void TestSharedUploads(Window& first, Window::Options options)
 {
-    auto device = first.GetDevice();
+    GraphicsDevice device = first.GetDevice();
     options.device = device;
     Window second(options);
     CheckTest(second.GetDevice().IsSameDevice(device), "Windows did not share the requested device");
-    auto texture = device.CreateTexture(Image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 0}}, true);
-    const auto start = device.GetUploadStats();
-    const auto a = device.CreateRenderTexture({1, 1});
-    const auto b = device.CreateRenderTexture({1, 1});
+    Texture texture = device.CreateTexture(Image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 0}}, true);
+    const GraphicsDevice::UploadStats start = device.GetUploadStats();
+    const RenderTexture a = device.CreateRenderTexture({1, 1});
+    const RenderTexture b = device.CreateRenderTexture({1, 1});
     // Reuse all staging slots repeatedly. No readback or host wait separates the submissions.
     for (int i = 0; i < 24; ++i)
     {
         const bool even = i % 2 == 0;
-        auto& window = even ? first : second;
-        const float px = 1 / window.GetDisplayScale();
-        texture.Update({0, 0, 1, 1}, even ? red_pixel.rgba8 : green_pixel.rgba8);
-        Render(window.GetCanvas(), even ? a : b, [&](Frame& f) { f.DrawTexture({0, 0, px, px}, texture); });
+        Window* window = &second;
+        const RenderTexture* target = &b;
+        const Image* pixel = &green_pixel;
+        if (even)
+        {
+            window = &first;
+            target = &a;
+            pixel = &red_pixel;
+        }
+        const float px = 1 / window->GetDisplayScale();
+        texture.Update({0, 0, 1, 1}, pixel->rgba8);
+        Render(window->GetCanvas(), *target, [&](Frame& f) { f.DrawTexture({0, 0, px, px}, texture); });
     }
     CheckTest(device.GetUploadStats().upload_submissions >= start.upload_submissions + 24, "Missing upload submissions");
     CheckPixel(a.ReadPixels(), 0, 0, half_red, "Previous frame sampled a later upload");
@@ -88,8 +96,8 @@ void TestSharedUploads(Window& first, Window::Options options)
 
 void TestText(Window& window)
 {
-    auto& canvas = window.GetCanvas();
-    const auto target = window.GetDevice().CreateRenderTexture({192, 96});
+    Canvas& canvas = window.GetCanvas();
+    const RenderTexture target = window.GetDevice().CreateRenderTexture({192, 96});
     canvas.CacheText("A", {});
     canvas.CacheText("Café", {});
     CheckTest(canvas.IsFontCached("Café", {}), "UTF-8 text was not cached");
@@ -102,7 +110,7 @@ void TestText(Window& window)
         f.DrawText({}, 50, "A", color_white, {});
         f.DrawText({0, 20}, 60, "Café", color_white, {});
     });
-    const auto image = target.ReadPixels();
+    const Image image = target.ReadPixels();
     bool has_ink = false;
     for (std::size_t i = 3; i < image.rgba8.size(); i += 4)
         has_ink |= image.rgba8[i] != 0;
@@ -113,8 +121,8 @@ void TestText(Window& window)
 
 void TestDeviceRecovery(Window& window, const Window::Options& options)
 {
-    auto device = window.GetDevice();
-    auto old = device.CreateRenderTexture({1, 1});
+    GraphicsDevice device = window.GetDevice();
+    RenderTexture old = device.CreateRenderTexture({1, 1});
     Render(window.GetCanvas(), old, [](Frame& f) { f.DrawRect({0, 0, 1, 1}, color_red); });
     CheckPixel(old.ReadPixels(), 0, 0, red, "Pre-loss readback");
 
@@ -125,10 +133,10 @@ void TestDeviceRecovery(Window& window, const Window::Options& options)
     ExpectError<DeviceUnavailableError>([&] { device.CreateTexture(red_pixel); }, "Lost device allowed uploads");
 
     Window replacement(options);
-    auto next = replacement.GetDevice();
+    GraphicsDevice next = replacement.GetDevice();
     CheckTest(next.IsUsable() && next.GetGeneration() != device.GetGeneration(), "Failed to replace a lost device");
     CheckTest(!next.CanSample(old), "Stale resource crossed a device generation");
-    auto target = next.CreateRenderTexture({1, 1});
+    RenderTexture target = next.CreateRenderTexture({1, 1});
     Render(replacement.GetCanvas(), target, [&](Frame& f) {
         ExpectError<DeviceMismatchError>([&] { f.DrawTexture({0, 0, 1, 1}, old); }, "Old target accepted by a replacement device");
         f.DrawRect({0, 0, 1, 1}, color_red);

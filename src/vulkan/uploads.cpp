@@ -34,7 +34,7 @@ void UploadContext::Initialize(VkDevice device, VkCommandPool pool)
     fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     UploadSlot candidates[3];
-    for (auto& slot : candidates)
+    for (UploadSlot& slot : candidates)
     {
         slot.upload_command.SetDeleter({device, pool});
         slot.upload_fence.SetDeleter({device});
@@ -72,17 +72,17 @@ void UploadContext::Begin(DeviceResources& device)
 // Convert before filtering or generating mip levels. The lookup table avoids a power function per channel per upload.
 static void StageColorTexture(void* destination, std::span<const unsigned char> pixels)
 {
-    static const auto linear = [] {
+    static const std::array<float, 256> linear = [] {
         std::array<float, 256> table{};
         for (std::size_t i = 0; i < table.size(); ++i)
             table[i] = ToLinearChannel(float(i) / 255.0f);
         return table;
     }();
 
-    auto* output = static_cast<std::uint16_t*>(destination);
+    std::uint16_t* output = static_cast<std::uint16_t*>(destination);
     for (std::size_t i = 0; i < pixels.size(); i += 4)
     {
-        const auto alpha = static_cast<std::uint16_t>(pixels[i + 3] * 257);
+        const std::uint16_t alpha = static_cast<std::uint16_t>(pixels[i + 3] * 257);
         for (std::size_t c = 0; c < 3; ++c)
         {
             output[i + c] = static_cast<std::uint16_t>(linear[pixels[i + c]] * alpha + 0.5f);
@@ -161,7 +161,7 @@ void UploadContext::QueueTextureRegion(DeviceResources& device, const std::share
         texture->layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     }
 
-    auto* destination = static_cast<unsigned char*>(current_.staging_buffer.mapped) + buffer_offset;
+    std::uint8_t* destination = static_cast<unsigned char*>(current_.staging_buffer.mapped) + buffer_offset;
     if (glyph) std::memcpy(destination, pixels.data(), pixels.size());
     else StageColorTexture(destination, pixels);
 
@@ -232,7 +232,7 @@ void UploadContext::End(DeviceResources& device)
     {
         if (current_.original_layouts.empty())
         {
-            const auto result = vkEndCommandBuffer(current_.upload_command);
+            const VkResult result = vkEndCommandBuffer(current_.upload_command);
             upload_recording_ = false;
             Check(result, "Cannot end the empty upload command buffer");
             Check(vkResetCommandBuffer(current_.upload_command, 0), "Cannot reset the empty upload command buffer");
@@ -247,9 +247,9 @@ void UploadContext::End(DeviceResources& device)
     {
         if (!upload_state_invalid_)
         {
-            for (const auto& [texture, original_layout] : current_.original_layouts)
+            for (const decltype(current_.original_layouts)::value_type& entry : current_.original_layouts)
             {
-                texture->layout = original_layout;
+                entry.first->layout = entry.second;
             }
             current_.original_layouts.clear();
         }
@@ -264,13 +264,13 @@ void UploadContext::End(DeviceResources& device)
 
 void UploadContext::Submit(DeviceResources& device, bool restart)
 {
-    for (const auto& [texture, original_layout] : current_.original_layouts)
+    for (const decltype(current_.original_layouts)::value_type& entry : current_.original_layouts)
     {
-        TransitionImage(current_.upload_command, texture->attachment.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        TransitionImage(current_.upload_command, entry.first->attachment.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                        VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, texture->mip_levels);
+                        VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, entry.first->mip_levels);
     }
-    const auto end = vkEndCommandBuffer(current_.upload_command);
+    const VkResult end = vkEndCommandBuffer(current_.upload_command);
     upload_recording_ = false;
     device.ObserveResult(end);
 
@@ -299,7 +299,7 @@ void UploadContext::Submit(DeviceResources& device, bool restart)
         device.ObserveResult(result);
         upload_state_invalid_ = device.IsLost();
 
-        auto recovery = VK_SUCCESS;
+        VkResult recovery = VK_SUCCESS;
 
         if (!device.IsLost()) recovery = RebuildFence(device.GetDevice());
 
@@ -320,9 +320,9 @@ void UploadContext::Submit(DeviceResources& device, bool restart)
     ++stats_.upload_submissions;
     stats_.texture_upload_bytes += upload_cursor_;
 
-    for (const auto& [texture, original_layout] : current_.original_layouts)
+    for (const decltype(current_.original_layouts)::value_type& entry : current_.original_layouts)
     {
-        texture->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        entry.first->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
     upload_cursor_ = 0;
 
@@ -342,17 +342,17 @@ void UploadContext::Advance(DeviceResources& device)
 {
     if (current_.upload_pending)
     {
-        auto& slot = spare_[next_slot_];
+        UploadSlot& slot = spare_[next_slot_];
         std::swap(current_, slot);
         next_slot_ = (next_slot_ + 1) % 2;
     }
     WaitPending(device, current_);
     // Only NOT_READY means the query is still executing; other errors must stop the upload and keep the resources.
-    for (auto& slot : spare_)
+    for (UploadSlot& slot : spare_)
     {
         if (!slot.upload_pending) continue;
 
-        const auto result = vkGetFenceStatus(device.GetDevice(), slot.upload_fence);
+        const VkResult result = vkGetFenceStatus(device.GetDevice(), slot.upload_fence);
 
         if (result == VK_NOT_READY) continue;
 
@@ -371,7 +371,7 @@ void UploadContext::WaitPending(DeviceResources& device, UploadSlot& slot)
     if (!slot.upload_pending) return;
 
     const VkFence fence = slot.upload_fence.Get();
-    const auto wait_start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point wait_start = std::chrono::steady_clock::now();
     const VkResult result = vkWaitForFences(device.GetDevice(), 1, &fence, VK_TRUE, UINT64_MAX);
     stats_.upload_wait_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
     if (result != VK_SUCCESS)
@@ -410,9 +410,9 @@ void UploadContext::Abort(DeviceResources& device) noexcept
     upload_state_invalid_ = cleanup_.HasFailed();
     if (!upload_state_invalid_)
     {
-        for (const auto& [texture, original_layout] : current_.original_layouts)
+        for (const decltype(current_.original_layouts)::value_type& entry : current_.original_layouts)
         {
-            texture->layout = original_layout;
+            entry.first->layout = entry.second;
         }
         current_.original_layouts.clear();
     }
@@ -426,7 +426,7 @@ VkResult UploadContext::RebuildFence(VkDevice device)
     VkFenceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    const auto result = vkCreateFence(device, &info, nullptr, next.Put());
+    const VkResult result = vkCreateFence(device, &info, nullptr, next.Put());
 
     if (result == VK_SUCCESS) current_.upload_fence = std::move(next);
 

@@ -85,7 +85,7 @@ double Application::Now()
 
 std::optional<Application::Display> Application::GetPrimaryDisplay() const
 {
-    auto displays = GetDisplays();
+    std::vector<Display> displays = GetDisplays();
 
     if (displays.empty()) return std::nullopt;
 
@@ -100,7 +100,7 @@ std::vector<Application::Display> Application::GetDisplays() const
 
 ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const
 {
-    const auto index = static_cast<std::size_t>(button);
+    const std::size_t index = static_cast<std::size_t>(button);
 
     if (index >= buttons.size()) throw ArgumentError("Invalid gamepad button");
 
@@ -109,14 +109,14 @@ ButtonState Application::GamepadSnapshot::GetState(GamepadButton button) const
 
 bool Application::GamepadSnapshot::IsButtonMapped(GamepadButton button) const
 {
-    const auto index = static_cast<std::size_t>(button);
+    const std::size_t index = static_cast<std::size_t>(button);
     if (index >= mapped_buttons.size()) throw ArgumentError("Invalid gamepad button");
     return mapped_buttons[index];
 }
 
 float Application::GamepadSnapshot::GetAxis(GamepadAxis axis) const
 {
-    const auto index = static_cast<std::size_t>(axis);
+    const std::size_t index = static_cast<std::size_t>(axis);
 
     if (index >= axes.size()) throw ArgumentError("Invalid gamepad axis");
 
@@ -257,11 +257,11 @@ struct Runtime::State
             tracking_gamepads = true;
         }
         std::vector<Application::GamepadSnapshot> next;
-        auto generations = sampled_generation;
+        std::array<std::uint64_t, GLFW_JOYSTICK_LAST + 1> generations = sampled_generation;
         for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST; ++id)
         {
-            const auto slot = static_cast<std::size_t>(id);
-            const auto generation = connection_generation[slot];
+            const std::size_t slot = static_cast<std::size_t>(id);
+            const std::uint64_t generation = connection_generation[slot];
             GLFWgamepadstate sample{};
 
             if (!CallWindowApi("glfwGetGamepadState", &glfwGetGamepadState, id, &sample)) continue;
@@ -270,14 +270,14 @@ struct Runtime::State
 
             if (!name || generation != connection_generation[slot]) continue;
 
-            auto& pad = next.emplace_back();
+            Application::GamepadSnapshot& pad = next.emplace_back();
             pad.id = id;
             pad.name = name;
             static_assert(static_cast<int>(Application::GamepadButton::Count) == GLFW_GAMEPAD_BUTTON_LAST + 1);
             static_assert(static_cast<int>(Application::GamepadAxis::Count) == GLFW_GAMEPAD_AXIS_LAST + 1);
             std::ranges::copy(sample.axes, pad.axes.begin());
-            const auto button_mask = CallWindowApi("glfwGetGamepadButtonMask", &glfwGetGamepadButtonMask, id);
-            const auto previous = std::ranges::find(gamepads, id, &Application::GamepadSnapshot::id);
+            const unsigned int button_mask = CallWindowApi("glfwGetGamepadButtonMask", &glfwGetGamepadButtonMask, id);
+            const std::vector<Application::GamepadSnapshot>::iterator previous = std::ranges::find(gamepads, id, &Application::GamepadSnapshot::id);
             const bool continuous = previous != gamepads.end() && generation == sampled_generation[slot];
             for (std::size_t i = 0; i < pad.buttons.size(); ++i)
             {
@@ -354,7 +354,8 @@ bool Runtime::IsMainThread() const noexcept
 
 void Runtime::UnregisterWindow(WindowEvents& events) noexcept
 {
-    const auto entry = std::ranges::find_if(state_->windows, [&](const auto& window) { return &window.events.get() == &events; });
+    const std::vector<State::RegisteredWindow>::iterator entry =
+        std::ranges::find_if(state_->windows, [&](const State::RegisteredWindow& window) { return &window.events.get() == &events; });
 
     if (entry != state_->windows.end()) state_->windows.erase(entry);
 }
@@ -399,7 +400,7 @@ void Runtime::PumpEventsAndPublishInput() const
         if (!first_error) first_error = std::current_exception();
     }
     // Publish all snapshots first so a size synchronization or callback failure in one window cannot block input for the others.
-    for (const auto& window : state_->windows)
+    for (const State::RegisteredWindow& window : state_->windows)
     {
         try
         {
@@ -410,7 +411,7 @@ void Runtime::PumpEventsAndPublishInput() const
             if (!first_error) first_error = std::current_exception();
         }
     }
-    for (const auto& window : state_->windows)
+    for (const State::RegisteredWindow& window : state_->windows)
     {
         window.FinishEventPump(first_error);
     }

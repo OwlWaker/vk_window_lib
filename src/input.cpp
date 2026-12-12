@@ -107,16 +107,16 @@ static void ApplyButtonEdges(ButtonState& state, bool press, bool release)
 
 template <std::size_t N> static void ClearButtonEdges(std::array<ButtonState, N>& states)
 {
-    for (auto& state : states)
+    for (ButtonState& state : states)
     {
         state.pressed = false;
         state.released = false;
     }
 }
 
-template <class States, class Enum> static decltype(auto) GetCheckedInputState(States& states, Enum value)
+template <class States, class Enum> static decltype(std::declval<States&>()[0]) GetCheckedInputState(States& states, Enum value)
 {
-    const auto index = static_cast<std::size_t>(value);
+    const std::size_t index = static_cast<std::size_t>(value);
 
     if (index >= states.size()) throw ArgumentError("Invalid input identifier");
 

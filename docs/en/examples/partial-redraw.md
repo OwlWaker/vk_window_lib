@@ -16,37 +16,44 @@ The blue caret blinks every half second. The first frame paints the whole window
 Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#install-and-link).
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
-    const Rect caret{80, 64, 3, 32};
-    WindowFrameOptions request{.background = color_white};
+    // Application pumps events for all windows. Each Window owns its input queue and canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // caret bounds the cursor in logical points. An empty request.region redraws the window. Set it to caret to redraw just that area.
+    const vk_window_lib::Rect caret{80, 64, 3, 32};
+    vk_window_lib::WindowFrameOptions request{.background = vk_window_lib::color_white};
+
+    // dirty requests a redraw, visible controls the caret, and nextBlink schedules the next toggle.
     bool dirty = true;
     bool visible = true;
-    double nextBlink = Application::Now() + 0.5;
+    double nextBlink = vk_window_lib::Application::Now() + 0.5;
 
     app.Run([&] {
-        using Type = Input::Event::Type;
-        while (const auto event = window.GetInput().NextEvent())
+        // NextEvent drains this window’s Input queue one event at a time.
+        while (const std::optional<vk_window_lib::Input::Event> event = window.GetInput().NextEvent())
         {
-            if (event->type == Type::CloseRequested) return false;
-            if (event->type == Type::Refresh || event->type == Type::Resized ||
-                event->type == Type::FramebufferResized || event->type == Type::Restored ||
-                event->type == Type::ContentScaleChanged)
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::Refresh || event->type == vk_window_lib::Input::Event::Type::Resized ||
+                event->type == vk_window_lib::Input::Event::Type::FramebufferResized || event->type == vk_window_lib::Input::Event::Type::Restored ||
+                event->type == vk_window_lib::Input::Event::Type::ContentScaleChanged)
             {
                 request.region.reset();
                 dirty = true;
             }
         }
 
-        const double now = Application::Now();
+        const double now = vk_window_lib::Application::Now();
         if (now >= nextBlink)
         {
             visible = !visible;
@@ -57,15 +64,21 @@ int main()
 
         if (dirty)
         {
-            const auto result = canvas.Render(request, [&](Frame& frame) {
-                frame.DrawRoundedRect({48, 48, 280, 64}, 8, color_gray_100);
-                if (visible) frame.DrawRect(caret, color_blue_700);
+            // Frame records commands during the callback. FrameResult tells the caller whether submission succeeded.
+            const vk_window_lib::FrameResult result = canvas.Render(request, [&](vk_window_lib::Frame& frame) {
+                frame.DrawRoundedRect({48, 48, 280, 64}, 8, vk_window_lib::color_gray_100);
+                if (visible) frame.DrawRect(caret, vk_window_lib::color_blue_700);
             });
-            if (result == FrameResult::NeedsFullRedraw) request.region.reset();
-            else if (result != FrameResult::Retry) dirty = false;
+
+            // NeedsFullRedraw discards the region. Retry keeps the same request pending.
+            if (result == vk_window_lib::FrameResult::NeedsFullRedraw) request.region.reset();
+            else if (result != vk_window_lib::FrameResult::Retry) dirty = false;
         }
 
-        const double wait = dirty ? 1.0 / 60.0 : nextBlink - Application::Now();
+        double wait = nextBlink - vk_window_lib::Application::Now();
+
+        if (dirty) wait = 1.0 / 60.0;
+
         if (wait > 0) app.WaitEvents(wait);
         return true;
     });

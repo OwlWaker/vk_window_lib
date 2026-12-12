@@ -49,13 +49,13 @@ static void Unpremultiply(std::uint8_t* pixels, std::size_t count)
 // Avoid a lossy premultiply/unpremultiply cycle for native straight RGBA8 PNG rows.
 static bool CopyStraightPng(CGImageSourceRef source, CGImageRef image, std::vector<std::uint8_t>& pixels)
 {
-    const auto type = CGImageSourceGetType(source);
-    const auto space = CGImageGetColorSpace(image);
+    const CFStringRef type = CGImageSourceGetType(source);
+    const CGColorSpaceRef space = CGImageGetColorSpace(image);
     CFStringRef name = nullptr;
 
     if (space) name = CGColorSpaceGetName(space);
 
-    const auto order = CGImageGetBitmapInfo(image) & kCGBitmapByteOrderMask;
+    const CGBitmapInfo order = CGImageGetBitmapInfo(image) & kCGBitmapByteOrderMask;
     if (!type || !CFEqual(type, CFSTR("public.png")) || !name || !CFEqual(name, kCGColorSpaceSRGB) || CGImageGetDecode(image) ||
         CGImageGetBitsPerComponent(image) != 8 || CGImageGetBitsPerPixel(image) != 32 || CGImageGetAlphaInfo(image) != kCGImageAlphaLast ||
         (order != kCGBitmapByteOrderDefault && order != kCGBitmapByteOrder32Big))
@@ -63,10 +63,10 @@ static bool CopyStraightPng(CGImageSourceRef source, CGImageRef image, std::vect
         return false;
     }
 
-    const auto row_size = CGImageGetWidth(image) * 4;
-    const auto stride = CGImageGetBytesPerRow(image);
-    const auto height = CGImageGetHeight(image);
-    const auto provider = CGImageGetDataProvider(image);
+    const std::size_t row_size = CGImageGetWidth(image) * 4;
+    const std::size_t stride = CGImageGetBytesPerRow(image);
+    const std::size_t height = CGImageGetHeight(image);
+    const CGDataProviderRef provider = CGImageGetDataProvider(image);
 
     if (!provider || stride < row_size) return false;
 
@@ -74,7 +74,7 @@ static bool CopyStraightPng(CGImageSourceRef source, CGImageRef image, std::vect
 
     if (!data || static_cast<std::size_t>(CFDataGetLength(data.get())) / stride < height) return false;
 
-    const auto* bytes = CFDataGetBytePtr(data.get());
+    const UInt8* bytes = CFDataGetBytePtr(data.get());
     for (std::size_t row = 0; row < height; ++row)
     {
         std::copy_n(bytes + row * stride, row_size, pixels.data() + row * row_size);
@@ -189,7 +189,7 @@ std::vector<std::uint8_t> EncodeNativePng(const Image& image)
 
         if (!CGImageDestinationFinalize(destination.get())) throw ImageError("Cannot encode the PNG");
 
-        const auto* bytes = CFDataGetBytePtr(data.get());
+        const UInt8* bytes = CFDataGetBytePtr(data.get());
         return {bytes, bytes + CFDataGetLength(data.get())};
     }
 }

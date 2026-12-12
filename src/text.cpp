@@ -90,15 +90,15 @@ static const GlyphKey kNewlineGlyph = GlyphKey::FromCodepoint('\n');
 
 static std::string_view NextTextLine(std::string_view text, std::size_t& cursor)
 {
-    const auto start = cursor;
-    const auto newline = text.find('\n', start);
+    const std::size_t start = cursor;
+    const std::size_t newline = text.find('\n', start);
     if (newline == std::string_view::npos)
     {
         cursor = text.size();
         return text.substr(start);
     }
     cursor = newline + 1;
-    auto line = text.substr(start, newline - start);
+    std::string_view line = text.substr(start, newline - start);
 
     if (line.ends_with('\r')) line.remove_suffix(1);
 
@@ -114,7 +114,7 @@ FontRenderer::FontRenderer(VulkanSharedResources& backend, const Canvas::Font& c
 
 const FontRenderer::SizeCache* FontRenderer::FindSize(int pixel_size) const
 {
-    const auto entry = sizes_.find(pixel_size);
+    const decltype(sizes_)::const_iterator entry = sizes_.find(pixel_size);
 
     if (entry == sizes_.end()) return nullptr;
 
@@ -125,7 +125,7 @@ const FontRenderer::Glyph* FontRenderer::FindGlyph(const SizeCache* cache, Glyph
 {
     if (!cache) return nullptr;
 
-    const auto entry = cache->glyphs.find(key.Value());
+    const decltype(cache->glyphs)::const_iterator entry = cache->glyphs.find(key.Value());
 
     if (entry == cache->glyphs.end()) return nullptr;
 
@@ -134,7 +134,7 @@ const FontRenderer::Glyph* FontRenderer::FindGlyph(const SizeCache* cache, Glyph
 
 std::optional<GlyphKey> FontRenderer::FindMissingGlyph(const SizeCache* cache, std::span<const GlyphKey> keys)
 {
-    for (const auto key : keys)
+    for (const GlyphKey key : keys)
     {
         if (!cache || !cache->glyphs.contains(key.Value())) return key;
     }
@@ -148,14 +148,14 @@ std::optional<GlyphKey> FontRenderer::FindMissingTextGlyph(const SizeCache* cach
 
     for (std::size_t cursor = 0; cursor < text.size();)
     {
-        const auto line = NextTextLine(text, cursor);
+        const std::string_view line = NextTextLine(text, cursor);
 
         std::shared_ptr<const TextLayout> layout;
         if (!line.empty())
         {
             layout = GetLayout(line, pixel_size);
 
-            if (const auto missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(line))) return missing;
+            if (const std::optional<GlyphKey> missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(line))) return missing;
         }
 
         if (line_layouts) line_layouts->push_back(std::move(layout));
@@ -167,7 +167,7 @@ bool FontRenderer::IsFontCached(std::string_view text, int pixel_size)
 {
     if (text.empty()) return true;
 
-    const auto* cache = FindSize(pixel_size);
+    const FontRenderer::SizeCache* cache = FindSize(pixel_size);
     return cache && !FindMissingTextGlyph(cache, text, pixel_size);
 }
 
@@ -175,7 +175,9 @@ std::vector<std::shared_ptr<const TextLayout>> FontRenderer::GetCachedLineLayout
 {
     std::vector<std::shared_ptr<const TextLayout>> lines;
 
-    if (const auto missing = FindMissingTextGlyph(FindSize(pixel_size), text, pixel_size, &lines)) ThrowUncachedGlyph(*missing, pixel_size);
+    const std::optional<GlyphKey> missing = FindMissingTextGlyph(FindSize(pixel_size), text, pixel_size, &lines);
+
+    if (missing) ThrowUncachedGlyph(*missing, pixel_size);
 
     return lines;
 }
@@ -184,7 +186,7 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 {
     if (text.empty()) return;
 
-    const auto existing = sizes_.find(pixel_size);
+    const decltype(sizes_)::iterator existing = sizes_.find(pixel_size);
     if (existing != sizes_.end() && !FindMissingTextGlyph(&existing->second, text, pixel_size)) return;
 
     std::vector<GlyphKey> keys;
@@ -195,12 +197,12 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 
         for (std::size_t cursor = 0; cursor < text.size();)
         {
-            const auto line = NextTextLine(text, cursor);
+            const std::string_view line = NextTextLine(text, cursor);
 
             if (line.empty()) continue;
 
-            const auto layout = GetLayout(line, pixel_size);
-            for (const auto key : layout->GetRequiredGlyphs(line))
+            const std::shared_ptr<const TextLayout> layout = GetLayout(line, pixel_size);
+            for (const GlyphKey key : layout->GetRequiredGlyphs(line))
             {
                 AppendUniqueGlyph(keys, seen, key);
             }
@@ -221,16 +223,16 @@ void FontRenderer::CacheText(std::string_view text, int pixel_size)
 void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<const GlyphKey> keys)
 {
     std::vector<GlyphUpload> uploads;
-    for (const auto key : keys)
+    for (const GlyphKey key : keys)
     {
-        auto [entry, inserted] = cache.glyphs.try_emplace(key.Value());
+        const std::pair<decltype(cache.glyphs)::iterator, bool> insertion = cache.glyphs.try_emplace(key.Value());
 
         // LF and CRLF share a cache marker. Line breaks have no glyph bitmap.
-        if (!inserted || key.Value() == kNewlineGlyph.Value()) continue;
+        if (!insertion.second || key.Value() == kNewlineGlyph.Value()) continue;
 
         for (int phase = 0; phase < kFontSubpixelPhases; ++phase)
         {
-            entry->second[phase] = PrepareGlyph(cache, pixel_size, key, phase, uploads);
+            insertion.first->second[phase] = PrepareGlyph(cache, pixel_size, key, phase, uploads);
         }
     }
     backend_.SubmitUploads(uploads);
@@ -238,7 +240,7 @@ void FontRenderer::AppendGlyphs(SizeCache& cache, int pixel_size, std::span<cons
 
 FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, PixelSize bitmap_size)
 {
-    const auto [width, height] = bitmap_size;
+    const int width = bitmap_size.width, height = bitmap_size.height;
     const int atlas_side = config_.atlas_size;
     if (width > atlas_side - 2 * kAtlasPadding || height > atlas_side - 2 * kAtlasPadding)
     {
@@ -249,7 +251,7 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
     std::size_t page_index = 0;
     for (; page_index < cache.pages.size(); ++page_index)
     {
-        auto& page = cache.pages[page_index];
+        AtlasPage& page = cache.pages[page_index];
         if (page.next_x > inner_edge - width)
         {
             page.next_x = kAtlasPadding;
@@ -262,7 +264,7 @@ FontRenderer::AtlasPlacement FontRenderer::ReserveAtlasRegion(SizeCache& cache, 
 
     if (page_index == cache.pages.size()) cache.pages.push_back({backend_.CreateAtlas({atlas_side, atlas_side})});
 
-    auto& page = cache.pages[page_index];
+    AtlasPage& page = cache.pages[page_index];
     const PixelRegion region{page.next_x, page.row_y, width, height};
     page.next_x += width + kAtlasPadding;
     page.row_height = std::max(page.row_height, height);
@@ -277,7 +279,7 @@ static bool GlyphHasAlpha(unsigned char alpha)
 FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size, GlyphKey key, int phase, std::vector<GlyphUpload>& uploads)
 {
     const float shift = static_cast<float>(phase) / kFontSubpixelPhases;
-    auto bitmap = source_.Rasterize(key, pixel_size, shift);
+    RasterGlyph bitmap = source_.Rasterize(key, pixel_size, shift);
     const int width = bitmap.width;
     const int height = bitmap.height;
 
@@ -286,7 +288,9 @@ FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size,
 
     if (bitmap.pixels.empty() || width <= 0 || height <= 0) return {};
 
-    const auto [page_index, region] = ReserveAtlasRegion(cache, {width, height});
+    const AtlasPlacement placement = ReserveAtlasRegion(cache, {width, height});
+    const std::size_t page_index = placement.page_index;
+    const PixelRegion& region = placement.region;
     const float atlas_side = static_cast<float>(config_.atlas_size);
     Glyph glyph{.page = page_index,
                 .u0 = static_cast<float>(region.x) / atlas_side,
@@ -298,10 +302,10 @@ FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size,
                 .offset_x = bitmap.offset_x,
                 .offset_y = bitmap.offset_y};
     // Count only rows containing nonzero coverage, converting the result into a half-open range relative to the baseline.
-    const auto first = std::find_if(bitmap.pixels.begin(), bitmap.pixels.end(), GlyphHasAlpha);
+    const std::vector<std::uint8_t>::iterator first = std::find_if(bitmap.pixels.begin(), bitmap.pixels.end(), GlyphHasAlpha);
     if (first != bitmap.pixels.end())
     {
-        const auto last = std::find_if(bitmap.pixels.rbegin(), bitmap.pixels.rend(), GlyphHasAlpha);
+        const std::vector<std::uint8_t>::reverse_iterator last = std::find_if(bitmap.pixels.rbegin(), bitmap.pixels.rend(), GlyphHasAlpha);
         glyph.ink_top = bitmap.offset_y + static_cast<int>((first - bitmap.pixels.begin()) / width);
         glyph.ink_bottom = bitmap.offset_y + height - static_cast<int>((last - bitmap.pixels.rbegin()) / width);
     }
@@ -312,7 +316,7 @@ FontRenderer::Glyph FontRenderer::PrepareGlyph(SizeCache& cache, int pixel_size,
 
 void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
 {
-    const auto entry = sizes_.find(pixel_size);
+    const decltype(sizes_)::iterator entry = sizes_.find(pixel_size);
 
     if (text.empty() || entry == sizes_.end()) return;
 
@@ -321,14 +325,14 @@ void FontRenderer::RemoveTextCache(std::string_view text, int pixel_size)
     // Remove shaped glyphs selected by the same text; a codepoint-only sweep cannot reach ligatures or fallback glyph IDs.
     for (std::size_t line_cursor = 0; line_cursor < text.size();)
     {
-        const auto line = NextTextLine(text, line_cursor);
+        const std::string_view line = NextTextLine(text, line_cursor);
 
         if (line.empty()) continue;
 
         try
         {
-            const auto layout = GetLayout(line, pixel_size);
-            for (const auto key : layout->GetRequiredGlyphs(line))
+            const std::shared_ptr<const TextLayout> layout = GetLayout(line, pixel_size);
+            for (const GlyphKey key : layout->GetRequiredGlyphs(line))
             {
                 entry->second.glyphs.erase(key.Value());
             }
@@ -362,7 +366,7 @@ std::span<const GlyphKey> TextLayout::GetRequiredGlyphs(std::string_view text) c
         cursor = DecodeUtf8(cursor, end, &cp);
         AppendUniqueGlyph(keys, seen, GlyphKey::FromCodepoint(cp));
     }
-    for (const auto& glyph : glyphs)
+    for (const ShapedGlyph& glyph : glyphs)
     {
         AppendUniqueGlyph(keys, seen, glyph.key);
     }
@@ -391,29 +395,29 @@ template <bool AdvancePixel> GlyphPosition QuantizeGlyphPosition(float pen_x)
 
 std::vector<TextRun> FontRenderer::BuildLineRuns(int pixel_size, float subpixel_x, const TextLayout& layout)
 {
-    const auto* cache = FindSize(pixel_size);
+    const FontRenderer::SizeCache* cache = FindSize(pixel_size);
     std::vector<TextRun> runs;
-    for (const auto& placed : layout.glyphs)
+    for (const ShapedGlyph& placed : layout.glyphs)
     {
-        const auto [pixel_x, phase] = QuantizeGlyphPosition<true>(subpixel_x + placed.x);
+        const GlyphPosition position = QuantizeGlyphPosition<true>(subpixel_x + placed.x);
         const int pixel_y = ToPixelCoordinate(std::round(placed.y));
-        const auto* glyph = FindGlyph(cache, placed.key, phase);
+        const FontRenderer::Glyph* glyph = FindGlyph(cache, placed.key, position.phase);
 
         if (!glyph) ThrowUncachedGlyph(placed.key, pixel_size);
 
         if (glyph->width <= 0 || glyph->height <= 0) continue;
 
-        const auto& texture = cache->pages[glyph->page].texture;
+        const std::shared_ptr<VulkanTexture>& texture = cache->pages[glyph->page].texture;
 
         if (runs.empty() || runs.back().texture != texture) runs.push_back({texture, {}});
 
-        const float x0 = static_cast<float>(pixel_x) + static_cast<float>(glyph->offset_x);
+        const float x0 = static_cast<float>(position.pixel_x) + static_cast<float>(glyph->offset_x);
         const float y0 = static_cast<float>(pixel_y) + static_cast<float>(glyph->offset_y);
         const float x1 = x0 + static_cast<float>(glyph->width);
         const float y1 = y0 + static_cast<float>(glyph->height);
         const TextureVertex quad[]{{x0, y0, glyph->u0, glyph->v0}, {x1, y0, glyph->u1, glyph->v0}, {x1, y1, glyph->u1, glyph->v1},
                                    {x0, y0, glyph->u0, glyph->v0}, {x1, y1, glyph->u1, glyph->v1}, {x0, y1, glyph->u0, glyph->v1}};
-        auto& vertices = runs.back().vertices;
+        std::vector<TextureVertex>& vertices = runs.back().vertices;
         vertices.insert(vertices.end(), std::begin(quad), std::end(quad));
     }
     return runs;
@@ -421,14 +425,14 @@ std::vector<TextRun> FontRenderer::BuildLineRuns(int pixel_size, float subpixel_
 
 std::shared_ptr<const TextLayout> FontRenderer::GetLayout(std::string_view text, int font_pixel_size)
 {
-    const auto key = std::hash<std::string_view>{}(text) ^ (std::hash<int>{}(font_pixel_size) + 0x9e3779b9);
-    const auto hit = layouts_.find(key);
+    const std::size_t key = std::hash<std::string_view>{}(text) ^ (std::hash<int>{}(font_pixel_size) + 0x9e3779b9);
+    const decltype(layouts_)::iterator hit = layouts_.find(key);
     // The same hash may correspond to different text or font sizes. A layout can only be reused when both match.
     if (hit != layouts_.end() && hit->second.font_pixel_size == font_pixel_size && hit->second.text == text)
     {
         return hit->second.layout;
     }
-    auto layout = std::make_shared<const TextLayout>(source_.Shape(text, font_pixel_size));
+    std::shared_ptr<const TextLayout> layout = std::make_shared<const TextLayout>(source_.Shape(text, font_pixel_size));
     if (text.size() <= kMaxCachedLayoutTextBytes && layout->glyphs.size() <= kMaxCachedLayoutGlyphs)
     {
         if (hit == layouts_.end() && layouts_.size() >= kMaxCachedLayouts) layouts_.erase(layouts_.begin());
@@ -449,8 +453,8 @@ TextInkBounds FontRenderer::GetTextInkBounds(std::string_view text, int pixel_si
 {
     if (text.empty()) return {};
 
-    const auto layout = GetLayout(text, pixel_size);
-    const auto* cache = FindSize(pixel_size);
+    const std::shared_ptr<const TextLayout> layout = GetLayout(text, pixel_size);
+    const FontRenderer::SizeCache* cache = FindSize(pixel_size);
     std::optional<GlyphKey> missing;
 
     if (text.find('\n') == std::string_view::npos) missing = FindMissingGlyph(cache, layout->GetRequiredGlyphs(text));
@@ -461,10 +465,10 @@ TextInkBounds FontRenderer::GetTextInkBounds(std::string_view text, int pixel_si
 
     TextInkBounds bounds;
     bool has_ink = false;
-    for (const auto& placed : layout->glyphs)
+    for (const ShapedGlyph& placed : layout->glyphs)
     {
         const int phase = QuantizeGlyphPosition<false>(placed.x).phase;
-        const auto* glyph = FindGlyph(cache, placed.key, phase);
+        const FontRenderer::Glyph* glyph = FindGlyph(cache, placed.key, phase);
 
         if (!glyph) ThrowUncachedGlyph(placed.key, pixel_size);
 

@@ -62,7 +62,7 @@ static PixelSize GetWindowFramebufferSize(GLFWwindow* window)
 
 static void ValidateWindowLimits(const Window::SizeLimits& limits)
 {
-    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const Window::SizeLimits::Extent minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
 
     if (minimum.width <= 0 || minimum.height <= 0 ||
         (limits.maximum && (limits.maximum->width < minimum.width || limits.maximum->height < minimum.height)))
@@ -73,14 +73,15 @@ static void ValidateWindowLimits(const Window::SizeLimits& limits)
 
 static Window::SizeLimits::Extent ClampWindowSize(int width, int height, const Window::SizeLimits& limits)
 {
-    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
-    const auto maximum = limits.maximum.value_or(Window::SizeLimits::Extent{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()});
+    const Window::SizeLimits::Extent minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const Window::SizeLimits::Extent maximum =
+        limits.maximum.value_or(Window::SizeLimits::Extent{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()});
     return {std::clamp(width, minimum.width, maximum.width), std::clamp(height, minimum.height, maximum.height)};
 }
 
 static bool IsWindowSizeAllowed(int width, int height, const Window::SizeLimits& limits)
 {
-    const auto size = ClampWindowSize(width, height, limits);
+    const Window::SizeLimits::Extent size = ClampWindowSize(width, height, limits);
     return width == size.width && height == size.height;
 }
 
@@ -220,7 +221,7 @@ void Window::Impl::ApplySizeLimits(const Window::SizeLimits& limits)
         const float scale = GetClientCoordinateScale(window.get());
         width = ScaleCoordinate(width, 1.0f / scale);
         height = ScaleCoordinate(height, 1.0f / scale);
-        const auto next = ClampWindowSize(width, height, limits);
+        const Window::SizeLimits::Extent next = ClampWindowSize(width, height, limits);
 
         if (width != next.width || height != next.height) SetWindowContentSize(window.get(), next.width, next.height);
     }
@@ -282,7 +283,7 @@ Renderer& Window::Impl::SynchronizeScale(std::string_view operation)
 
 BeginFrameResult Window::Impl::Redraw(Color background, std::optional<Rect> region)
 {
-    auto& target = SynchronizeScale("Render");
+    Renderer& target = SynchronizeScale("Render");
     const bool visible_and_not_minimized = owner_.IsVisible() && !owner_.IsMinimized();
 
     if (visible_and_not_minimized) SynchronizeDrawableSize();

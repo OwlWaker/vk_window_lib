@@ -9,37 +9,47 @@
 将可执行目标链接到 [`vk_window_lib::vk_window_lib`](../../../README.zh-CN.md#安装与链接)。
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
-    auto layer = window.GetDevice().CreateRenderTexture({256, 256});
+    // Application 统一处理系统事件。每个 Window 都有独立的输入队列和画布。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas 负责把绘制命令提交到窗口或离屏纹理。
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // GraphicsDevice 创建一张 256 × 256 像素的离屏纹理。绘制前用显示缩放比例把边长换算成逻辑点。
+    vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
     const float side = 256.0f / window.GetDisplayScale();
-    const auto painted = canvas.Render(layer, [&](Frame& frame) {
-        frame.DrawRect({0, 0, side, side}, color_blue_700);
-        frame.DrawCircle({side / 2, side / 2}, side / 3, color_amber_400);
+
+    // 这次 Frame 的绘制目标是 layer。先通过 painted 确认提交成功，再读取或绘制这张纹理。
+    const vk_window_lib::FrameResult painted = canvas.Render(layer, [&](vk_window_lib::Frame& frame) {
+        frame.DrawRect({0, 0, side, side}, vk_window_lib::color_blue_700);
+        frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_amber_400);
     });
-    if (painted != FrameResult::Submitted) return 1;
+    if (painted != vk_window_lib::FrameResult::Submitted) return 1;
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input 由这个窗口持有。NextEvent 每次从队列中取出一个事件。
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
 
-        const auto result = canvas.Render([&](Frame& frame) {
+        // Frame 只在回调中有效，用来记录绘制命令。FrameResult 告诉调用方这一帧是否提交成功。
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            // 两次绘制都读取同一个 layer，目标矩形决定它在窗口中的显示尺寸。
             frame.DrawTexture({16, 16, 128, 128}, layer);
             frame.DrawTexture({160, 16, 256, 256}, layer);
         });
 
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();
         return true;
     });

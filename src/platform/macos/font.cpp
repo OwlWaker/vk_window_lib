@@ -60,7 +60,7 @@ static FontHandle LoadFontFile(std::string_view path)
 
     if (!descriptors || CFArrayGetCount(descriptors.get()) == 0) return {};
 
-    const auto descriptor = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors.get(), 0));
+    const CTFontDescriptorRef descriptor = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors.get(), 0));
     return FontHandle(CTFontCreateWithFontDescriptor(descriptor, 1000, nullptr));
 }
 
@@ -89,7 +89,7 @@ struct FontSource::Impl
     }
     uint8_t FaceForCodepoint(unsigned int cp) const
     {
-        if (const auto it = codepoint_faces_.find(cp); it != codepoint_faces_.end()) return it->second;
+        if (const std::unordered_map<unsigned int, uint8_t>::iterator it = codepoint_faces_.find(cp); it != codepoint_faces_.end()) return it->second;
 
         uint8_t face = 0;
         if (!Glyph(faces_[0].font.get(), cp))
@@ -108,7 +108,8 @@ struct FontSource::Impl
     }
     LineMetrics GetLineMetrics(int size) const
     {
-        const auto& [font, height] = faces_[0];
+        const FontHandle& font = faces_[0].font;
+        const double height = faces_[0].height;
         const float scale = static_cast<float>(size / height);
         return {static_cast<float>(std::lround(CTFontGetAscent(font.get()))) * scale,
                 static_cast<float>(std::lround(CTFontGetDescent(font.get()))) * scale,
@@ -129,7 +130,7 @@ struct FontSource::Impl
             unsigned int cp;
             cursor = DecodeUtf8(cursor, end, &cp);
             UniChar encoded[2]{};
-            const auto count = Encode(cp, encoded);
+            const CFIndex count = Encode(cp, encoded);
             for (CFIndex i = 0; i < count; ++i)
             {
                 characters.push_back(encoded[i]);
@@ -156,13 +157,13 @@ struct FontSource::Impl
         // The whole line uses the primary font's scale so fallback glyphs and spacing keep CoreText's relative layout.
         const float scale = static_cast<float>(size / faces_[0].height);
         result.width = static_cast<float>(CTLineGetTypographicBounds(line.get(), nullptr, nullptr, nullptr)) * scale;
-        const auto runs = CTLineGetGlyphRuns(line.get());
+        const CFArrayRef runs = CTLineGetGlyphRuns(line.get());
         for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i)
         {
-            const auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
-            const auto run_font = static_cast<CTFontRef>(CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName));
-            const auto face = RegisterFont(run_font);
-            const auto count = CTRunGetGlyphCount(run);
+            const CTRunRef run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+            const CTFontRef run_font = static_cast<CTFontRef>(CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName));
+            const uint8_t face = RegisterFont(run_font);
+            const CFIndex count = CTRunGetGlyphCount(run);
             std::vector<CGGlyph> glyphs(count);
             std::vector<CGPoint> positions(count);
             std::vector<CFIndex> indices(count);
@@ -171,11 +172,11 @@ struct FontSource::Impl
             CTRunGetStringIndices(run, CFRangeMake(0, 0), indices.data());
             for (CFIndex j = 0; j < count; ++j)
             {
-                auto key = GlyphKey::FromShapedGlyph(face, glyphs[j]);
+                GlyphKey key = GlyphKey::FromShapedGlyph(face, glyphs[j]);
                 // Results from the primary font that match the codepoint's original glyph can reuse existing atlas entries.
                 if (face == 0 && indices[j] >= 0 && static_cast<std::size_t>(indices[j]) < codepoints.size())
                 {
-                    const auto cp = codepoints[indices[j]];
+                    const unsigned int cp = codepoints[indices[j]];
 
                     if (cp != 0 && !IsVariationSelector(cp) && Glyph(faces_[0].font.get(), cp) == glyphs[j]) key = GlyphKey::FromCodepoint(cp);
                 }
@@ -197,10 +198,10 @@ struct FontSource::Impl
 
         else face = FaceForCodepoint(key.GetCodepoint());
 
-        const auto base = faces_[face].font.get();
+        const CTFontRef base = faces_[face].font.get();
         // Shaped items scale with the primary font and standalone codepoints with their actual font; the size cache distinguishes both cases.
         const uint64_t size_key = (uint64_t(face) << 33) | (uint64_t(shaped) << 32) | uint32_t(size);
-        auto it = sized_fonts_.find(size_key);
+        std::unordered_map<uint64_t, FontHandle>::iterator it = sized_fonts_.find(size_key);
         if (it == sized_fonts_.end())
         {
             uint8_t font_slot = face;
@@ -220,7 +221,7 @@ struct FontSource::Impl
             it = sized_fonts_.emplace(size_key, std::move(sized)).first;
             size_order_.push_back(size_key);
         }
-        const auto& font = it->second;
+        const FontHandle& font = it->second;
 
         if (!font) throw FontLoadError("Cannot size font");
 

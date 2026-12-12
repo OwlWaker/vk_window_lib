@@ -16,7 +16,7 @@
 
 namespace vk_window_lib
 {
-template <typename Handle, typename Parent, auto Destroy> struct VulkanHandleDeleter
+template <typename Handle, typename Parent, void (VKAPI_PTR *Destroy)(Parent, Handle, const VkAllocationCallbacks*)> struct VulkanHandleDeleter
 {
     Parent parent{};
 
@@ -26,7 +26,7 @@ template <typename Handle, typename Parent, auto Destroy> struct VulkanHandleDel
     }
 };
 
-template <typename Handle, auto Destroy> struct VulkanSelfHandleDeleter
+template <typename Handle, void (VKAPI_PTR *Destroy)(Handle, const VkAllocationCallbacks*)> struct VulkanSelfHandleDeleter
 {
     void operator()(Handle handle) const noexcept
     {

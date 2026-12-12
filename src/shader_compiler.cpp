@@ -84,10 +84,10 @@ static void CheckShaderInterface(std::span<const uint32_t> words, std::string_vi
     std::unordered_set<uint32_t> canvas_variables;
     for (std::size_t i = 5; i < words.size(); i += words[i] >> spv::WordCountShift)
     {
-        const auto op = static_cast<spv::Op>(words[i] & spv::OpCodeMask);
+        const spv::Op op = static_cast<spv::Op>(words[i] & spv::OpCodeMask);
         if (op == spv::OpCapability)
         {
-            const auto capability = words[i + 1];
+            const unsigned int capability = words[i + 1];
             if (capability != spv::CapabilityShader && capability != spv::CapabilityMatrix && capability != spv::CapabilityImageQuery &&
                 capability != spv::CapabilityDerivativeControl)
             {
@@ -114,7 +114,7 @@ static void CheckShaderInterface(std::span<const uint32_t> words, std::string_vi
         }
         else if (op == spv::OpVariable)
         {
-            const auto storage = words[i + 3];
+            const unsigned int storage = words[i + 3];
             if ((storage == spv::StorageClassUniformConstant || storage == spv::StorageClassUniform || storage == spv::StorageClassPushConstant ||
                  storage == spv::StorageClassStorageBuffer) &&
                 !canvas_variables.contains(words[i + 2]))
@@ -139,10 +139,10 @@ static std::vector<uint32_t> CompileStage(const shaderc::Compiler& compiler, con
     if (functions.find('\0') != std::string_view::npos) throw ShaderError(std::string(name) + ": GLSL source contains NUL");
 
     source += functions;
-    const auto result = compiler.CompileGlslToSpv(source, kind, name, options);
+    const shaderc::SpvCompilationResult result = compiler.CompileGlslToSpv(source, kind, name, options);
     if (result.GetCompilationStatus() != shaderc_compilation_status_success)
     {
-        auto diagnostic = result.GetErrorMessage();
+        std::string diagnostic = result.GetErrorMessage();
 
         if (!diagnostic.starts_with(name)) diagnostic = std::string(name) + ": " + diagnostic;
 
@@ -167,7 +167,7 @@ CompiledShader CompileShader(std::string_view fragment, Shader::Format format, s
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
     options.SetGenerateDebugInfo();
-    auto prepared = PrepareFragment(compiler, fragment, format);
+    FragmentSource prepared = PrepareFragment(compiler, fragment, format);
     CompiledShader result;
     result.format = prepared.format;
     result.fragment = CompileStage(compiler, options, shaderc_fragment_shader, prepared.source, result.format);

@@ -9,37 +9,46 @@ The horizontal and vertical color channels follow the pixel coordinates. The blu
 Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#install-and-link).
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
-    auto effect = window.GetDevice().CreateShader(R"(
+    // Application pumps events for all windows. Each Window owns its input queue and canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // The graphics device compiles the effect once. DrawShader reuses it on each frame.
+    vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
     void mainImage(out vec4 color, in vec2 coord) {
         vec2 uv = coord / iResolution.xy;
         color = vec4(uv, 0.5 + 0.5 * sin(iTime), 1.0);
     }
     )");
-    const double start = Application::Now();
+
+    // start anchors elapsed time in seconds. index advances only after a successful submission.
+    const double start = vk_window_lib::Application::Now();
     std::int32_t index = 0;
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input belongs to this window. NextEvent removes one queued event at a time.
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
-        const float seconds = static_cast<float>(Application::Now() - start);
-        const auto result = canvas.Render([&](Frame& frame) {
-            frame.DrawShader({0, 0, 640, 360}, effect, {.time = seconds, .frame = index});
-        });
-        if (result == FrameResult::Submitted) ++index;
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        const float seconds = static_cast<float>(vk_window_lib::Application::Now() - start);
+
+        // Frame records commands during the callback. FrameResult tells the caller whether submission succeeded.
+        const vk_window_lib::FrameResult result =
+            canvas.Render([&](vk_window_lib::Frame& frame) { frame.DrawShader({0, 0, 640, 360}, effect, {.time = seconds, .frame = index}); });
+        if (result == vk_window_lib::FrameResult::Submitted) ++index;
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         return true;
     });
 }

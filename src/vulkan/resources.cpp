@@ -209,7 +209,7 @@ ImageAttachment CreateColorAttachment(const DeviceResources& device, VkExtent2D 
     constexpr VkImageUsageFlags kUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     constexpr VkFormatFeatureFlags kFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
                                                VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
-    auto result = CreateImage(device, extent, kCanvasFormat, kUsage, kFeatures);
+    ImageAttachment result = CreateImage(device, extent, kCanvasFormat, kUsage, kFeatures);
     AttachFramebuffer(result, device, extent, pass);
     return result;
 }
@@ -229,7 +229,7 @@ static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<D
 {
     if (size.width <= 0 || size.height <= 0) throw TextureUsageError("Texture size must be positive");
 
-    auto texture = std::make_shared<VulkanTexture>(size, bytes_per_pixel, device, device->RetainDescriptorPool());
+    std::shared_ptr<VulkanTexture> texture = std::make_shared<VulkanTexture>(size, bytes_per_pixel, device, device->RetainDescriptorPool());
     texture->mip_levels = mip_levels;
     const VkExtent2D extent{static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)};
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -366,7 +366,7 @@ try
 {
     device_resources->RequireMainThread("CreateAtlas");
     uploads.RequireUsable();
-    auto texture = CreateTextureImage(device_resources, size, VK_FORMAT_R8_UNORM, 1);
+    std::shared_ptr<VulkanTexture> texture = CreateTextureImage(device_resources, size, VK_FORMAT_R8_UNORM, 1);
     texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
     return texture;
 }
@@ -390,11 +390,11 @@ try
 
     if (generate_mipmaps)
     {
-        const auto max_dimension = static_cast<std::uint32_t>(std::max(size.width, size.height));
+        const std::uint32_t max_dimension = static_cast<std::uint32_t>(std::max(size.width, size.height));
         mip_levels = std::bit_width(max_dimension);
     }
 
-    auto texture = CreateTextureImage(device_resources, size, kCanvasFormat, 8, mip_levels);
+    std::shared_ptr<VulkanTexture> texture = CreateTextureImage(device_resources, size, kCanvasFormat, 8, mip_levels);
     texture->source = {size, {rgba8.begin(), rgba8.end()}};
     texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
 
@@ -417,7 +417,7 @@ try
     constexpr VkFormatFeatureFlags features = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
                                               VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                                               VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
-    auto texture = std::make_shared<VulkanTexture>(size, 8, device_resources, device_resources->RetainDescriptorPool());
+    std::shared_ptr<VulkanTexture> texture = std::make_shared<VulkanTexture>(size, 8, device_resources, device_resources->RetainDescriptorPool());
     texture->attachment = CreateImage(*device_resources, extent, kCanvasFormat, usage, features);
     AttachFramebuffer(texture->attachment, *device_resources, extent, pipelines.GetRenderPass());
     texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
@@ -451,20 +451,20 @@ void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& 
     UploadPixels(*device_resources, uploads, texture, region, rgba8);
 
     // Publish the CPU copy only after the queue accepted the complete update.
-    const auto row_bytes = std::size_t(region.width) * 4;
+    const std::size_t row_bytes = std::size_t(region.width) * 4;
     for (int row = 0; row < region.height; ++row)
     {
-        const auto offset = (std::size_t(row + region.y) * texture->size.width + region.x) * 4;
+        const std::size_t offset = (std::size_t(row + region.y) * texture->size.width + region.x) * 4;
         std::copy_n(rgba8.data() + std::size_t(row) * row_bytes, row_bytes, texture->source.rgba8.data() + offset);
     }
 }
 
 void VulkanSharedResources::SubmitUploads(std::span<const GlyphUpload> glyphs)
 {
-    auto& device = *device_resources;
+    DeviceResources& device = *device_resources;
     device.RequireMainThread("SubmitUploads");
     SubmitUploadBatch(device, uploads, [&] {
-        for (const auto& glyph : glyphs)
+        for (const GlyphUpload& glyph : glyphs)
         {
             uploads.QueueTextureRegion(device, glyph.texture, glyph.region, glyph.pixels);
         }

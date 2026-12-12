@@ -51,7 +51,7 @@ static bool HasInstanceLayer(const char* name)
     std::vector<VkLayerProperties> layers(count);
     if (count > 0 && vkEnumerateInstanceLayerProperties(&count, layers.data()) != VK_SUCCESS) return false;
 
-    for (const auto& layer : layers)
+    for (const VkLayerProperties& layer : layers)
     {
         if (std::strcmp(layer.layerName, name) == 0) return true;
     }
@@ -86,7 +86,7 @@ static DescriptorPoolOwner MakeDescriptorPool(VkDevice device)
 
 bool HasVulkanExtension(std::span<const VkExtensionProperties> extensions, const char* name)
 {
-    for (const auto& extension : extensions)
+    for (const VkExtensionProperties& extension : extensions)
     {
         if (std::strcmp(extension.extensionName, name) == 0) return true;
     }
@@ -168,7 +168,7 @@ void DeviceResources::CreateInstance()
 
     if (ext_count > 0) Check(vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, exts.data()), "Cannot enumerate instance extensions");
 
-    auto enabled_extensions = GetSurfaceExtensions();
+    std::vector<const char *> enabled_extensions = GetSurfaceExtensions();
     for (const char* name : enabled_extensions)
     {
         if (!HasVulkanExtension(exts, name)) throw SurfaceError(std::string("Missing Vulkan surface extension: ") + name);
@@ -217,9 +217,9 @@ void DeviceResources::CreateInstance()
 
     if (validation)
     {
-        auto create_messenger =
+        PFN_vkCreateDebugUtilsMessengerEXT create_messenger =
             reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance_, "vkCreateDebugUtilsMessengerEXT"));
-        auto destroy_messenger =
+        PFN_vkDestroyDebugUtilsMessengerEXT destroy_messenger =
             reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));
 
         if (!create_messenger || !destroy_messenger) throw DeviceUnavailableError("Cannot load the debug messenger entry points");
@@ -253,7 +253,7 @@ DeviceOwner CreateLogicalDevice(VkPhysicalDevice physical, uint32_t queue_family
 {
     if (physical == VK_NULL_HANDLE) throw StateError("Device creation requires a physical device");
 
-    const auto dev_exts = GetDeviceExtensions(physical);
+    const std::vector<VkExtensionProperties> dev_exts = GetDeviceExtensions(physical);
 
     std::vector<const char*> device_extensions;
     constexpr const char* kPresentationExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
@@ -344,7 +344,7 @@ void DeviceResources::CreateFontDescriptors()
     set_ci.pBindings = bindings;
     Check(vkCreateDescriptorSetLayout(device_, &set_ci, nullptr, next_layout.Put()), "Cannot create the descriptor set layout");
 
-    auto next_pool = std::make_shared<DescriptorPoolOwner>(MakeDescriptorPool(device_));
+    std::shared_ptr<DescriptorPoolOwner> next_pool = std::make_shared<DescriptorPoolOwner>(MakeDescriptorPool(device_));
     SamplerOwner next_sampler = MakeTextureSampler(device_, VK_FILTER_LINEAR);
     SamplerOwner next_nearest_sampler = MakeTextureSampler(device_, VK_FILTER_NEAREST);
     font_set_layout_ = std::move(next_layout);

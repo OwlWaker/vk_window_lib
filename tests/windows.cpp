@@ -36,7 +36,7 @@ void CheckInput()
     events.OnPreciseScroll({1.25f, -2.5f});
     events.OnScroll(0.5, -1);
     events.PublishSnapshot();
-    const auto scroll = events.input.GetSnapshot().GetScrollDelta();
+    const Input::ScrollDelta scroll = events.input.GetSnapshot().GetScrollDelta();
     Check(scroll.precise_points.x == 1.25f && scroll.precise_points.y == -2.5f, "precise input units");
     Check(scroll.wheel_steps.x == 0.5f && scroll.wheel_steps.y == -1, "fractional wheel units");
 
@@ -75,12 +75,12 @@ void CheckInput()
 
 void CheckFrame(Window& window, const WindowFrameOptions& options, COLORREF expected)
 {
-    auto& canvas = window.GetCanvas();
-    auto result = FrameResult::Retry;
+    Canvas& canvas = window.GetCanvas();
+    FrameResult result = FrameResult::Retry;
     for (int i = 0; i < 5 && result == FrameResult::Retry; ++i)
         result = canvas.Render(options, [](Frame&) {});
     Check(result == FrameResult::Submitted, "frame submission");
-    const auto pixel = canvas.ReadPixels({0, 0, 1, 1});
+    const Image pixel = canvas.ReadPixels({0, 0, 1, 1});
     Check(pixel.rgba8.size() == 4 && std::abs(int(pixel.rgba8[0]) - GetRValue(expected)) <= 1 &&
               std::abs(int(pixel.rgba8[1]) - GetGValue(expected)) <= 1 && std::abs(int(pixel.rgba8[2]) - GetBValue(expected)) <= 1 &&
               pixel.rgba8[3] == 255,
@@ -90,7 +90,7 @@ void CheckFrame(Window& window, const WindowFrameOptions& options, COLORREF expe
 void CheckWindow(Window::Options options)
 {
     Window window(options);
-    const auto hwnd = static_cast<HWND>(window.GetNativeHandle());
+    const HWND hwnd = static_cast<HWND>(window.GetNativeHandle());
     Check(!window.IsMinimized() && !window.IsMaximized(), "initial state");
     window.Restore();
     Check(!window.IsVisible(), "Restore showed a hidden window");
@@ -107,7 +107,10 @@ void CheckWindow(Window::Options options)
                       RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
                                    RRF_RT_REG_DWORD, nullptr, &light, &size) == ERROR_SUCCESS &&
                       !light;
-    const auto expected = dark ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
+    COLORREF expected = RGB(32, 32, 32);
+
+    if (!dark) expected = GetSysColor(COLOR_WINDOW);
+
     BOOL title_dark = FALSE;
     Check(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &title_dark, sizeof(title_dark))) && (title_dark != FALSE) == dark,
           "DWM title bar");
@@ -130,13 +133,13 @@ void CheckBackdrop(Window::Options options)
     Check(window.GetDefaultBackground().a == 0, "transparent clear");
     using Material = Window::Backdrop::Material;
     using Effect = Window::BackdropSupport::Effect;
-    for (auto material : {Material::Glass, Material::Menu, Material::Sidebar, Material::Titlebar, Material::None})
+    for (Material material : {Material::Glass, Material::Menu, Material::Sidebar, Material::Titlebar, Material::None})
     {
         Window::Backdrop request;
         request.material = material;
         request.corner_radius = 47;
         window.SetBackdrop(request);
-        const auto support = window.GetBackdropSupport();
+        const Window::BackdropSupport support = window.GetBackdropSupport();
         const bool acrylic = material == Material::Glass || material == Material::Menu;
         const bool none = material == Material::None;
         Check(support.effect == (none ? Effect::None : acrylic ? Effect::DesktopAcrylic : Effect::Mica), "effect mapping");

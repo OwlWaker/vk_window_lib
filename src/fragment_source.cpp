@@ -27,7 +27,7 @@ std::string_view NextToken(std::string_view& source)
         }
         if (source.starts_with("/*"))
         {
-            const auto end = source.find("*/", 2);
+            const std::size_t end = source.find("*/", 2);
             if (end == source.npos) throw ShaderError("fragment: unterminated comment");
             source.remove_prefix(end + 2);
             continue;
@@ -40,7 +40,7 @@ std::string_view NextToken(std::string_view& source)
         std::size_t length = 0;
         while (length < source.size() && (std::isalnum(static_cast<unsigned char>(source[length])) || source[length] == '_'))
             ++length;
-        const auto token = source.substr(0, std::max<std::size_t>(1, length));
+        const std::string_view token = source.substr(0, std::max<std::size_t>(1, length));
         source.remove_prefix(token.size());
         return token;
     }
@@ -51,22 +51,23 @@ std::string Preprocess(const shaderc::Compiler& compiler, std::string_view sourc
 {
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
-    auto prefix = source;
+    std::string_view prefix = source;
     const bool versioned = NextToken(prefix) == "#" && NextToken(prefix) == "version";
     if (versioned)
     {
-        const auto version = NextToken(prefix);
+        const std::string_view version = NextToken(prefix);
         if (version != "330" && version != "450") throw ShaderError("fragment: expected GLSL 330 or 450");
     }
     else options.SetForcedVersionProfile(450, shaderc_profile_core);
 
-    const auto result = compiler.PreprocessGlsl(source.data(), source.size(), shaderc_fragment_shader, "fragment", options);
+    const shaderc::PreprocessedSourceCompilationResult result =
+        compiler.PreprocessGlsl(source.data(), source.size(), shaderc_fragment_shader, "fragment", options);
     if (result.GetCompilationStatus() != shaderc_compilation_status_success) throw ShaderError(result.GetErrorMessage());
     std::string text(result.cbegin(), result.cend());
     if (versioned)
     {
         // Shaderc emits the version on its own line. Keep the newline for diagnostics.
-        const auto first = text.find('#');
+        const std::size_t first = text.find('#');
         if (first != text.npos) text.erase(first, text.find('\n', first) - first);
     }
     return text;
@@ -166,8 +167,8 @@ bool Defines(Tokens tokens, std::string_view type, std::string_view name)
     for (std::size_t i = 0; i + 2 < tokens.size(); ++i)
     {
         if (tokens[i] != type || tokens[i + 1] != name || tokens[i + 2] != "(") continue;
-        const auto args = tokens.subspan(i + 3);
-        const auto end = std::find(args.begin(), args.end(), ")");
+        const Tokens args = tokens.subspan(i + 3);
+        const Tokens::iterator end = std::find(args.begin(), args.end(), ")");
         if (end != args.end() && end + 1 != args.end() && end[1] == "{") return true;
     }
     return false;
@@ -204,7 +205,7 @@ std::string Adapt(std::string_view source, Tokens tokens, const Adapter& adapter
     int depth = 0;
     for (std::size_t i = 0; i < tokens.size(); ++i)
     {
-        const auto token = tokens[i];
+        const std::string_view token = tokens[i];
         if (token == "(" || token == "{") ++depth;
         if (token == ")" || token == "}") --depth;
         if (depth == 0 && IsDeclaration(tokens.subspan(i), adapter))
@@ -216,8 +217,11 @@ std::string Adapt(std::string_view source, Tokens tokens, const Adapter& adapter
         }
         else if (depth == 0 && token == "uniform")
         {
-            const auto line = 1 + std::count(source.data(), token.data(), '\n');
-            const auto name = i + 2 < tokens.size() ? tokens[i + 2] : token;
+            const std::ptrdiff_t line = 1 + std::count(source.data(), token.data(), '\n');
+            std::string_view name = token;
+
+            if (i + 2 < tokens.size()) name = tokens[i + 2];
+
             throw ShaderError("fragment:" + std::to_string(line) + ": unsupported uniform declaration: " + std::string(name));
         }
         else if (token == "gl_FragCoord" || token == "main")
@@ -237,16 +241,16 @@ FragmentSource PrepareFragment(const shaderc::Compiler& compiler, std::string_vi
     if (format == Format::Native || (format == Format::Auto && source.find('#') == source.npos && source.find("main") == source.npos))
         return {Format::Native, std::string(source)};
 
-    const auto text = Preprocess(compiler, source);
+    const std::string text = Preprocess(compiler, source);
     std::vector<std::string_view> tokens;
     std::string_view rest = text;
     while (true)
     {
-        const auto token = NextToken(rest);
+        const std::string_view token = NextToken(rest);
         if (token.empty()) break;
         tokens.push_back(token);
     }
-    const auto* adapter = SelectAdapter(tokens, format);
+    const Adapter* adapter = SelectAdapter(tokens, format);
     if (!adapter) return {Format::Native, std::string(source)};
     return {adapter->format, Adapt(text, tokens, *adapter)};
 }

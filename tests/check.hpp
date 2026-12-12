@@ -7,7 +7,7 @@ inline void CheckTest(bool result, const char* what)
     if (!result) throw std::runtime_error(what);
 }
 
-template <class Exception> void ExpectError(auto action, const char* what)
+template <class Exception, class Action> void ExpectError(Action action, const char* what)
 {
     try
     {

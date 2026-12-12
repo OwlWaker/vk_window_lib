@@ -51,9 +51,9 @@ void Frame::DrawNinePatch(Rect destination, const TextureView& texture, const Ni
 void Renderer::RecordNinePatch(Rect destination, const TextureView& texture, const NinePatchOptions& options)
 {
     const PixelSize size = texture.GetSize();
-    const auto pixels = options.source_pixels.value_or(PixelRect{0, 0, float(size.width), float(size.height)});
+    const PixelRect pixels = options.source_pixels.value_or(PixelRect{0, 0, float(size.width), float(size.height)});
     const Rect source{pixels.x, pixels.y, pixels.width, pixels.height};
-    const auto insets = options.insets;
+    const PatchInsets insets = options.insets;
     RequireRegion(source);
     RequireRegion(destination);
     RequireColor(options.tint);
@@ -77,10 +77,10 @@ void Renderer::RecordNinePatch(Rect destination, const TextureView& texture, con
         return;
     }
 
-    const auto x = PatchAxis(destination.x, destination.w, insets.left, insets.right);
-    const auto y = PatchAxis(destination.y, destination.h, insets.top, insets.bottom);
-    const auto u = PatchAxis(source.x, source.w, insets.left, insets.right);
-    const auto v = PatchAxis(source.y, source.h, insets.top, insets.bottom);
+    const std::array<float, 4> x = PatchAxis(destination.x, destination.w, insets.left, insets.right);
+    const std::array<float, 4> y = PatchAxis(destination.y, destination.h, insets.top, insets.bottom);
+    const std::array<float, 4> u = PatchAxis(source.x, source.w, insets.left, insets.right);
+    const std::array<float, 4> v = PatchAxis(source.y, source.h, insets.top, insets.bottom);
     std::array<Canvas::Vertex2D, 16> vertices{};
     std::array<std::uint32_t, 54> indices{};
     std::size_t index = 0;
@@ -94,7 +94,7 @@ void Renderer::RecordNinePatch(Rect destination, const TextureView& texture, con
 
             if (row == 3 || col == 3) continue;
 
-            for (const auto vertex : {corner, corner + 1, corner + 5, corner, corner + 5, corner + 4})
+            for (const unsigned int vertex : {corner, corner + 1, corner + 5, corner, corner + 5, corner + 4})
             {
                 indices[index++] = vertex;
             }

@@ -30,7 +30,7 @@ void WindowSurface::Attach(VkInstance instance, GLFWwindow* window, bool transpa
         if (!view) throw WindowError("The window has no content view");
 
         drawable_.reset([[CAMetalLayer alloc] init]);
-        auto* layer = static_cast<CAMetalLayer*>(drawable_.get());
+        CAMetalLayer* layer = static_cast<CAMetalLayer*>(drawable_.get());
 
         if (!layer) throw WindowError("Cannot create the CAMetalLayer");
 
@@ -59,7 +59,7 @@ void WindowSurface::OnSwapchainCreated()
 
 void WindowSurface::SetDrawableSize(PixelSize size)
 {
-    auto* layer = static_cast<CAMetalLayer*>(drawable_.get());
+    CAMetalLayer* layer = static_cast<CAMetalLayer*>(drawable_.get());
     CGSize drawable_size = CGSizeZero;
 
     if (size.width > 0 && size.height > 0) drawable_size = CGSizeMake(size.width, size.height);

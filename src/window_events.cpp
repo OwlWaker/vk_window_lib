@@ -27,7 +27,7 @@ void WindowEvents::PublishSnapshot()
     const Point position = GetCursorPosition();
     const float scale = GetNativeDisplayScale(window_);
     const bool hovered = CallWindowApi("glfwGetWindowAttrib", &glfwGetWindowAttrib, window_, GLFW_HOVERED) == GLFW_TRUE;
-    auto& snapshot = input.PublishSnapshot();
+    Input::Snapshot& snapshot = input.PublishSnapshot();
     snapshot.position_ = position;
     snapshot.scale_ = scale;
     snapshot.hovered_ = hovered;
@@ -46,26 +46,26 @@ WindowEvents::~WindowEvents()
 void WindowEvents::BindNativeCallbacks()
 {
     CallWindowApi("glfwSetWindowUserPointer", &glfwSetWindowUserPointer, window_, this);
-    CallWindowApi("glfwSetKeyCallback", &glfwSetKeyCallback, window_, DispatchNativeCallback<&WindowEvents::OnKey, int, int, int, int>);
+    CallWindowApi("glfwSetKeyCallback", &glfwSetKeyCallback, window_, NativeCallback<int, int, int, int>::Dispatch<&WindowEvents::OnKey>);
     CallWindowApi("glfwSetMouseButtonCallback", &glfwSetMouseButtonCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnMouseButton, int, int, int>);
-    CallWindowApi("glfwSetDropCallback", &glfwSetDropCallback, window_, DispatchNativeCallback<&WindowEvents::OnDrop, int, const char**>);
+                  NativeCallback<int, int, int>::Dispatch<&WindowEvents::OnMouseButton>);
+    CallWindowApi("glfwSetDropCallback", &glfwSetDropCallback, window_, NativeCallback<int, const char**>::Dispatch<&WindowEvents::OnDrop>);
     ResetCursorBaseline();
-    CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, DispatchNativeCallback<&WindowEvents::OnCharacter, unsigned int>);
-    CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, DispatchNativeCallback<&WindowEvents::OnScroll, double, double>);
-    CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursorEnter, int>);
-    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, DispatchNativeCallback<&WindowEvents::RequestClose>);
-    CallWindowApi("glfwSetWindowPosCallback", &glfwSetWindowPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnMove, int, int>);
-    CallWindowApi("glfwSetWindowSizeCallback", &glfwSetWindowSizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnResize, int, int>);
-    CallWindowApi("glfwSetWindowMaximizeCallback", &glfwSetWindowMaximizeCallback, window_, DispatchNativeCallback<&WindowEvents::OnMaximize, int>);
-    CallWindowApi("glfwSetWindowFocusCallback", &glfwSetWindowFocusCallback, window_, DispatchNativeCallback<&WindowEvents::OnFocus, int>);
-    CallWindowApi("glfwSetCursorPosCallback", &glfwSetCursorPosCallback, window_, DispatchNativeCallback<&WindowEvents::OnCursor, double, double>);
-    CallWindowApi("glfwSetWindowRefreshCallback", &glfwSetWindowRefreshCallback, window_, DispatchNativeCallback<&WindowEvents::OnRefresh>);
+    CallWindowApi("glfwSetCharCallback", &glfwSetCharCallback, window_, NativeCallback<unsigned int>::Dispatch<&WindowEvents::OnCharacter>);
+    CallWindowApi("glfwSetScrollCallback", &glfwSetScrollCallback, window_, NativeCallback<double, double>::Dispatch<&WindowEvents::OnScroll>);
+    CallWindowApi("glfwSetCursorEnterCallback", &glfwSetCursorEnterCallback, window_, NativeCallback<int>::Dispatch<&WindowEvents::OnCursorEnter>);
+    CallWindowApi("glfwSetWindowCloseCallback", &glfwSetWindowCloseCallback, window_, NativeCallback<>::Dispatch<&WindowEvents::RequestClose>);
+    CallWindowApi("glfwSetWindowPosCallback", &glfwSetWindowPosCallback, window_, NativeCallback<int, int>::Dispatch<&WindowEvents::OnMove>);
+    CallWindowApi("glfwSetWindowSizeCallback", &glfwSetWindowSizeCallback, window_, NativeCallback<int, int>::Dispatch<&WindowEvents::OnResize>);
+    CallWindowApi("glfwSetWindowMaximizeCallback", &glfwSetWindowMaximizeCallback, window_, NativeCallback<int>::Dispatch<&WindowEvents::OnMaximize>);
+    CallWindowApi("glfwSetWindowFocusCallback", &glfwSetWindowFocusCallback, window_, NativeCallback<int>::Dispatch<&WindowEvents::OnFocus>);
+    CallWindowApi("glfwSetCursorPosCallback", &glfwSetCursorPosCallback, window_, NativeCallback<double, double>::Dispatch<&WindowEvents::OnCursor>);
+    CallWindowApi("glfwSetWindowRefreshCallback", &glfwSetWindowRefreshCallback, window_, NativeCallback<>::Dispatch<&WindowEvents::OnRefresh>);
     CallWindowApi("glfwSetFramebufferSizeCallback", &glfwSetFramebufferSizeCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnFramebufferSize, int, int>);
-    CallWindowApi("glfwSetWindowIconifyCallback", &glfwSetWindowIconifyCallback, window_, DispatchNativeCallback<&WindowEvents::OnIconify, int>);
+                  NativeCallback<int, int>::Dispatch<&WindowEvents::OnFramebufferSize>);
+    CallWindowApi("glfwSetWindowIconifyCallback", &glfwSetWindowIconifyCallback, window_, NativeCallback<int>::Dispatch<&WindowEvents::OnIconify>);
     CallWindowApi("glfwSetWindowContentScaleCallback", &glfwSetWindowContentScaleCallback, window_,
-                  DispatchNativeCallback<&WindowEvents::OnContentScale, float, float>);
+                  NativeCallback<float, float>::Dispatch<&WindowEvents::OnContentScale>);
 }
 
 static bool CanReplaceBack(Input::Event::Type type, const Input::Event& back)
@@ -235,8 +235,8 @@ void WindowEvents::OnTouch(Input::Event::Type type, Input::TouchPoint point) noe
     const EventDispatchScope dispatch;
     try
     {
-        auto contact = std::ranges::find_if(
-            contacts_, [point](const auto& candidate) { return candidate.surface == point.surface && candidate.id == point.id; });
+        std::vector<Input::TouchPoint>::iterator contact = std::ranges::find_if(
+            contacts_, [point](const Input::TouchPoint& candidate) { return candidate.surface == point.surface && candidate.id == point.id; });
         if (type == Input::Event::Type::TouchBegan)
         {
             if (contact != contacts_.end()) return;
@@ -257,7 +257,7 @@ void WindowEvents::OnTouch(Input::Event::Type type, Input::TouchPoint point) noe
                 if (point.surface == Input::TouchSurface::Screen)
                 {
                     const Input::TouchPoint* other = nullptr;
-                    for (const auto& candidate : contacts_)
+                    for (const Input::TouchPoint& candidate : contacts_)
                     {
                         if (candidate.surface != point.surface || candidate.id == point.id) continue;
                         if (other) return;
@@ -331,7 +331,7 @@ void WindowEvents::SetCursorShape(Input::CursorShape shape)
     constexpr std::array shapes{GLFW_ARROW_CURSOR,      GLFW_IBEAM_CURSOR,      GLFW_CROSSHAIR_CURSOR,   GLFW_POINTING_HAND_CURSOR,
                                 GLFW_RESIZE_EW_CURSOR,  GLFW_RESIZE_NS_CURSOR,  GLFW_RESIZE_NWSE_CURSOR, GLFW_RESIZE_NESW_CURSOR,
                                 GLFW_RESIZE_ALL_CURSOR, GLFW_NOT_ALLOWED_CURSOR};
-    const auto index = static_cast<std::size_t>(shape);
+    const std::size_t index = static_cast<std::size_t>(shape);
 
     if (index >= shapes.size()) throw ArgumentError("Invalid cursor shape");
 
@@ -353,7 +353,7 @@ void WindowEvents::ResetCursorBaseline()
 void WindowEvents::SetCursorMode(Input::CursorMode mode)
 {
     constexpr std::array modes{GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
-    const auto index = static_cast<std::size_t>(mode);
+    const std::size_t index = static_cast<std::size_t>(mode);
 
     if (index >= modes.size()) throw ArgumentError("Invalid cursor mode");
 
@@ -433,7 +433,7 @@ void WindowEvents::MaybeInvokeLiveResizeCallback()
     if (!live_resize_callback_ || invoking_live_resize_ || !IsNativeWindowLiveResizing(window_)) return;
 
     // Keep the running callable alive when it replaces or clears its registration.
-    const auto callback = live_resize_callback_;
+    const std::shared_ptr<std::function<void ()>> callback = live_resize_callback_;
     invoking_live_resize_ = true;
     try
     {

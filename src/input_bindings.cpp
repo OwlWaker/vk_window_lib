@@ -127,7 +127,7 @@ template <class Enum, size_t N> constexpr bool HasCompleteInputBindings(const st
     std::array<bool, static_cast<size_t>(Enum::Count)> seen{};
     for (size_t i = 0; i < N; ++i)
     {
-        const auto index = static_cast<size_t>(bindings[i].first);
+        const std::size_t index = static_cast<size_t>(bindings[i].first);
 
         if (index >= seen.size() || seen[index]) return false;
 
@@ -152,8 +152,11 @@ static void SetEventModifiers(Input::Event& event, int mods)
 
 void WindowEvents::OnKey(int key, int, int action, int mods)
 {
-    for (const auto& [identifier, native_code] : kKeyBindings)
+    for (const std::pair<Input::Key, int>& binding : kKeyBindings)
     {
+        const Input::Key identifier = binding.first;
+        const int native_code = binding.second;
+
         if (native_code != key) continue;
 
         input.RecordKey(identifier, action == GLFW_PRESS, action == GLFW_RELEASE);
@@ -171,8 +174,11 @@ void WindowEvents::OnKey(int key, int, int action, int mods)
 
 void WindowEvents::OnMouseButton(int button, int action, int mods)
 {
-    for (const auto& [identifier, native_code] : kButtonBindings)
+    for (const std::pair<Input::MouseButton, int>& binding : kButtonBindings)
     {
+        const Input::MouseButton identifier = binding.first;
+        const int native_code = binding.second;
+
         if (native_code != button) continue;
 
         input.RecordMouseButton(identifier, action == GLFW_PRESS, action == GLFW_RELEASE);
@@ -199,7 +205,7 @@ void WindowEvents::OnCharacter(unsigned int codepoint)
 {
     if (codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff)) codepoint = 0xfffd;
 
-    const auto character = static_cast<char32_t>(codepoint);
+    const char32_t character = static_cast<char32_t>(codepoint);
     input.RecordText(character);
     EnqueueEvent({.type = Input::Event::Type::TextInput, .codepoint = character});
 }

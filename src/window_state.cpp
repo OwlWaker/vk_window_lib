@@ -132,11 +132,11 @@ void Window::SetFullscreen(bool enabled)
 std::size_t Window::GetDisplayIndex() const
 {
     impl_->runtime.RequireMainThread();
-    const auto displays = QueryNativeDisplays();
+    const std::vector<Application::Display> displays = QueryNativeDisplays();
 
     if (displays.empty()) throw WindowError("No display is connected");
 
-    const auto position = GetPosition();
+    const Point position = GetPosition();
     int width = 0, height = 0;
     impl_->GetContentSize(width, height);
     const double scale = GetScreenCoordinateScale();
@@ -145,9 +145,9 @@ std::size_t Window::GetDisplayIndex() const
     std::size_t best = 0;
     for (std::size_t i = 0; i < displays.size(); ++i)
     {
-        const auto bounds = displays[i].bounds;
-        const auto w = std::min(right, double(bounds.x) + bounds.w) - std::max(position.x, bounds.x);
-        const auto h = std::min(bottom, double(bounds.y) + bounds.h) - std::max(position.y, bounds.y);
+        const Rect bounds = displays[i].bounds;
+        const double w = std::min(right, double(bounds.x) + bounds.w) - std::max(position.x, bounds.x);
+        const double h = std::min(bottom, double(bounds.y) + bounds.h) - std::max(position.y, bounds.y);
 
         if (w <= 0 || h <= 0) continue;
 
@@ -165,11 +165,11 @@ void Window::SetDisplay(std::size_t index)
     impl_->runtime.RequireMainThread();
     impl_->renderer.RequireIdle("SetDisplay");
     impl_->RequireWindowed();
-    const auto displays = QueryNativeDisplays();
+    const std::vector<Application::Display> displays = QueryNativeDisplays();
 
     if (index >= displays.size()) throw ArgumentError("Invalid display index");
 
-    const auto area = displays[index].work_area;
+    const Rect area = displays[index].work_area;
     const double scale = GetScreenCoordinateScale();
     const bool maximized = IsMaximized();
 
@@ -180,8 +180,8 @@ void Window::SetDisplay(std::size_t index)
     {
         int w = 0, h = 0;
         impl_->GetContentSize(w, h);
-        const auto left = std::round((double(area.x) + area.w * 0.5) * scale - w * 0.5);
-        const auto top = std::round((double(area.y) + area.h * 0.5) * scale - h * 0.5);
+        const double left = std::round((double(area.x) + area.w * 0.5) * scale - w * 0.5);
+        const double top = std::round((double(area.y) + area.h * 0.5) * scale - h * 0.5);
         if (left < std::numeric_limits<int>::min() || left > std::numeric_limits<int>::max() || top < std::numeric_limits<int>::min() ||
             top > std::numeric_limits<int>::max())
         {

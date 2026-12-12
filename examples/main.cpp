@@ -10,6 +10,7 @@
 
 #include "view.hpp"
 
+// Demo handles input, advances the board on a timer and asks DemoView to repaint when needed.
 class Demo
 {
   public:
@@ -28,8 +29,9 @@ class Demo
 
     bool Frame(vk_window_lib::Application& application)
     {
-        auto& input = window_.GetInput();
-        while (const auto event = input.NextEvent())
+        // Process events in order, then check the snapshot for the current mouse button state.
+        vk_window_lib::Input& input = window_.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
             if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
 
@@ -74,7 +76,7 @@ class Demo
     void LiveResize()
     {
         Resize(window_.GetSize());
-        const auto& input = window_.GetInput();
+        const vk_window_lib::Input& input = window_.GetInput();
 
         if (input.QueryHoveredNow()) MovePointer(input.QueryMousePositionNow());
 
@@ -108,7 +110,7 @@ class Demo
 
         EndGesture();
         dirty_ = true;
-        if (const auto preset = PresetFor(control))
+        if (const std::optional<Pattern> preset = PresetFor(control))
         {
             controls_.pattern = *preset;
             control = Control::Reset;
@@ -171,7 +173,7 @@ class Demo
 
     void SyncPointer()
     {
-        const auto& input = window_.GetInput();
+        const vk_window_lib::Input& input = window_.GetInput();
 
         if (input.GetSnapshot().IsHovered()) MovePointer(input.GetSnapshot().GetMousePosition());
 
@@ -180,7 +182,7 @@ class Demo
 
     void MovePointer(vk_window_lib::Point position)
     {
-        const auto cell = layout_.HitCell(position);
+        const std::optional<Cell> cell = layout_.HitCell(position);
         const Control button = layout_.HitButton(position);
 
         if (cell != controls_.hovered_cell || button != controls_.hovered_button) dirty_ = true;
@@ -204,7 +206,7 @@ class Demo
             EndGesture();
             MovePointer(event.position);
             controls_.pressed = controls_.hovered_button;
-            if (const auto cell = controls_.hovered_cell)
+            if (const std::optional<Cell> cell = controls_.hovered_cell)
             {
                 controls_.playing = false;
                 painting_ = true;
@@ -219,7 +221,7 @@ class Demo
             if (event.button != vk_window_lib::Input::MouseButton::Left) break;
 
             MovePointer(event.position);
-            const auto control = controls_.pressed;
+            const Control control = controls_.pressed;
             EndGesture();
 
             if (control == controls_.hovered_button) Activate(control);
@@ -269,6 +271,7 @@ int main()
 {
     try
     {
+        // Application pumps events. The window owns the input queue and canvas borrowed by Demo.
         vk_window_lib::Application application;
         vk_window_lib::Window window({.width = 960, .height = 620, .title = "生命游戏", .size_limits = {.minimum = {{650, 460}}}});
         Demo demo(window);

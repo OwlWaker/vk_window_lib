@@ -44,7 +44,7 @@ std::unique_ptr<WindowPresenter> CreateWindowPresenter(DeviceResources& device, 
 {
     if (path == WindowPresentationPath::NativeComposition)
     {
-        if (auto presenter = Win32Composition::TryCreate(device, window, vsync)) return presenter;
+        if (std::unique_ptr<Win32Composition> presenter = Win32Composition::TryCreate(device, window, vsync)) return presenter;
 
         throw Win32CompositionUnavailable{};
     }

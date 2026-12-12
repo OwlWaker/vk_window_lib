@@ -261,7 +261,7 @@ static CoveragePolygon ClipCoveragePolygon(const CoveragePolygon& source, bool h
 
     if (source.count == 0) return result;
 
-    auto previous = source.points[source.count - 1];
+    CoveragePoint previous = source.points[source.count - 1];
     double previous_coordinate = previous.y;
 
     if (horizontal) previous_coordinate = previous.x;
@@ -272,7 +272,7 @@ static CoveragePolygon ClipCoveragePolygon(const CoveragePolygon& source, bool h
 
     for (std::size_t i = 0; i < source.count; ++i)
     {
-        const auto current = source.points[i];
+        const CoveragePoint current = source.points[i];
         double current_coordinate = current.y;
 
         if (horizontal) current_coordinate = current.x;
@@ -284,7 +284,7 @@ static CoveragePolygon ClipCoveragePolygon(const CoveragePolygon& source, bool h
         if ((distance < 0) != (previous_distance < 0))
         {
             const double t = previous_distance / (previous_distance - distance);
-            auto intersection = CoveragePoint{previous.x + t * (current.x - previous.x), previous.y + t * (current.y - previous.y)};
+            CoveragePoint intersection = CoveragePoint{previous.x + t * (current.x - previous.x), previous.y + t * (current.y - previous.y)};
 
             // Set the intersection's clip-axis coordinate to the exact bound so adjacent pixels do not produce different intersections.
             if (horizontal) intersection.x = bound;
@@ -306,7 +306,7 @@ static double SignedCoveragePolygonArea(const CoveragePolygon& polygon)
     double area = 0;
     for (std::size_t i = 1; i + 1 < polygon.count; ++i)
     {
-        const auto a = polygon.points[0], b = polygon.points[i], c = polygon.points[i + 1];
+        const CoveragePoint a = polygon.points[0], b = polygon.points[i], c = polygon.points[i + 1];
         area += (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     }
     return area * 0.5;
@@ -330,7 +330,7 @@ static std::pair<double, double> CoverageInterior(const CoveragePolygon& polygon
     double right = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < polygon.count; ++i)
     {
-        const auto a = polygon.points[i], b = polygon.points[(i + 1) % polygon.count];
+        const CoveragePoint a = polygon.points[i], b = polygon.points[(i + 1) % polygon.count];
 
         if (a.y == b.y) continue;
 
@@ -394,7 +394,7 @@ std::vector<CoverageVertex> BuildTriangleCoverage(std::array<Point, 3> points, c
     for (int y = int(std::floor(min_y)); y < int(std::ceil(max_y)); ++y)
     {
         RequireCoverageWork(work);
-        auto row = ClipCoveragePolygon(polygon, false, y, true);
+        CoveragePolygon row = ClipCoveragePolygon(polygon, false, y, true);
         row = ClipCoveragePolygon(row, false, y + 1, false);
 
         if (row.count < 3) continue;
@@ -410,9 +410,9 @@ std::vector<CoverageVertex> BuildTriangleCoverage(std::array<Point, 3> points, c
         if (row_high <= row_low) continue;
 
         // The shared interior span collapses into one coverage run; only the pixels on either side need area integration.
-        const auto [inner_left, inner_right] = CoverageInterior(row, polygon_area > 0);
+        const std::pair<double, double> interior = CoverageInterior(row, polygon_area > 0);
         const int first = int(std::floor(min_x)), last = int(std::ceil(max_x));
-        const int full_first = int(std::ceil(inner_left)), full_last = int(std::floor(inner_right));
+        const int full_first = int(std::ceil(interior.first)), full_last = int(std::floor(interior.second));
         for (int x = first; x < last;)
         {
             RequireCoverageWork(work);
@@ -422,7 +422,7 @@ std::vector<CoverageVertex> BuildTriangleCoverage(std::array<Point, 3> points, c
                 x = full_last;
                 continue;
             }
-            auto pixel = ClipCoveragePolygon(row, true, x, true);
+            CoveragePolygon pixel = ClipCoveragePolygon(row, true, x, true);
             pixel = ClipCoveragePolygon(pixel, true, x + 1, false);
             AppendCoverageSpan(mesh, y, x, x + 1, static_cast<float>(CoveragePolygonArea(pixel)));
             ++x;

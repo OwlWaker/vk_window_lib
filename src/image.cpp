@@ -38,11 +38,12 @@ static void RequirePixels(const Image& image)
 
 static Image FinishDecoding(DecodedImage decoded)
 {
-    auto& [image, orientation] = decoded;
+    Image& image = decoded.image;
+    const int orientation = decoded.orientation;
     RequirePixels(image);
-    auto& pixels = image.rgba8;
-    const auto width = static_cast<std::size_t>(image.size.width);
-    const auto height = static_cast<std::size_t>(image.size.height);
+    std::vector<std::uint8_t>& pixels = image.rgba8;
+    const std::size_t width = static_cast<std::size_t>(image.size.width);
+    const std::size_t height = static_cast<std::size_t>(image.size.height);
     if (orientation < 2 || orientation > 8) return std::move(image);
 
     const bool swaps_axes = orientation >= 5;
@@ -122,10 +123,10 @@ Image Image::Crop(PixelRegion region) const
 
     Image result{{region.width, region.height}, {}};
     result.rgba8.resize(PixelBytes(result.size));
-    const auto row_bytes = std::size_t(region.width) * 4;
+    const std::size_t row_bytes = std::size_t(region.width) * 4;
     for (int row = 0; row < region.height; ++row)
     {
-        const auto offset = (std::size_t(row + region.y) * size.width + region.x) * 4;
+        const std::size_t offset = (std::size_t(row + region.y) * size.width + region.x) * 4;
         std::copy_n(rgba8.data() + offset, row_bytes, result.rgba8.data() + std::size_t(row) * row_bytes);
     }
     return result;
@@ -138,11 +139,11 @@ Image Image::ResizeNearest(PixelSize destination) const
     result.rgba8.resize(PixelBytes(destination));
     for (int y = 0; y < destination.height; ++y)
     {
-        const auto source_y = (2LL * y + 1) * size.height / (2LL * destination.height);
+        const long long source_y = (2LL * y + 1) * size.height / (2LL * destination.height);
         for (int x = 0; x < destination.width; ++x)
         {
-            const auto source_x = (2LL * x + 1) * size.width / (2LL * destination.width);
-            const auto offset = (source_y * size.width + source_x) * 4;
+            const long long source_x = (2LL * x + 1) * size.width / (2LL * destination.width);
+            const long long offset = (source_y * size.width + source_x) * 4;
             std::copy_n(rgba8.data() + offset, 4, result.rgba8.data() + (std::size_t(y) * destination.width + x) * 4);
         }
     }
@@ -159,7 +160,7 @@ void Image::SavePng(std::string_view path) const
 {
     if (path.empty() || path.find('\0') != path.npos) throw ArgumentError("Invalid PNG output path");
 
-    const auto encoded = EncodePng();
+    const std::vector<std::uint8_t> encoded = EncodePng();
     std::filesystem::path destination;
     try
     {

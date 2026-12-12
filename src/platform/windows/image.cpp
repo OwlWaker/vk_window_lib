@@ -72,7 +72,7 @@ static DecodedImage DecodeStream(IWICImagingFactory* factory, IWICStream* stream
     UINT width = 0, height = 0;
     CheckDecode(frame->GetSize(&width, &height));
 
-    const auto bytes = CheckedImageByteCount(width, height);
+    const std::size_t bytes = CheckedImageByteCount(width, height);
 
     Microsoft::WRL::ComPtr<IWICBitmapSource> source;
     UINT count = 0;
@@ -80,14 +80,14 @@ static DecodedImage DecodeStream(IWICImagingFactory* factory, IWICStream* stream
     {
         std::vector<Microsoft::WRL::ComPtr<IWICColorContext>> contexts(count);
         std::vector<IWICColorContext*> pointers;
-        for (auto& context : contexts)
+        for (Microsoft::WRL::ComPtr<IWICColorContext>& context : contexts)
         {
             CheckDecode(factory->CreateColorContext(&context));
             pointers.push_back(context.Get());
         }
         CheckDecode(frame->GetColorContexts(count, pointers.data(), &count));
         IWICColorContext* profile = nullptr;
-        for (auto& context : contexts)
+        for (Microsoft::WRL::ComPtr<IWICColorContext>& context : contexts)
         {
             WICColorContextType type{};
             CheckDecode(context->GetType(&type));
@@ -175,11 +175,11 @@ std::vector<std::uint8_t> EncodeNativePng(const Image& image)
     if (!IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA)) throw ImageError("PNG encoder requires BGRA8 support");
 
     // WIC's native PNG encoder accepts straight BGRA8. Convert a scanline at a time to keep scratch memory bounded.
-    const auto stride = static_cast<UINT>(image.size.width) * 4;
+    const UINT stride = static_cast<UINT>(image.size.width) * 4;
     std::vector<BYTE> row(stride);
     for (std::size_t offset = 0; offset < image.rgba8.size(); offset += stride)
     {
-        const auto* source = image.rgba8.data() + offset;
+        const std::uint8_t* source = image.rgba8.data() + offset;
         for (std::size_t x = 0; x < row.size(); x += 4)
         {
             row[x] = source[x + 2];

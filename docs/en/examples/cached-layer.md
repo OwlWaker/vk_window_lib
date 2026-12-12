@@ -9,41 +9,52 @@ Resize the window. The panel stays centered. The program rerenders the window on
 Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#install-and-link).
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
-    auto layer = window.GetDevice().CreateRenderTexture({256, 256});
-    const float side = 256.0f / window.GetDisplayScale();
-    const auto painted = canvas.Render(layer, [&](Frame& frame) {
-        frame.DrawRect({0, 0, side, side}, color_blue_700);
-        frame.DrawCircle({side / 2, side / 2}, side / 3, color_amber_400);
-    });
-    if (painted != FrameResult::Submitted) return 1;
+    // Application pumps events for all windows. Each Window owns its input queue and canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
 
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // The GraphicsDevice creates a 256 × 256 pixel offscreen target. Convert its side length to logical points for drawing.
+    vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
+    const float side = 256.0f / window.GetDisplayScale();
+
+    // Frame records commands into layer. Check the submission result before reading or sampling the layer.
+    const vk_window_lib::FrameResult painted = canvas.Render(layer, [&](vk_window_lib::Frame& frame) {
+        frame.DrawRect({0, 0, side, side}, vk_window_lib::color_blue_700);
+        frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_amber_400);
+    });
+    if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+
+    // dirty keeps the redraw pending until the window is updated.
     bool dirty = true;
     app.Run([&] {
-        using Type = Input::Event::Type;
-        while (const auto event = window.GetInput().NextEvent())
+        // NextEvent drains this window’s Input queue one event at a time.
+        while (const std::optional<vk_window_lib::Input::Event> event = window.GetInput().NextEvent())
         {
-            if (event->type == Type::CloseRequested) return false;
-            if (event->type == Type::Refresh || event->type == Type::Resized ||
-                event->type == Type::FramebufferResized || event->type == Type::Restored ||
-                event->type == Type::ContentScaleChanged) dirty = true;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::Refresh || event->type == vk_window_lib::Input::Event::Type::Resized ||
+                event->type == vk_window_lib::Input::Event::Type::FramebufferResized || event->type == vk_window_lib::Input::Event::Type::Restored ||
+                event->type == vk_window_lib::Input::Event::Type::ContentScaleChanged)
+                dirty = true;
         }
         if (dirty)
         {
-            const auto result = canvas.Render([&](Frame& frame) {
-                const auto size = window.GetSize();
+            // Frame records commands during the callback. FrameResult tells the caller whether submission succeeded.
+            const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+                // Size gives the current content width and height in logical points.
+                const vk_window_lib::Size size = window.GetSize();
                 frame.DrawTexture({size.width / 2 - 64, size.height / 2 - 64, 128, 128}, layer);
             });
-            dirty = result != FrameResult::Submitted;
+            dirty = result != vk_window_lib::FrameResult::Submitted;
         }
         if (dirty) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();

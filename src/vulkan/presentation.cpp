@@ -30,7 +30,7 @@ void WindowPresenter::ResizeCanvas(const DeviceResources& device, VkExtent2D ext
 {
     if (extent_.width == extent.width && extent_.height == extent.height) return;
 
-    auto next = CreateColorAttachment(device, extent, render_pass);
+    ImageAttachment next = CreateColorAttachment(device, extent, render_pass);
     std::swap(canvas_, next);
     extent_ = extent;
     InvalidateCanvas();
@@ -38,14 +38,14 @@ void WindowPresenter::ResizeCanvas(const DeviceResources& device, VkExtent2D ext
 
 FrameResult WindowPresenter::Submit(const DeviceResources& device, FrameScheduler& frames, bool full_frame)
 {
-    const auto cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
+    const VkCommandBuffer cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
     TransitionImage(cmd, canvas_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT);
     frames.RecordPresentationCopy(std::uint64_t(extent_.width) * extent_.height);
     try
     {
-        const auto result = Present(device, frames);
+        const FrameResult result = Present(device, frames);
         canvas_valid_ = result == FrameResult::Submitted && (full_frame || canvas_valid_);
         return result;
     }

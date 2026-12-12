@@ -56,9 +56,9 @@ struct Touchpad
 
     static void CALLBACK Output(void* data, const INTERACTION_CONTEXT_OUTPUT* output)
     {
-        auto& pad = *static_cast<Touchpad*>(data);
+        Touchpad& pad = *static_cast<Touchpad*>(data);
         if (output->interactionId != INTERACTION_ID_MANIPULATION) return;
-        const auto flags = output->interactionFlags;
+        const INTERACTION_FLAGS flags = output->interactionFlags;
         if ((flags & (INTERACTION_FLAG_CANCEL | INTERACTION_FLAG_END)) || !(flags & INTERACTION_FLAG_INERTIA)) pad.EndInertia();
         else if (!pad.timer && pad.report_inertia)
         {
@@ -67,7 +67,7 @@ struct Touchpad
         }
         if (flags & INTERACTION_FLAG_CANCEL) return;
 
-        const auto& delta = output->arguments.manipulation.delta;
+        const MANIPULATION_TRANSFORM& delta = output->arguments.manipulation.delta;
         const UINT dpi = GetDpiForWindow(pad.hwnd);
         if (dpi && (delta.translationX || delta.translationY))
         {
@@ -108,13 +108,13 @@ struct Touchpad
             {
                 for (UINT32 index = 0; index < pointers; ++index)
                 {
-                    const auto& contact = history[std::size_t(frame) * pointers + index].pointerInfo;
-                    const auto flags = contact.pointerFlags;
-                    auto type = Input::Event::Type::TouchMoved;
+                    const POINTER_INFO& contact = history[std::size_t(frame) * pointers + index].pointerInfo;
+                    const POINTER_FLAGS flags = contact.pointerFlags;
+                    Input::Event::Type type = Input::Event::Type::TouchMoved;
                     if (flags & POINTER_FLAG_CANCELED) type = Input::Event::Type::TouchCancelled;
                     else if (flags & POINTER_FLAG_DOWN) type = Input::Event::Type::TouchBegan;
                     else if (flags & POINTER_FLAG_UP) type = Input::Event::Type::TouchEnded;
-                    const auto p = contact.ptHimetricLocation;
+                    const POINT p = contact.ptHimetricLocation;
                     const float x = float(p.x - device.left) / float(device.right - device.left);
                     const float y = float(p.y - device.top) / float(device.bottom - device.top);
                     events.OnTouch(type, {contact.pointerId, Input::TouchSurface::Trackpad, {std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)}});
@@ -127,7 +127,7 @@ struct Touchpad
 
     static LRESULT CALLBACK Procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR data)
     {
-        auto& pad = *reinterpret_cast<Touchpad*>(data);
+        Touchpad& pad = *reinterpret_cast<Touchpad*>(data);
         if (msg == WM_POINTERDOWN || msg == WM_POINTERUPDATE || msg == WM_POINTERUP)
         {
             try
@@ -156,9 +156,10 @@ struct Touchpad
     bool Initialize()
     {
         if (!enable || !read || !process || FAILED(CreateInteractionContext(&context))) return false;
-        auto flags = INTERACTION_CONFIGURATION_FLAG_MANIPULATION | INTERACTION_CONFIGURATION_FLAG_MANIPULATION_TRANSLATION_X |
-                     INTERACTION_CONFIGURATION_FLAG_MANIPULATION_TRANSLATION_Y | INTERACTION_CONFIGURATION_FLAG_MANIPULATION_SCALING |
-                     INTERACTION_CONFIGURATION_FLAG_MANIPULATION_ROTATION;
+        decltype(INTERACTION_CONTEXT_CONFIGURATION::enable) flags =
+            INTERACTION_CONFIGURATION_FLAG_MANIPULATION | INTERACTION_CONFIGURATION_FLAG_MANIPULATION_TRANSLATION_X |
+            INTERACTION_CONFIGURATION_FLAG_MANIPULATION_TRANSLATION_Y | INTERACTION_CONFIGURATION_FLAG_MANIPULATION_SCALING |
+            INTERACTION_CONFIGURATION_FLAG_MANIPULATION_ROTATION;
         if (report_inertia) flags |= INTERACTION_CONFIGURATION_FLAG_MANIPULATION_TRANSLATION_INERTIA;
         const INTERACTION_CONTEXT_CONFIGURATION config{INTERACTION_ID_MANIPULATION, flags};
         if (FAILED(RegisterOutputCallbackInteractionContext(context, Output, this)) ||
@@ -181,12 +182,12 @@ void TouchObserverRelease::operator()(void* observer) const noexcept
 
 std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* window)
 {
-    const auto user = GetModuleHandleW(L"user32.dll");
-    const auto ninput = GetModuleHandleW(L"ninput.dll");
-    auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(window));
+    const HMODULE user = GetModuleHandleW(L"user32.dll");
+    const HMODULE ninput = GetModuleHandleW(L"ninput.dll");
+    WindowEvents* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(window));
     if (!user || !ninput || !events) return {};
     // Microsoft documents ordinal 2507 for builds that don't export the API by name.
-    auto process = GetProcAddress(ninput, "ProcessPointerFramesInteractionContext2");
+    FARPROC process = GetProcAddress(ninput, "ProcessPointerFramesInteractionContext2");
     if (!process) process = GetProcAddress(ninput, MAKEINTRESOURCEA(2507));
     std::unique_ptr<Touchpad> pad(new Touchpad{
         static_cast<HWND>(GetNativeWindowHandle(window)), *events, std::bit_cast<RegisterPad>(GetProcAddress(user, "RegisterTouchpadCapableWindow")),

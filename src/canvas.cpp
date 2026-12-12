@@ -60,7 +60,7 @@ FrameResult Canvas::Render(const RenderTexture& target, Color background, const 
 
 FrameResult Canvas::DrawFrame(const std::function<void(Frame&)>& draw)
 {
-    auto& renderer = window_.impl_->renderer;
+    Renderer& renderer = window_.impl_->renderer;
     Frame frame(renderer);
     try
     {
@@ -180,7 +180,7 @@ Canvas::FontFace::FontFace(std::shared_ptr<Impl> impl) : impl_(std::move(impl)) 
 
 Canvas::FontFace Canvas::LoadFont(std::string_view path, int atlas_size)
 {
-    auto& renderer = window_.impl_->SynchronizeScale("LoadFont");
+    Renderer& renderer = window_.impl_->SynchronizeScale("LoadFont");
 
     if (path.find('\0') != path.npos || atlas_size < 16) throw FontConfigurationError("Invalid font path or atlas size");
 
@@ -202,7 +202,7 @@ GraphicsDevice Canvas::FontFace::GetDevice() const noexcept
 
 void Canvas::CacheText(std::string_view text, const TextFont& font)
 {
-    auto& renderer = window_.impl_->SynchronizeScale("CacheText");
+    Renderer& renderer = window_.impl_->SynchronizeScale("CacheText");
     const int size = renderer.ToPixelFontSize(font.size);
 
     if (font.face) renderer.GetFont(*font.face).CacheText(text, size);
@@ -212,7 +212,7 @@ void Canvas::CacheText(std::string_view text, const TextFont& font)
 
 void Canvas::RemoveTextCache(std::string_view text, const TextFont& font)
 {
-    auto& renderer = window_.impl_->SynchronizeScale("RemoveTextCache");
+    Renderer& renderer = window_.impl_->SynchronizeScale("RemoveTextCache");
     const int size = renderer.ToPixelFontSize(font.size);
 
     if (font.face) renderer.GetFont(*font.face).RemoveTextCache(text, size);
@@ -222,7 +222,7 @@ void Canvas::RemoveTextCache(std::string_view text, const TextFont& font)
 
 bool Canvas::IsFontCached(std::string_view text, const TextFont& font)
 {
-    auto& renderer = window_.impl_->SynchronizeScale("IsFontCached");
+    Renderer& renderer = window_.impl_->SynchronizeScale("IsFontCached");
     const int size = renderer.ToPixelFontSize(font.size);
 
     if (font.face) return renderer.GetFont(*font.face).IsFontCached(text, size);
@@ -232,14 +232,14 @@ bool Canvas::IsFontCached(std::string_view text, const TextFont& font)
 
 static Canvas::TextMetrics MeasureFont(FontRenderer& font, std::string_view text, int pixel_size, float scale, bool include_ink)
 {
-    const auto metrics = font.GetLineMetrics(pixel_size);
+    const LineMetrics metrics = font.GetLineMetrics(pixel_size);
     Canvas::TextMetrics result{.width = font.GetTextWidth(text, pixel_size) / scale,
                                .ascent = metrics.ascent / scale,
                                .descent = metrics.descent / scale,
                                .line_gap = metrics.line_gap / scale};
     if (include_ink)
     {
-        const auto bounds = font.GetTextInkBounds(text, pixel_size);
+        const TextInkBounds bounds = font.GetTextInkBounds(text, pixel_size);
         result.ink_top = bounds.top / scale;
         result.ink_bottom = bounds.bottom / scale;
     }
@@ -248,7 +248,7 @@ static Canvas::TextMetrics MeasureFont(FontRenderer& font, std::string_view text
 
 Canvas::TextMetrics Canvas::MeasureText(std::string_view text, const TextFont& font, bool include_ink)
 {
-    auto& renderer = window_.impl_->SynchronizeScale("MeasureText");
+    Renderer& renderer = window_.impl_->SynchronizeScale("MeasureText");
     const int size = renderer.ToPixelFontSize(font.size);
 
     if (font.face) return MeasureFont(renderer.GetFont(*font.face), text, size, renderer.frame_.display_scale, include_ink);
@@ -345,7 +345,7 @@ Image Canvas::ReadPixels(PixelRegion region) const
 
 Image Canvas::ReadPixels() const
 {
-    const auto size = GetCanvasSize();
+    const PixelSize size = GetCanvasSize();
     return ReadPixels({0, 0, size.width, size.height});
 }
 

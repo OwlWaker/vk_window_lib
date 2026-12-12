@@ -43,7 +43,7 @@ uint64_t GeometryBatch::SetScissor(VkCommandBuffer cmd, VkRect2D next)
         return 0;
     }
     // Emit the pending batch for the old scissor first, then write the new scissor into the dynamic state.
-    const auto draws = Flush(cmd);
+    const uint64_t draws = Flush(cmd);
     scissor_ = next;
     scissor_dirty_ = true;
     return draws;
@@ -51,15 +51,15 @@ uint64_t GeometryBatch::SetScissor(VkCommandBuffer cmd, VkRect2D next)
 
 uint64_t GeometryBatch::Flush(VkCommandBuffer cmd)
 {
-    auto& pending = pending_geometry_;
+    PendingGeometry& pending = pending_geometry_;
 
     if (pending.count == 0) return 0;
 
-    const auto pipeline = pending.pipeline;
-    const auto layout = pending.layout;
-    const auto& descriptors = pending.descriptors;
-    const auto buffer = pending.buffer;
-    const auto offset = pending.offset;
+    const VkPipeline pipeline = pending.pipeline;
+    const VkPipelineLayout layout = pending.layout;
+    const DrawDescriptorSets& descriptors = pending.descriptors;
+    const VkBuffer buffer = pending.buffer;
+    const VkDeviceSize offset = pending.offset;
 
     if (scissor_dirty_)
     {
@@ -79,8 +79,8 @@ uint64_t GeometryBatch::Flush(VkCommandBuffer cmd)
     {
         bound_descriptors_ = descriptors;
         bound_layout_ = layout;
-        const auto end = std::find(descriptors.begin(), descriptors.end(), VkDescriptorSet{});
-        const auto count = static_cast<std::uint32_t>(end - descriptors.begin());
+        const DrawDescriptorSets::const_iterator end = std::find(descriptors.begin(), descriptors.end(), VkDescriptorSet{});
+        const std::uint32_t count = static_cast<std::uint32_t>(end - descriptors.begin());
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, count, descriptors.data(), 0, nullptr);
     }
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, pending.push_size, pending.push.data());
@@ -101,7 +101,7 @@ uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, 
                                       uint32_t push_size, GeometrySlice indices)
 {
     ValidatePushSize(push_size);
-    auto& pending = pending_geometry_;
+    PendingGeometry& pending = pending_geometry_;
     // Only merge consecutive vertex ranges with identical state, preserving the order of translucent primitives.
     if (pending.count > 0 && pending.pipeline == pipeline && pending.layout == layout && pending.descriptors == descriptors && !indices.buffer &&
         !pending.indices.buffer && pending.buffer == buffer && pending.offset + pending.bytes == offset && pending.push_size == push_size &&
@@ -111,7 +111,7 @@ uint64_t GeometryBatch::QueueGeometry(VkCommandBuffer cmd, VkPipeline pipeline, 
         pending.bytes += vertex_bytes;
         return 0;
     }
-    const auto draws = Flush(cmd);
+    const uint64_t draws = Flush(cmd);
     pending.pipeline = pipeline;
     pending.layout = layout;
     pending.descriptors = descriptors;
@@ -141,7 +141,7 @@ void FrameScheduler::Initialize(const DeviceResources& device, uint32_t queue_fa
     cb_ci.commandPool = next.command_pool_;
     cb_ci.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cb_ci.commandBufferCount = 1;
-    for (auto& slot : next.slots_)
+    for (FrameSlot& slot : next.slots_)
     {
         slot.command_buffer.SetDeleter({device.GetDevice(), next.command_pool_});
         Check(vkAllocateCommandBuffers(device.GetDevice(), &cb_ci, slot.command_buffer.Put()), "Cannot allocate the command buffers");
@@ -152,7 +152,7 @@ void FrameScheduler::Initialize(const DeviceResources& device, uint32_t queue_fa
     fence_ci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     VkSemaphoreCreateInfo sem_ci{};
     sem_ci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    for (auto& slot : next.slots_)
+    for (FrameSlot& slot : next.slots_)
     {
         slot.fence.SetDeleter({device.GetDevice()});
         slot.image_available.SetDeleter({device.GetDevice()});
@@ -168,7 +168,7 @@ void FrameScheduler::Initialize(const DeviceResources& device, uint32_t queue_fa
 void FrameScheduler::PrepareSlot(VkDevice device)
 {
     cleanup_.RequireUsable("Frame");
-    auto& slot = GetRecordingSlot();
+    FrameSlot& slot = GetRecordingSlot();
     if (slot.needs_sync_rebuild)
     {
         RebuildSync(device, slot);
@@ -180,7 +180,7 @@ void FrameScheduler::PrepareSlot(VkDevice device)
 void FrameScheduler::BeginRecording()
 {
     cleanup_.RequireUsable("Frame");
-    const auto cmd = GetRecordingSlot().command_buffer.Get();
+    const VkCommandBuffer cmd = GetRecordingSlot().command_buffer.Get();
     Check(vkResetCommandBuffer(cmd, 0), "Cannot reset the command buffer");
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -214,7 +214,7 @@ void FrameScheduler::SetScissor(VkRect2D scissor)
 
 GeometrySlice FrameScheduler::AllocateVertices(const DeviceResources& device, const void* data, std::size_t bytes)
 {
-    auto& slot = GetRecordingSlot();
+    FrameSlot& slot = GetRecordingSlot();
     const VkDeviceSize aligned = (vertex_cursor_ + 3) & ~VkDeviceSize(3);
     if (aligned + bytes > slot.vertex_buffer.capacity)
     {
@@ -261,7 +261,7 @@ void FrameScheduler::RecordPresentationCopy(uint64_t pixels) noexcept
 
 VkResult FrameScheduler::EndRecording()
 {
-    const auto result = vkEndCommandBuffer(GetRecordingSlot().command_buffer);
+    const VkResult result = vkEndCommandBuffer(GetRecordingSlot().command_buffer);
     phase_ = Phase::RecordingEnded;
 
     if (result != VK_SUCCESS) GetRecordingSlot().needs_sync_rebuild = true;
@@ -272,15 +272,15 @@ VkResult FrameScheduler::EndRecording()
 void FrameScheduler::Submit(VkDevice device, VkQueue queue, const VkSubmitInfo& info)
 {
     // Reset the fence only just before submitting, so an aborted recording never waits on a signal that will not arrive.
-    auto& slot = GetRecordingSlot();
+    FrameSlot& slot = GetRecordingSlot();
     const VkFence fence = slot.fence.Get();
-    const auto reset = vkResetFences(device, 1, &fence);
+    const VkResult reset = vkResetFences(device, 1, &fence);
     if (reset != VK_SUCCESS)
     {
         slot.needs_sync_rebuild = true;
         Check(reset, "Cannot reset the frame fence");
     }
-    const auto result = vkQueueSubmit(queue, 1, &info, fence);
+    const VkResult result = vkQueueSubmit(queue, 1, &info, fence);
     if (result != VK_SUCCESS)
     {
         slot.needs_sync_rebuild = true;
@@ -338,7 +338,7 @@ void FrameScheduler::RebuildSync(VkDevice device, FrameSlot& slot)
 
 void FrameScheduler::WaitAndRecycle(VkDevice device)
 {
-    auto& slot = GetRecordingSlot();
+    FrameSlot& slot = GetRecordingSlot();
     const VkFence frame_fence = slot.fence.Get();
     Check(vkWaitForFences(device, 1, &frame_fence, VK_TRUE, UINT64_MAX), "Cannot wait for the frame fence");
 

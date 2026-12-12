@@ -12,19 +12,26 @@
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Window window(Window::Options{.visible = false});
-    auto& canvas = window.GetCanvas();
-    auto layer = window.GetDevice().CreateRenderTexture({256, 256});
+    // 隐藏窗口提供图形设备和画布，整个过程无需显示窗口。
+    vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+
+    // Canvas 负责把绘制命令提交到窗口或离屏纹理。
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // GraphicsDevice 创建一张 256 × 256 像素的离屏纹理。绘制前用显示缩放比例把边长换算成逻辑点。
+    vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
     const float side = 256.0f / window.GetDisplayScale();
-    const auto painted = canvas.Render(layer, [&](Frame& frame) {
-        frame.DrawRect({0, 0, side, side}, color_blue_700);
-        frame.DrawCircle({side / 2, side / 2}, side / 3, color_amber_400);
+
+    // 这次 Frame 的绘制目标是 layer。先通过 painted 确认提交成功，再读取或绘制这张纹理。
+    const vk_window_lib::FrameResult painted = canvas.Render(layer, [&](vk_window_lib::Frame& frame) {
+        frame.DrawRect({0, 0, side, side}, vk_window_lib::color_blue_700);
+        frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_amber_400);
     });
-    if (painted != FrameResult::Submitted) return 1;
+    if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+
+    // ReadPixels 将纹理像素读回 CPU，返回 Image。SavePng 把这张图像写入文件。
     layer.ReadPixels().SavePng("layer.png");
 }
 ```

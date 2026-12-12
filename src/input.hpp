@@ -25,7 +25,8 @@ namespace vk_window_lib
 void CheckWindowApi(const char* operation);
 
 // Calls a GLFW function and checks its thread error immediately, preserving the original return value.
-template <class Function, class... Args> auto CallWindowApi(const char* operation, Function function, Args&&... args)
+template <class Function, class... Args>
+std::invoke_result_t<Function, Args...> CallWindowApi(const char* operation, Function function, Args&&... args)
 {
     if constexpr (std::is_void_v<std::invoke_result_t<Function, Args...>>)
     {
@@ -34,7 +35,7 @@ template <class Function, class... Args> auto CallWindowApi(const char* operatio
     }
     else
     {
-        auto result = std::invoke(function, std::forward<Args>(args)...);
+        std::invoke_result_t<Function, Args...> result = std::invoke(function, std::forward<Args>(args)...);
         CheckWindowApi(operation);
         return result;
     }
@@ -132,7 +133,7 @@ class WindowEvents
     // Maps a GLFW key to a physical key, updates pending state and dispatches KeyPress or KeyRelease.
     // `key` — GLFW key code.
     // `scancode` — GLFW scancode, unused by this implementation.
-    // `action` — Press, release or system auto-repeat. Repeats only dispatch events.
+    // `action` — Press, release or system key repeat. Repeats only dispatch events.
     // `mods` — GLFW modifier key bit mask.
     void OnKey(int key, int scancode, int action, int mods);
     // Records a supported mouse button press or release and dispatches the matching event with the event position.
@@ -173,22 +174,25 @@ class WindowEvents
   private:
     // Finds the instance from the GLFW user pointer and invokes the member handler. C callbacks cannot propagate exceptions, so the exception is
     // saved for PumpEvents to rethrow.
-    template <auto Handler, class... Args> static void DispatchNativeCallback(GLFWwindow* handle, Args... args) noexcept
+    template <class... Args> struct NativeCallback
     {
-        auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(handle));
-
-        if (!events) return;
-
-        const EventDispatchScope dispatch;
-        try
+        template <void (WindowEvents::*Handler)(Args...)> static void Dispatch(GLFWwindow* handle, Args... args) noexcept
         {
-            (events->*Handler)(args...);
+            WindowEvents* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(handle));
+
+            if (!events) return;
+
+            const EventDispatchScope dispatch;
+            try
+            {
+                (events->*Handler)(args...);
+            }
+            catch (...)
+            {
+                events->DeferError(std::current_exception());
+            }
         }
-        catch (...)
-        {
-            events->DeferError(std::current_exception());
-        }
-    }
+    };
 
     // Appends an event, coalescing consecutive pointer moves, repeated refreshes and close requests.
     void EnqueueEvent(Input::Event event);

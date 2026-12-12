@@ -29,7 +29,7 @@ constexpr std::uint64_t kDirect3DKey = 1;
 void CheckComposition(HRESULT result, const char* operation)
 {
     if (result == S_OK) return;
-    const auto message = std::format("{} (0x{:08X})", operation, static_cast<std::uint32_t>(result));
+    const std::string message = std::format("{} (0x{:08X})", operation, static_cast<std::uint32_t>(result));
     if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == DXGI_ERROR_DEVICE_HUNG)
         throw CompositionDeviceLostError(message, result);
     throw SurfaceError(message);
@@ -53,7 +53,7 @@ bool HasCompositionExtensions(VkPhysicalDevice physical, std::span<const VkExten
 
 bool SupportsCompositionInterop(VkPhysicalDevice physical)
 {
-    const auto available = GetDeviceExtensions(physical);
+    const std::vector<VkExtensionProperties> available = GetDeviceExtensions(physical);
     return HasVulkanExtension(available, VK_KHR_SWAPCHAIN_EXTENSION_NAME) && HasCompositionExtensions(physical, available);
 }
 
@@ -162,7 +162,7 @@ void ImportTransferImage(VkPhysicalDevice physical, VkDevice logical, ID3D11Text
     image.SetDeleter({logical});
     Check(vkCreateImage(logical, &info, nullptr, image.Put()), "Cannot create the Vulkan composition image");
 
-    auto get_properties =
+    PFN_vkGetMemoryWin32HandlePropertiesKHR get_properties =
         reinterpret_cast<PFN_vkGetMemoryWin32HandlePropertiesKHR>(vkGetDeviceProcAddr(logical, "vkGetMemoryWin32HandlePropertiesKHR"));
 
     if (!get_properties) throw SurfaceError("The Vulkan device cannot import Win32 texture handles");
@@ -172,7 +172,7 @@ void ImportTransferImage(VkPhysicalDevice physical, VkDevice logical, ID3D11Text
     Check(get_properties(logical, kTextureHandle, handle.get(), &properties), "Cannot query composition texture memory types");
     VkMemoryRequirements requirements{};
     vkGetImageMemoryRequirements(logical, image, &requirements);
-    const auto type = FindMemoryType(physical, properties.memoryTypeBits & requirements.memoryTypeBits, 0);
+    const uint32_t type = FindMemoryType(physical, properties.memoryTypeBits & requirements.memoryTypeBits, 0);
 
     if (type == kNoMemoryType) throw SurfaceError("The Vulkan and Direct3D composition image memory types are incompatible");
 
@@ -247,13 +247,13 @@ std::unique_ptr<Win32Composition> Win32Composition::TryCreate(DeviceResources& d
 
         if (!family) continue;
 
-        auto adapter = FindAdapter(*factory.Get(), physical);
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter = FindAdapter(*factory.Get(), physical);
 
         if (!adapter) continue;
 
         // A candidate device outlives its imported image and becomes the shared device only after a successful import.
         DeviceOwner candidate;
-        auto presenter = std::make_unique<Win32Composition>();
+        std::unique_ptr<Win32Composition> presenter = std::make_unique<Win32Composition>();
         presenter->factory_ = factory;
         presenter->vsync_ = vsync;
         if (FAILED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
@@ -282,7 +282,7 @@ std::unique_ptr<Win32Composition> Win32Composition::TryCreate(DeviceResources& d
                 candidate = CreateLogicalDevice(physical, *family);
                 logical = candidate;
             }
-            auto& buffers = presenter->buffers_;
+            Buffers& buffers = presenter->buffers_;
             ImportTransferImage(physical, logical, *buffers.transfer.Get(), extent, buffers.memory, buffers.image);
         }
         catch (const SurfaceError&)
@@ -291,7 +291,7 @@ std::unique_ptr<Win32Composition> Win32Composition::TryCreate(DeviceResources& d
         }
         catch (const VulkanError& error)
         {
-            const auto result = static_cast<VkResult>(error.GetResult());
+            const VkResult result = static_cast<VkResult>(error.GetResult());
 
             if (result == VK_ERROR_INVALID_EXTERNAL_HANDLE || result == VK_ERROR_FORMAT_NOT_SUPPORTED || result == VK_ERROR_FEATURE_NOT_PRESENT ||
                 result == VK_ERROR_EXTENSION_NOT_PRESENT || result == VK_ERROR_INCOMPATIBLE_DRIVER)
@@ -350,7 +350,7 @@ bool Win32Composition::PrepareTarget(DeviceResources& device, VkRenderPass rende
     const VkExtent2D extent{static_cast<uint32_t>(size.width), static_cast<uint32_t>(size.height)};
     if (buffers_.extent.width != extent.width || buffers_.extent.height != extent.height)
     {
-        auto next = CreateBuffers(extent);
+        Buffers next = CreateBuffers(extent);
         ImportTransferImage(device.GetPhysicalDevice(), device.GetDevice(), *next.transfer.Get(), extent, next.memory, next.image);
         std::swap(buffers_, next);
         bind_visual_ = true;
@@ -368,7 +368,7 @@ bool Win32Composition::BeginRecording(const DeviceResources&, FrameScheduler& fr
 FrameResult Win32Composition::Present(const DeviceResources& device, FrameScheduler& frames)
 try
 {
-    const auto cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
+    const VkCommandBuffer cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
     // The complete image is replaced on every handoff, so its previous contents can be discarded.
     VkImageMemoryBarrier barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;

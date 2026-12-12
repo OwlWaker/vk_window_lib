@@ -84,7 +84,7 @@ void ApplyTrackLimits(HWND hwnd, const WindowStyle& style, MINMAXINFO& info)
 
     const LONG width = frame.right - frame.left;
     const LONG height = frame.bottom - frame.top;
-    const auto minimum = style.limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const Window::SizeLimits::Extent minimum = style.limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
     info.ptMinTrackSize.x = TrackSize(minimum.width, style.dpi, width);
     info.ptMinTrackSize.y = TrackSize(minimum.height, style.dpi, height);
     if (style.limits.maximum)
@@ -96,7 +96,7 @@ void ApplyTrackLimits(HWND hwnd, const WindowStyle& style, MINMAXINFO& info)
 
 LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
-    auto& style = *reinterpret_cast<WindowStyle*>(data);
+    WindowStyle& style = *reinterpret_cast<WindowStyle*>(data);
     if (message == WM_NCDESTROY)
     {
         RemoveWindowSubclass(hwnd, WindowProcedure, id);
@@ -136,7 +136,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
 
     if (message == WM_NCCALCSIZE && wparam && style.full_content)
     {
-        auto& bounds = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+        RECT& bounds = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
         const LONG top = bounds.top;
         const LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
         bounds.top = top;
@@ -170,7 +170,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
         {
             return HTTOP;
         }
-        auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(style.window));
+        WindowEvents* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(style.window));
         const float scale = static_cast<float>(dpi) / 96.0f;
 
         if (events && events->GetTitlebarRegion().Contains({point.x / scale, point.y / scale})) return HTCAPTION;
@@ -181,7 +181,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
     {
         RECT client{};
         GetClientRect(hwnd, &client);
-        const auto dc = reinterpret_cast<HDC>(wparam);
+        const HDC dc = reinterpret_cast<HDC>(wparam);
         const COLORREF previous = SetDCBrushColor(dc, style.background);
         FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         SetDCBrushColor(dc, previous);
@@ -222,7 +222,7 @@ float GetClientCoordinateScale(GLFWwindow* window)
 float GetScreenCoordinateScale()
 {
     float x = 1, y = 1;
-    auto* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
+    GLFWmonitor* monitor = CallWindowApi("glfwGetPrimaryMonitor", &glfwGetPrimaryMonitor);
 
     if (!monitor) throw WindowError("Cannot query the primary monitor");
 
@@ -283,26 +283,26 @@ bool IsNativeWindowFullscreen(GLFWwindow* window)
 static std::span<GLFWmonitor*> GetConnectedMonitors()
 {
     int count = 0;
-    auto** monitors = CallWindowApi("glfwGetMonitors", &glfwGetMonitors, &count);
+    GLFWmonitor** monitors = CallWindowApi("glfwGetMonitors", &glfwGetMonitors, &count);
     return {monitors, static_cast<std::size_t>(count)};
 }
 
 std::vector<Application::Display> QueryNativeDisplays()
 {
     std::vector<Application::Display> displays;
-    const auto monitors = GetConnectedMonitors();
+    const std::span<GLFWmonitor*> monitors = GetConnectedMonitors();
 
     if (monitors.empty()) return displays;
 
     const float scale = GetScreenCoordinateScale();
-    for (auto* monitor : monitors)
+    for (GLFWmonitor* monitor : monitors)
     {
         Application::Display display{};
         const char* name = CallWindowApi("glfwGetMonitorName", &glfwGetMonitorName, monitor);
 
         if (name) display.name = name;
 
-        const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+        const GLFWvidmode* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
 
         if (!mode) throw WindowError("Cannot query the monitor video mode");
 
@@ -322,15 +322,15 @@ std::vector<Application::Display> QueryNativeDisplays()
 void SetNativeWindowFullscreen(GLFWwindow* window, std::size_t display_index, bool enabled)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
-    auto& placement = GetStyle(hwnd).windowed_placement;
+    WINDOWPLACEMENT& placement = GetStyle(hwnd).windowed_placement;
     if (enabled)
     {
-        const auto monitors = GetConnectedMonitors();
+        const std::span<GLFWmonitor*> monitors = GetConnectedMonitors();
 
         if (display_index >= monitors.size()) throw WindowError("The selected display is disconnected");
 
-        auto* monitor = monitors[display_index];
-        const auto* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
+        GLFWmonitor* monitor = monitors[display_index];
+        const GLFWvidmode* mode = CallWindowApi("glfwGetVideoMode", &glfwGetVideoMode, monitor);
 
         if (!mode) throw WindowError("Cannot query the display mode for fullscreen");
 
@@ -358,7 +358,7 @@ bool IsNativeWindowLiveResizing(GLFWwindow* window)
 
 Color GetNativeWindowBackground(GLFWwindow* window)
 {
-    const auto& style = GetStyle(static_cast<HWND>(GetNativeWindowHandle(window)));
+    const WindowStyle& style = GetStyle(static_cast<HWND>(GetNativeWindowHandle(window)));
     if (style.transparent) return MakeColor(0, 0, 0, 0);
 
     const COLORREF color = style.background;
@@ -368,7 +368,7 @@ Color GetNativeWindowBackground(GLFWwindow* window)
 void ConfigureWindowStyle(GLFWwindow* window, const Window::Options& options)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
-    auto state = std::make_unique<WindowStyle>(
+    std::unique_ptr<WindowStyle> state = std::make_unique<WindowStyle>(
         WindowStyle{window, options.transparent, options.full_size_content, options.decorated && !options.window_controls_visible,
                     options.decorated && (options.titlebar_transparent || options.full_size_content), GetDpiForWindow(hwnd), options.size_limits});
     UpdateAppearance(hwnd, *state);
@@ -430,11 +430,16 @@ Window::BackdropSupport GetNativeBackdropSupport(Window::Backdrop::Material mate
 void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, std::unique_ptr<void, BackdropRelease>&)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
-    auto& style = GetStyle(hwnd);
+    WindowStyle& style = GetStyle(hwnd);
     using Effect = Window::BackdropSupport::Effect;
-    const auto effect = GetNativeBackdropSupport(backdrop.material).effect;
+    const Effect effect = GetNativeBackdropSupport(backdrop.material).effect;
     if (effect == Effect::None && !style.backdrop) return;
-    const auto type = effect == Effect::None ? DWMSBT_NONE : effect == Effect::Mica ? DWMSBT_MAINWINDOW : DWMSBT_TRANSIENTWINDOW;
+    DWM_SYSTEMBACKDROP_TYPE type = DWMSBT_TRANSIENTWINDOW;
+
+    if (effect == Effect::None) type = DWMSBT_NONE;
+
+    else if (effect == Effect::Mica) type = DWMSBT_MAINWINDOW;
+
     if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type))))
     {
         throw WindowError("The requested DWM backdrop is unavailable");

@@ -43,8 +43,8 @@ void SetNativeClientPosition(GLFWwindow* window, int x, int y)
 
 void SetNativeSizeLimits(GLFWwindow* window, const Window::SizeLimits& limits)
 {
-    const auto minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
-    const auto maximum = limits.maximum.value_or(Window::SizeLimits::Extent{GLFW_DONT_CARE, GLFW_DONT_CARE});
+    const Window::SizeLimits::Extent minimum = limits.minimum.value_or(Window::SizeLimits::Extent{1, 1});
+    const Window::SizeLimits::Extent maximum = limits.maximum.value_or(Window::SizeLimits::Extent{GLFW_DONT_CARE, GLFW_DONT_CARE});
     CallWindowApi("glfwSetWindowSizeLimits", &glfwSetWindowSizeLimits, window, minimum.width, minimum.height, maximum.width, maximum.height);
 }
 
@@ -80,7 +80,7 @@ Color GetNativeWindowBackground(GLFWwindow* glfw_window)
 void ConfigureWindowStyle(GLFWwindow* glfw_window, const Window::Options& options)
 {
     NSWindow* window = static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window));
-    auto mask = window.styleMask;
+    NSWindowStyleMask mask = window.styleMask;
 
     if (options.full_size_content) mask |= NSWindowStyleMaskFullSizeContentView;
 
@@ -109,7 +109,7 @@ void ConfigureWindowStyle(GLFWwindow* glfw_window, const Window::Options& option
     [[window standardWindowButton:NSWindowCloseButton] setHidden:hide_controls];
     [[window standardWindowButton:NSWindowMiniaturizeButton] setHidden:hide_controls];
     [[window standardWindowButton:NSWindowZoomButton] setHidden:hide_controls];
-    auto behavior = window.collectionBehavior;
+    NSWindowCollectionBehavior behavior = window.collectionBehavior;
     behavior &=
         ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorFullScreenNone);
 
@@ -283,6 +283,12 @@ bool IsNativeWindowFullscreen(GLFWwindow* glfw_window)
     return (static_cast<NSWindow*>(GetNativeWindowHandle(glfw_window)).styleMask & NSWindowStyleMaskFullScreen) != 0;
 }
 
+static Rect ScreenRect(CGFloat desktop_top, NSRect rect)
+{
+    return Rect{static_cast<float>(NSMinX(rect)), static_cast<float>(desktop_top - NSMaxY(rect)), static_cast<float>(NSWidth(rect)),
+                static_cast<float>(NSHeight(rect))};
+}
+
 std::vector<Application::Display> QueryNativeDisplays()
 {
     @autoreleasepool
@@ -291,10 +297,6 @@ std::vector<Application::Display> QueryNativeDisplays()
         std::vector<Application::Display> displays;
         displays.reserve(screens.count);
         const CGFloat desktop_top = NSMaxY(screens.firstObject.frame);
-        const auto screen_rect = [desktop_top](NSRect rect) {
-            return Rect{static_cast<float>(NSMinX(rect)), static_cast<float>(desktop_top - NSMaxY(rect)), static_cast<float>(NSWidth(rect)),
-                        static_cast<float>(NSHeight(rect))};
-        };
         for (NSScreen* screen in screens)
         {
             Application::Display display{};
@@ -302,8 +304,8 @@ std::vector<Application::Display> QueryNativeDisplays()
 
             if (name) display.name = name;
 
-            display.bounds = screen_rect(screen.frame);
-            display.work_area = screen_rect(screen.visibleFrame);
+            display.bounds = ScreenRect(desktop_top, screen.frame);
+            display.work_area = ScreenRect(desktop_top, screen.visibleFrame);
             const float scale = static_cast<float>(screen.backingScaleFactor);
             display.scale = {scale, scale};
             NSNumber* number = [screen.deviceDescription objectForKey:@"NSScreenNumber"];

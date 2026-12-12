@@ -2,34 +2,188 @@
 
 [English](../en/API.md) · 中文 · [示例目录](examples/README.md)
 
-`Application` 为所有窗口分发事件。每个 `Window` 都有自己的 `Input` 和 `Canvas`。调用 `Canvas::Render` 后，在回调中通过 `Frame&` 记录绘制命令。
+[第一个窗口](#第一个窗口) · [需求索引](#需求索引) · [按目标修改示例](#按目标修改示例) · [构建与链接](../../README.zh-CN.md#安装与链接)
 
-下表按功能列出操作。各节表头标明接口所属类型，成员签名省略该类型的限定名。所有类型和函数均位于 `vk_window_lib` 命名空间。[构建与安装](../../README.zh-CN.md#安装与链接)
+## 第一个窗口
 
-| 功能 | 操作 |
-| --- | --- |
-| [应用与事件循环](#应用与事件循环) | [对象寿命与线程](#对象寿命与线程) · [运行事件循环](#运行事件循环) · [测量时间间隔](#测量时间间隔) · [枚举显示器](#枚举显示器) · [读写剪贴板文字](#读写剪贴板文字) |
-| [窗口管理](#窗口管理) | [创建窗口](#创建窗口) · [设置窗口初始选项](#设置窗口初始选项) · [位置、尺寸与缩放](#位置尺寸与缩放) · [尺寸限制与实时调整](#尺寸限制与实时调整) · [选择显示器与切换全屏](#选择显示器与切换全屏) · [显示与焦点](#显示与焦点) · [最小化、最大化与还原](#最小化最大化与还原) · [窗口层级与鼠标穿透](#窗口层级与鼠标穿透) · [标题与拖动区域](#标题与拖动区域) · [窗口透明度与背景色](#窗口透明度与背景色) · [设置原生背景效果](#设置原生背景效果) · [查询背景效果支持范围](#查询背景效果支持范围) · [请求关闭窗口](#请求关闭窗口) |
-| [输入](#输入) | [读取事件队列](#读取事件队列) · [事件类型与字段](#事件类型与字段) · [跟踪触点与手势](#跟踪触点与手势) · [读取输入快照](#读取输入快照) · [键盘与鼠标按键](#键盘与鼠标按键) · [指针与滚动](#指针与滚动) · [即时查询指针](#即时查询指针) · [设置光标形状与模式](#设置光标形状与模式) · [读取已提交文字](#读取已提交文字) · [查询输入能力](#查询输入能力) · [手柄输入](#手柄输入) |
-| [几何与颜色](#几何与颜色) | [点、矩形与像素坐标](#点矩形与像素坐标) · [颜色与调色板](#颜色与调色板) · [仿射变换](#仿射变换) · [世界与屏幕坐标](#世界与屏幕坐标) · [判断图形相交](#判断图形相交) · [计算贝塞尔曲线上的点](#计算贝塞尔曲线上的点) |
-| [帧提交与重绘](#帧提交与重绘) | [用 `Render` 提交一帧](#用-render-提交一帧) · [帧尺寸、区域清除与取消](#帧尺寸区域清除与取消) · [处理帧返回值](#处理帧返回值) · [局部重绘](#局部重绘) · [读回窗口像素](#读回窗口像素) · [查询绘制与呈现计数](#查询绘制与呈现计数) |
-| [二维图形与绘制状态](#二维图形与绘制状态) | [绘制图形与轮廓](#绘制图形与轮廓) · [绘制三次贝塞尔曲线](#绘制三次贝塞尔曲线) · [三角网格](#三角网格) · [混合模式](#混合模式) · [变换栈](#变换栈) · [裁剪矩形](#裁剪矩形) |
-| [字体与文字](#字体与文字) | [配置默认字体](#配置默认字体) · [加载与共享字体](#加载与共享字体) · [选择字体与字号](#选择字体与字号) · [缓存与移除字形](#缓存与移除字形) · [用 `MeasureText` 测量文字](#用-measuretext-测量文字) · [绘制已缓存的文字](#绘制已缓存的文字) |
-| [CPU 图像](#cpu-图像) | [加载与解码图像](#加载与解码图像) · [后台解码图像](#后台解码图像) · [裁切、缩放与保存 PNG](#裁切缩放与保存-png) |
-| [图形设备](#图形设备) | [取得与共享设备](#取得与共享设备) · [检查资源归属与采样条件](#检查资源归属与采样条件) · [查询上传计数](#查询上传计数) |
-| [纹理与离屏绘制](#纹理与离屏绘制) | [创建与上传纹理](#创建与上传纹理) · [更新纹理像素](#更新纹理像素) · [`RenderTexture` 离屏绘制目标](#rendertexture-离屏绘制目标) · [使用纹理视图](#使用纹理视图) · [纹理采样](#纹理采样) · [九宫格面板](#九宫格面板) · [读回纹理与视图的像素](#读回纹理与视图的像素) |
-| [`Shader` 管线与 GLSL](#shader-管线与-glsl) | [编译与加载着色器](#编译与加载着色器) · [选择着色器格式](#选择着色器格式) · [设置参数与输入纹理](#设置参数与输入纹理) · [用着色器绘制](#用着色器绘制) · [使用 raylib 或 Shadertoy 特效](#使用-raylib-或-shadertoy-特效) · [编写原生画布着色器](#编写原生画布着色器) |
-| [音频播放](#音频播放) | [加载与混音](#加载与混音) · [控制播放](#控制播放) |
-| [构建与版本](#构建与版本) | [平台依赖](#平台依赖) · [查询库版本](#查询库版本) |
-| [异常与恢复](#异常与恢复) | [识别库异常](#识别库异常) · [区分具体错误类型](#区分具体错误类型) · [读取诊断与原生错误码](#读取诊断与原生错误码) · [设备丢失后恢复](#设备丢失后恢复) |
+这个示例让蓝色圆点跟随鼠标。保存为 `main.cpp`，按[安装与链接](../../README.zh-CN.md#安装与链接)中的步骤构建。
+
+```cpp
+#include <functional>
+#include <optional>
+
+#include <vk_window_lib/application.hpp>
+#include <vk_window_lib/window.hpp>
+
+int main()
+{
+    // Application 负责所有窗口的事件循环。每个 Window 都有自己的输入对象 Input 和画布 Canvas。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Run 在每轮回调前处理系统事件。回调返回 true 继续循环，返回 false 退出。
+    app.Run([&] {
+        // Input 提供事件队列和本轮输入状态的快照。
+        vk_window_lib::Input& input = window.GetInput();
+
+        // 每个 Event 描述一次输入或窗口变化。队列为空时，NextEvent 返回空的 optional，结束这层循环。
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
+        {
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+        }
+
+        // 从快照中读取鼠标位置。Point 的 x、y 与绘制坐标一样，都从窗口内容区左上角起算，单位为逻辑点。
+        const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+
+        // draw 按引用捕获鼠标坐标 pointer，返回类型为 void。Render 提供的 Frame 只在这次回调中有效。
+        // DrawCircle 在当前帧中记录绘制命令，以 pointer 为圆心，画一个半径为 10 个逻辑点的蓝色圆。
+        const std::function<void(vk_window_lib::Frame&)> draw = [&pointer](vk_window_lib::Frame& frame) {
+            frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+        };
+
+        // GetCanvas 返回窗口持有的画布。Render 在开始绘制后调用 draw，回调结束后尝试提交整帧。
+        // FrameResult 表示这次绘制的结果。窗口最小化时，Render 可能跳过 draw，直接返回 Retry。
+        const vk_window_lib::FrameResult result = window.GetCanvas().Render(draw);
+
+        // Submitted 表示提交成功，画面可能稍后才显示。此时等待下一个事件即可。
+        if (result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+        // 否则最多等待 1/60 秒（约 16.67 毫秒）再重试。有事件时 WaitEvents 会提前返回。
+        else app.WaitEvents(1.0 / 60.0);
+
+        return true;
+    });
+}
+```
+
+## 需求索引
+
+从[第一个窗口](#第一个窗口)开始，点击具体操作查看改法。
+
+[应用与计时](#应用与计时) · [窗口与显示器](#窗口与显示器) · [输入与设备](#输入与设备) · [帧与绘制](#帧与绘制) · [字体与排版](#字体与排版) · [图像与图形资源](#图像与图形资源) · [着色器与特效](#着色器与特效) · [声音与音乐](#声音与音乐) · [构建与故障处理](#构建与故障处理)
+
+### 应用与计时
+
+- **对象与线程**　[独立创建应用或窗口，管理对象寿命](#对象寿命与线程)
+- **事件循环**　[接入已有主循环](#运行事件循环) · [测量两次更新的时间间隔](#测量时间间隔) · [鼠标静止时持续播放动画](#鼠标静止时也让圆点动起来)
+
+### 窗口与显示器
+
+- **创建普通窗口**　[使用默认设置](#创建普通窗口) · [设置初始标题与尺寸](#设置初始标题与尺寸) · [窗口选项与默认值](#窗口选项与默认值)
+- **创建特殊窗口**
+  - **外观与交互**　[无边框窗口](#无边框窗口) · [自定义标题栏窗口](#自定义标题栏窗口) · [原生玻璃窗口](#原生玻璃窗口) · [透明覆盖层](#透明覆盖层)
+  - **尺寸与位置**　[固定尺寸窗口](#固定尺寸窗口) · [第二台显示器上的窗口](#第二台显示器上的窗口)
+  - **启动状态**　[最大化窗口](#最大化窗口) · [全屏窗口](#全屏窗口) · [隐藏窗口](#隐藏窗口)
+- **调整窗口布局**　[位置、尺寸与缩放](#位置尺寸与缩放) · [尺寸限制与实时调整](#尺寸限制与实时调整) · [标题与拖动区域](#标题与拖动区域)
+- **管理显示器**　[枚举显示器](#枚举显示器) · [选择显示器与切换全屏](#选择显示器与切换全屏)
+- **控制窗口状态**　[显示与焦点](#显示与焦点) · [最小化、最大化与还原](#最小化最大化与还原)
+- **管理窗口交互**　[置顶且不抢焦点](#置顶且不抢焦点) · [运行时切换置顶与点击穿透](#运行时切换置顶与点击穿透) · [让透明窗口接收鼠标输入](#让透明窗口接收鼠标输入)
+- **设置窗口背景**　[窗口透明度与背景色](#窗口透明度与背景色) · [查询背景效果支持范围](#查询背景效果支持范围) · [设置原生背景效果](#设置原生背景效果)
+- **调用原生接口**　[获取原生窗口句柄](#获取原生窗口句柄)
+- **关闭与销毁**　[请求关闭窗口](#请求关闭窗口) · [销毁窗口](#销毁窗口)
+
+### 输入与设备
+
+- **事件队列**　[设置容量并统计丢弃事件](#读取事件队列) · [读取拖入的文件路径](#事件类型与字段)
+- **键盘和鼠标**　[区分按下、按住与松开](#键盘与鼠标按键) · [按 Esc 退出，按住鼠标绘制](#按-esc-退出按住鼠标才绘制)
+- **指针与滚轮**　[检测指针离开窗口](#读取输入快照) · [即时查询指针位置](#即时查询指针) · [用滚轮移动圆点](#指针与滚动) · [更换、隐藏或锁定光标](#设置光标形状与模式)
+- **文字与剪贴板**　[读取输入的文字](#读取已提交文字) · [实现复制与粘贴](#读写剪贴板文字)
+- **输入设备**　[查询输入能力](#查询输入能力) · [识别多点触控和手势](#跟踪触点与手势) · [读取手柄摇杆与按键](#手柄输入)
+
+### 帧与绘制
+
+- **帧提交**　[关闭垂直同步](#关闭垂直同步) · [提交完整帧](#用-render-提交一帧) · [清除指定区域或取消帧](#帧尺寸区域清除与取消) · [处理提交结果与重试](#处理帧返回值)
+- **重绘与读回**　[设置背景色与重绘区域](#设置背景色或局部重绘) · [只重绘圆点移动的范围](#局部重绘) · [保存窗口截图](#读回窗口像素) · [查看绘制与呈现计数](#查询绘制与呈现计数)
+- **坐标换算**　[区分逻辑区域与像素区域](#点矩形与像素坐标) · [将指针映射到局部坐标](#仿射变换) · [换算世界与屏幕坐标](#世界与屏幕坐标)
+- **命中判断**　[判断图形相交](#判断图形相交) · [悬停时改变圆点颜色](#改变圆点颜色响应鼠标悬停)
+- **图形与曲线**　[绘制基本图形与轮廓](#绘制图形与轮廓) · [绘制三角网格](#三角网格) · [绘制贝塞尔曲线](#绘制三次贝塞尔曲线) · [计算曲线上的点](#计算贝塞尔曲线上的点)
+- **颜色与混合**　[定义颜色与使用调色板](#颜色与调色板) · [为单个图形设置混合模式](#混合模式)
+- **变换与裁剪**　[保存与恢复局部变换](#变换栈) · [把圆环限制在面板内](#绘制圆环并限制显示区域) · [嵌套裁剪区域](#裁剪矩形)
+
+### 字体与排版
+
+- **字体设置**　[配置默认字体和图集](#配置默认字体) · [加载与共享字体](#加载与共享字体) · [选择字体与字号](#选择字体与字号)
+- **字形与排版**　[缓存和移除字形](#缓存与移除字形) · [绘制 UTF-8 标签](#在圆点旁绘制-utf-8-文字) · [测量文字并垂直居中](#用-measuretext-测量文字) · [多行居中并调整行距](#绘制已缓存的文字)
+
+### 图像与图形资源
+
+- **图像处理**　[加载并显示图片](#加载图片并显示在圆点下方) · [从内存解码](#加载与解码图像) · [后台解码并上传](#后台解码图像) · [裁切、缩放并导出 PNG](#裁切缩放与保存-png)
+- **设备共享**　[打开共享设备的预览窗口](#打开共享图形设备的预览窗口) · [更换窗口时保留设备](#取得与共享设备) · [检查资源归属与可读状态](#检查资源归属与采样条件) · [统计上传开销](#查询上传计数)
+- **纹理更新**　[上传 RGBA8 像素并生成多级纹理](#创建与上传纹理) · [局部更新纹理](#更新纹理像素) · [保留只读纹理视图](#使用纹理视图)
+- **纹理绘制**　[裁切、旋转和采样纹理](#纹理采样) · [绘制九宫格面板](#九宫格面板)
+- **离屏纹理**　[缓存静态背景并导出 PNG](#缓存静态背景或导出-png) · [一次绘制，多次复用](#rendertexture-离屏绘制目标) · [读回纹理或视图的像素](#读回纹理与视图的像素)
+
+### 着色器与特效
+
+- **着色器设置**　[编译或加载着色器](#编译与加载着色器) · [选择入口格式](#选择着色器格式) · [传入参数和纹理](#设置参数与输入纹理)
+- **着色器绘制**　[绘制 GLSL 渐变](#用-glsl-绘制渐变背景) · [混合两张纹理](#用着色器绘制) · [使用 raylib 或 Shadertoy 特效](#使用-raylib-或-shadertoy-特效) · [自定义顶点和片段处理](#编写原生画布着色器)
+
+### 声音与音乐
+
+- **音效与混音**　[点击时播放音效](#鼠标点击时播放音效) · [混合音乐与音效](#加载与混音)
+- **播放控制**　[暂停、跳转与停止](#控制播放)
+
+### 构建与故障处理
+
+- **构建与版本**　[选择 macOS 的 Vulkan 链接方式](#平台依赖) · [检查最低版本](#查询库版本) · [在标题栏显示版本号](#在标题栏显示库版本)
+- **异常处理**　[报告启动与绘制错误](#报告启动和绘制错误) · [处理无效参数](#识别库异常) · [图片加载失败时继续运行](#区分具体错误类型)
+- **诊断与恢复**　[记录诊断与原生错误码](#读取诊断与原生错误码) · [设备丢失后重建资源](#设备丢失后恢复)
+
+## 按目标修改示例
+
+在主线程上，`Application` 和 `Window` 可以独立创建，二者共享底层运行环境。这里由 `main` 调用一次 `app.Run`。每轮 `Run` 先调用 `PumpEvents()`，再检查外层回调的返回值。返回 `true` 时进入下一轮，返回 `false` 时 `Run` 结束，控制权交回 `main`。内层的 `draw` 由 `Render` 调用，只负责记录绘制命令。
+
+组合多个功能时，保留一个事件循环，把各处需要的变量合并到 `draw` 的捕获列表里。
+
+需要跨帧复用的资源在 `app.Run` 前创建。每轮循环读取输入并更新状态。在 `draw` 内记录绘制命令，离开 `Render` 后检查 `FrameResult` 并等待事件。下文表格中的签名省略所属类型和 `vk_window_lib` 命名空间。
+
+每个小节都从[第一个窗口](#第一个窗口)独立修改，另有说明时按指定示例操作。标为“构造窗口前”的片段需要把 `vk_window_lib::Window window;` 替换为下面的写法，并将选项插在两行之间。文件路径相对于程序工作目录。需要额外头文件时，将标准库头文件放在项目头文件之前。
+
+```cpp
+vk_window_lib::Window::Options options;
+vk_window_lib::Window window(options);
+```
 
 ## 应用与事件循环
+
+### 鼠标静止时也让圆点动起来
+
+圆点的半径随时间在 6 到 14 个逻辑点之间变化。在 `<functional>` 前加上 `#include <cmath>`。在声明 `pointer` 的下一行，根据应用时钟计算半径。
+
+```cpp
+const float radius = 10.0f + 4.0f * static_cast<float>(std::sin(vk_window_lib::Application::Now() * 3.0));
+```
+
+将捕获列表改为 `[&pointer, radius]`，把 `DrawCircle` 的半径 `10` 换成 `radius`。用下面这一行替换末尾包含两次 `WaitEvents` 的整个 `if` / `else` 分支，保留 `return true;`。
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+即使没有输入，约 16.67 毫秒后循环也能再次运行。事件可提前唤醒循环，绘制本身也需要时间，因此这不会锁定 60 FPS。用实际时间计算半径，动画速度就不依赖重绘次数。[动态着色器示例](examples/gradient.md)
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
 
 `Application` 管理事件循环，提供时钟、显示器与剪贴板接口，还会为所有窗口发布[手柄快照](#手柄输入)。
 
 [application.hpp](../../include/vk_window_lib/application.hpp)
 
 ### 对象寿命与线程
+
+**修改示例**　只查询显示器时，main 中只需创建应用。只做离屏绘制时，[隐藏窗口](#隐藏窗口)也能自行取得运行环境。
+
+替换 main 的函数体
+
+```cpp
+vk_window_lib::Application app;
+if (!app.GetPrimaryDisplay()) return 1;
+
+return 0;
+```
+
+**接口与约束**
 
 `Application` 和 `Window` 都在主线程上创建、使用和销毁，均不可复制或移动。工作线程也能调用 `Application::Wake`。原生回调触发关闭请求时，请等事件分发返回后再销毁窗口。
 
@@ -47,6 +201,33 @@
 
 ### 运行事件循环
 
+**修改示例**　已有主循环时，用这段循环替换整个 Run 调用。所有窗口每轮共用一次事件分发。后台线程发布数据后可调用 `vk_window_lib::Application::Wake();` 唤醒等待中的主线程。
+
+替换整个 app.Run 调用
+
+```cpp
+while (true)
+{
+    app.PumpEvents();
+    vk_window_lib::Input& input = window.GetInput();
+    while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
+    {
+        if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return 0;
+    }
+
+    const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+    const vk_window_lib::FrameResult result = window.GetCanvas().Render([pointer](vk_window_lib::Frame& frame) {
+        frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+    });
+
+    if (result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+    else app.WaitEvents(1.0 / 60.0);
+}
+```
+
+**接口与约束**
+
 `Application::Run` 每轮先调用 `PumpEvents()`。自写主循环时，每轮自行调用一次 `PumpEvents()`。关闭最后一个窗口不会自动结束 `Run`，要退出循环需让回调返回 `false`。
 
 | `Application` 成员 | 说明 |
@@ -61,30 +242,56 @@
 
 ### 测量时间间隔
 
+**修改示例**　测量两轮更新之间的时间，包含等待时间。用经过的秒数计算位移。持续动画还需采用本章动画示例的限时等待。
+
+补充头文件 `<string>`
+
+`app.Run` 前
+
+```cpp
+double previous = vk_window_lib::Application::Now();
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+const double now = vk_window_lib::Application::Now();
+const double elapsed = now - previous;
+previous = now;
+window.SetTitle(std::to_string(elapsed) + " s");
+```
+
+**接口与约束**
+
 计算两帧之间的秒数时，用本帧的 `Application::Now()` 读数减去上一帧的读数。
 
 | `Application` 成员 | 说明 |
 | --- | --- |
 | `static double Now()` | 在运行环境已初始化时读取 GLFW 时钟，单位为秒。两次读数之差为经过的时间。初始化前调用会抛出 `WindowError`。 |
 
-### 枚举显示器
-
-要把窗口移到指定显示器，将该显示器在 `GetDisplays()` 返回列表中的索引传给 `Window::SetDisplay`。
-
-| `Application` 成员 | 说明 |
-| --- | --- |
-| `std::optional<Application::Display> GetPrimaryDisplay() const` | 返回列表首项。没有显示器时返回 `std::nullopt`。原生查询失败时抛出 `WindowError`。 |
-| `std::vector<Application::Display> GetDisplays() const` | 按主显示器在前的顺序返回独立的显示器列表。显示器接入或断开后，先刷新列表再使用索引。 |
-
-| `Application::Display` 字段与默认值 | 说明 |
-| --- | --- |
-| `std::string name` | 显示器的 UTF-8 名称。 |
-| `Rect bounds` | 整个显示器在桌面逻辑坐标系内的矩形。 |
-| `Rect work_area` | 同一坐标系内的可用桌面区域。`Window::SetDisplay` 在此区域内居中窗口。 |
-| `Point scale` | 水平、垂直方向的内容缩放比。 |
-| `std::optional<int> refresh_rate{}` | 当前刷新率，单位为赫兹。未知时为空。 |
-
 ### 读写剪贴板文字
+
+**修改示例**　用 Ctrl+C 或 Command+C 复制标签，用 Ctrl+V 或 Command+V 将剪贴板文字粘贴到标题栏。忽略系统按键重复。
+
+补充头文件 `<string>`
+
+while 内，检查关闭请求后
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::KeyPress && !event->repeat && (event->control || event->super))
+{
+    if (event->key == vk_window_lib::Input::Key::C) app.SetClipboardText("Pointer");
+
+    if (event->key == vk_window_lib::Input::Key::V)
+    {
+        const std::optional<std::string> text = app.GetClipboardText();
+
+        if (text) window.SetTitle(*text);
+    }
+}
+```
+
+**接口与约束**
 
 处理粘贴命令时，在主线程通过 `Application` 读取剪贴板。空字符串表示剪贴板提供的文字长度为零。剪贴板没有文字时则得到空可选值。
 
@@ -97,19 +304,34 @@
 
 ## 窗口管理
 
-每个窗口拥有自己的画布与输入对象，图形设备可以跨窗口共享。[`GetCanvas()`](#帧提交与重绘) · [`GetInput()`](#输入) · [`GetDevice()`](#取得与共享设备)
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
 
-[window.hpp](../../include/vk_window_lib/window.hpp)
+[`GetCanvas()`](#帧提交与重绘) · [`GetInput()`](#输入) · [`GetDevice()`](#取得与共享设备) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
-### 创建窗口
+### 创建普通窗口
 
-直接构造 `Window` 即可使用默认设置。需要指定初始尺寸、标题或样式时，给构造函数传入 `Window::Options`。窗口拥有自己的 `Canvas` 和 `Input`，从窗口借用的引用只在该窗口存活期间有效。
+在 `main` 中声明 `vk_window_lib::Window window;` 即可按默认设置打开窗口。需要自定义标题或尺寸时，先填写 `Window::Options`，再将它传给构造函数。
+
+#### 设置初始标题与尺寸
+
+**创建 960 × 540 的窗口。** 用下面的代码替换 `vk_window_lib::Window window;`。其他初始选项也要写在构造窗口之前。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.title = "Pointer preview";
+options.width = 960;
+options.height = 540;
+vk_window_lib::Window window(options);
+```
+
+**接口与约束**
+
+每个窗口拥有自己的画布和输入对象，借用的引用只在窗口存活期间有效。多个窗口可以共享图形设备。
 
 | `Window` 成员 | 说明 |
 | --- | --- |
 | `Window()` | 使用默认 `Options` 创建窗口。 |
 | `explicit Window(const Options& options)` | 验证选项并创建原生窗口和绘制资源。无效选项抛出 `UsageError` 的派生异常。 |
-| `~Window()` | 先释放绘制资源，再销毁原生窗口。在自身绘制回调中、原生分发期间或其他线程销毁会终止进程。 |
 | `Canvas& GetCanvas() noexcept`<br>`const Canvas& GetCanvas() const noexcept` | 借用窗口的绘制接口。const 重载返回 `const Canvas&`。 |
 | `Input& GetInput() noexcept`<br>`const Input& GetInput() const noexcept` | 借用窗口的输入接口。const 重载返回 `const Input&`。 |
 | `GraphicsDevice GetDevice() const` | 返回共享的图形设备句柄。该设备管理此窗口使用的 GPU 资源。 |
@@ -118,7 +340,7 @@
 
 下文的“空闲”指该窗口的 `Render` 回调已经返回，调用 `Cancel()` 后仍需等回调结束。“窗口模式”指未处于全屏状态。违反这两项调用条件会抛出 `StateError`。
 
-### 设置窗口初始选项
+#### 窗口选项与默认值
 
 在 `Window::Options` 中填写需要修改的字段，再传给窗口构造函数。其余字段沿用下表中的默认值。
 
@@ -151,7 +373,168 @@
 
 有关 `Window::Options::font` 的字段和默认值，请参阅[配置默认字体](#配置默认字体)。
 
+### 创建特殊窗口
+
+以下九种改法分别从[第一个窗口](#第一个窗口)开始。除覆盖层和隐藏窗口外，直接用对应代码替换 `vk_window_lib::Window window;`。
+
+#### 无边框窗口
+
+移除标题栏、系统按钮和阴影，保留鼠标和键盘输入。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.decorated = false;
+options.shadow = false;
+vk_window_lib::Window window(options);
+```
+
+在 `GetInput()` 之后、`while` 之前加上 Esc 关闭操作。
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Escape).pressed) window.RequestClose();
+```
+
+#### 自定义标题栏窗口
+
+保留系统按钮，让画面延伸至标题栏。从左侧第 100 个逻辑点开始，留出 400 × 32 的拖动区域。窗口大小变化时可[更新拖动区域](#标题与拖动区域)。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.full_size_content = true;
+options.title_visible = false;
+options.titlebar_transparent = true;
+options.titlebar_region = {100, 0, 400, 32};
+vk_window_lib::Window window(options);
+```
+
+#### 原生玻璃窗口
+
+启用透明背景并请求系统玻璃材质。保留默认透明清屏色，避免遮住材质。实际效果取决于[平台支持](#查询背景效果支持范围)。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.transparent = true;
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+vk_window_lib::Window window(options);
+```
+
+#### 透明覆盖层
+
+保留主窗口，在 `app.Run` 前加上第二个窗口。它在普通窗口上方显示一个固定的蓝点，点击传给下方窗口。关闭主窗口即可一同退出。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.decorated = false;
+options.shadow = false;
+options.transparent = true;
+options.floating = true;
+options.focus_on_show = false;
+options.mouse_passthrough = true;
+vk_window_lib::Window overlay(options);
+```
+
+在原有 `Render(draw)` 之后、等待事件之前绘制覆盖层。若任一窗口需要重试，限时等待后再画。
+
+```cpp
+const vk_window_lib::FrameResult overlay_result = overlay.GetCanvas().Render([](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({80, 60}, 10, vk_window_lib::color_blue);
+});
+```
+
+将原有的 `if` / `else` 等待分支替换为以下代码，保留 `return true;`。
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted && overlay_result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+else app.WaitEvents(1.0 / 60.0);
+```
+
+#### 固定尺寸窗口
+
+将内容区固定为 640 × 360 个逻辑点。禁止拖动边缘和进入全屏，并将最小、最大尺寸设为一致。若只需禁止用户拖动边缘，设置 `options.resizable = false;` 即可。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.width = 640;
+options.height = 360;
+options.resizable = false;
+options.allow_fullscreen = false;
+options.size_limits.minimum = vk_window_lib::Window::SizeLimits::Extent{640, 360};
+options.size_limits.maximum = vk_window_lib::Window::SizeLimits::Extent{640, 360};
+vk_window_lib::Window window(options);
+```
+
+#### 第二台显示器上的窗口
+
+先隐藏窗口，移到第二块屏幕的可用区域中央后再显示，保持窗口模式。只有一块屏幕时直接显示。
+
+```cpp
+vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+
+if (app.GetDisplays().size() > 1) window.SetDisplay(1);
+
+window.Show();
+```
+
+#### 最大化窗口
+
+保留默认的 `resizable = true`，启动时最大化。用户可以通过系统按钮还原窗口。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.maximized = true;
+vk_window_lib::Window window(options);
+```
+
+#### 全屏窗口
+
+构造后先选屏，再进入全屏。没有第二块屏幕时使用当前屏幕。需要随时退出全屏时，加入 [F11 切换](#选择显示器与切换全屏)。
+
+```cpp
+vk_window_lib::Window window;
+
+if (app.GetDisplays().size() > 1) window.SetDisplay(1);
+
+window.SetFullscreen(true);
+```
+
+#### 隐藏窗口
+
+替换整个 `main` 函数体。窗口只提供设备和画布，圆点画到离屏纹理上。[导出 PNG](examples/readback.md) 后程序直接退出，工作目录中已有的 `layer.png` 会被覆盖。
+
+```cpp
+vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
+const float side = 256.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+
+layer.ReadPixels().SavePng("layer.png");
+return 0;
+```
+
 ### 位置、尺寸与缩放
+
+**修改示例**　按逻辑点移动窗口并调整内容区，随后同时读取实际位置、逻辑尺寸、帧缓冲像素尺寸和缩放比例。
+
+补充头文件 `<cstdio>`
+
+`app.Run` 前
+
+```cpp
+window.Move(80, 60);
+window.Resize(960, 540);
+const vk_window_lib::Point origin = window.GetPosition();
+const vk_window_lib::Size size = window.GetSize();
+const vk_window_lib::PixelSize pixels = window.GetFramebufferSize();
+std::printf("%.0f,%.0f  %.0fx%.0f  %dx%d  %.2fx\n", origin.x, origin.y, size.width, size.height,
+            pixels.width, pixels.height, window.GetDisplayScale());
+```
+
+**接口与约束**
 
 `Move` 设置内容区左上角在屏幕上的位置，`Resize` 按逻辑点设置内容区宽高。要取得物理像素尺寸，调用 `GetFramebufferSize()`。
 
@@ -169,6 +552,31 @@
 在 Windows 上，客户区的缩放比为当前窗口 DPI 除以 96。例如，150% 缩放下的 800 个逻辑点对应 1200 个帧缓冲像素。整个虚拟桌面的屏幕坐标统一使用主显示器的缩放比，使 `Move`、`GetPosition` 和窗口移动通知采用连续的坐标系。Win32 窗口最大化后仍处于窗口模式，调用 `SetFullscreen(true)` 可进入全屏。
 
 ### 尺寸限制与实时调整
+
+**修改示例**　拖动窗口边缘时同步更新画面，即使主循环正在等待也可绘制。暂时无法提交时由下一轮正常绘制重试。不再需要回调时调用 `window.SetLiveResizeCallback({});`。
+
+补充头文件 `<string>`
+
+`app.Run` 前
+
+```cpp
+window.SetResizable(true);
+window.SetSizeLimits({.minimum = {vk_window_lib::Window::SizeLimits::Extent{480, 270}}, .maximum = {{1600, 900}}});
+const vk_window_lib::Window::SizeLimits limits = window.GetSizeLimits();
+
+if (limits.minimum) window.SetTitle("Minimum width " + std::to_string(limits.minimum->width));
+
+window.SetLiveResizeCallback([&window] {
+    const vk_window_lib::Point point = window.GetInput().QueryMousePositionNow();
+    const vk_window_lib::FrameResult resized = window.GetCanvas().Render([point](vk_window_lib::Frame& frame) {
+        frame.DrawCircle(point, 10, vk_window_lib::color_blue);
+    });
+
+    if (resized != vk_window_lib::FrameResult::Submitted) vk_window_lib::Application::Wake();
+});
+```
+
+**接口与约束**
 
 用 `SetSizeLimits` 限制内容区尺寸。需要在用户拖动窗口边缘时同步重绘，可用 `SetLiveResizeCallback` 注册回调。
 
@@ -195,9 +603,80 @@
 
 示例 · [限制窗口尺寸](examples/size-limits.md)
 
+### 标题与拖动区域
+
+**修改示例**　从[自定义标题栏窗口](#自定义标题栏窗口)开始。每次调整大小时，在左右两侧各预留 100 个逻辑点，把中间区域设为可拖动。若要隐藏系统按钮，构造前设置 `options.window_controls_visible = false;` 并提供其他关闭方式。
+
+补充头文件 `<algorithm>`
+
+while 内，检查关闭请求后
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::Resized)
+{
+    vk_window_lib::Rect drag = window.GetTitlebarRegion();
+    drag.w = std::max(0.0f, event->size.width - 200);
+    window.SetTitlebarRegion(drag);
+}
+```
+
+**接口与约束**
+
+自绘标题栏时，把内容区中可拖动的矩形传给 `SetTitlebarRegion`。系统会处理这个区域内的窗口拖动和标题栏双击。
+
+布局变化后需重新设置命中区域。
+
+| `Window` 成员 | 说明 |
+| --- | --- |
+| `void SetTitle(std::string_view title)` | 复制并设置系统标题。包含 NUL 时抛出 `ArgumentError`。 |
+| `void SetTitlebarRegion(Rect region)` | 设置自定义标题栏命中区，使用内容区逻辑坐标，用于原生拖动与标题栏双击操作。任一边长为零时禁用。边长为负或边界不是有限数时抛出 `ArgumentError`。 |
+| `Rect GetTitlebarRegion() const` | 返回当前自定义标题栏命中区域。 |
+
+### 枚举显示器
+
+**修改示例**　用当前显示器名称作为窗口标题。显示器配置变化后重新取得列表。
+
+补充头文件 `<cstddef>`、`<vector>`
+
+`app.Run` 前
+
+```cpp
+const std::vector<vk_window_lib::Application::Display> displays = app.GetDisplays();
+const std::size_t index = window.GetDisplayIndex();
+
+if (index < displays.size()) window.SetTitle(displays[index].name);
+```
+
+**接口与约束**
+
+要把窗口移到指定显示器，将该显示器在 `GetDisplays()` 返回列表中的索引传给 `Window::SetDisplay`。
+
+| `Application` 成员 | 说明 |
+| --- | --- |
+| `std::optional<Application::Display> GetPrimaryDisplay() const` | 返回列表首项。没有显示器时返回 `std::nullopt`。原生查询失败时抛出 `WindowError`。 |
+| `std::vector<Application::Display> GetDisplays() const` | 按主显示器在前的顺序返回独立的显示器列表。显示器接入或断开后，先刷新列表再使用索引。 |
+
+| `Application::Display` 字段与默认值 | 说明 |
+| --- | --- |
+| `std::string name` | 显示器的 UTF-8 名称。 |
+| `Rect bounds` | 整个显示器在桌面逻辑坐标系内的矩形。 |
+| `Rect work_area` | 同一坐标系内的可用桌面区域。`Window::SetDisplay` 在此区域内居中窗口。 |
+| `Point scale` | 水平、垂直方向的内容缩放比。 |
+| `std::optional<int> refresh_rate{}` | 当前刷新率，单位为赫兹。未知时为空。 |
+
 ### 选择显示器与切换全屏
 
-要让窗口在指定显示器上全屏，先从 `application.GetDisplays()` 返回的列表中选一个索引，在窗口模式下调用 `window.SetDisplay(index)`，再调用 `window.SetFullscreen(true)`。接入或断开显示器后，重新取得列表。
+**修改示例**　按 F11 在当前屏幕切换全屏。要在另一块屏幕上切换全屏，请先按[第二台显示器上的窗口](#第二台显示器上的窗口)配置。macOS 上需等切换动画结束后再操作。
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F11).pressed) window.SetFullscreen(!window.IsFullscreen());
+```
+
+**接口与约束**
+
+运行时只能在窗口模式下调用 `SetDisplay`。若已全屏，先退出全屏，等切换完成再移到目标屏幕。接入或断开显示器后，重新取得列表。
 
 | `Window` 成员 | 说明 |
 | --- | --- |
@@ -209,6 +688,47 @@
 Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和状态。macOS 通过系统动画切换到全屏空间。继续分发事件并用 `IsFullscreen()` 确认切换结果，再发起下一次切换、移动窗口或调整尺寸。
 
 ### 显示与焦点
+
+**修改示例**　显示主窗口时不主动激活。主窗口取得焦点后，按 F4 显示或隐藏另一个面板，按 F5 将焦点交给可见的面板。关闭面板时只隐藏它，方便下次复用。
+
+构造窗口前，设置 [`options` 的字段](#按目标修改示例)
+
+```cpp
+options.visible = false;
+```
+
+`app.Run` 前
+
+```cpp
+window.ShowWithoutActivating();
+
+if (window.IsVisible() && !window.IsFocused()) window.RequestAttention();
+
+vk_window_lib::Window::Options panelOptions;
+panelOptions.visible = false;
+vk_window_lib::Window panel(panelOptions);
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+if (keys.GetState(vk_window_lib::Input::Key::F4).pressed)
+{
+    if (panel.IsVisible()) panel.Hide();
+
+    else panel.Show();
+}
+
+if (panel.IsVisible() && keys.GetState(vk_window_lib::Input::Key::F5).pressed) panel.Focus();
+
+while (const std::optional<vk_window_lib::Input::Event> panelEvent = panel.GetInput().NextEvent())
+{
+    if (panelEvent->type == vk_window_lib::Input::Event::Type::CloseRequested) panel.Hide();
+}
+```
+
+**接口与约束**
 
 显示一个工具窗口但不想抢走键盘焦点时，可以调用 `ShowWithoutActivating()`。之后需要让这个窗口接收键盘输入，再调用 `Focus()`。
 
@@ -224,6 +744,23 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 
 ### 最小化、最大化与还原
 
+**修改示例**　按 F6 最小化，按 F7 在最大化和普通尺寸间切换。最小化后可通过系统界面或另一窗口还原。
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F6).pressed) window.Minimize();
+
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F7).pressed && !window.IsFullscreen())
+{
+    if (window.IsMaximized() || window.IsMinimized()) window.Restore();
+
+    else if (window.IsResizable()) window.Maximize();
+}
+```
+
+**接口与约束**
+
 等绘制回调返回后再最小化、最大化或还原窗口。最大化还要求窗口处于窗口模式并允许调整尺寸。
 
 | `Window` 成员 | 说明 |
@@ -236,7 +773,40 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 
 ### 窗口层级与鼠标穿透
 
-要创建允许点击下方窗口的浮动图层，分别调用 `SetFloating(true)` 和 `SetMousePassthrough(true)`。
+#### 置顶且不抢焦点
+
+在 `app.Run` 前创建面板。`floating` 让它保持置顶，`focus_on_show = false` 让焦点留在主窗口。
+
+```cpp
+vk_window_lib::Window::Options panelOptions;
+panelOptions.title = "Overlay";
+panelOptions.floating = true;
+panelOptions.focus_on_show = false;
+panelOptions.width = 240;
+panelOptions.height = 120;
+vk_window_lib::Window panel(panelOptions);
+```
+
+#### 运行时切换置顶与点击穿透
+
+先创建上面的[置顶面板](#窗口层级与鼠标穿透)。在主窗口中按 F8 切换主窗口置顶，按 F10 切换面板的点击穿透。读完主窗口事件后，在声明 `pointer` 前插入以下代码。
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+
+if (keys.GetState(vk_window_lib::Input::Key::F8).pressed) window.SetFloating(!window.IsFloating());
+
+if (keys.GetState(vk_window_lib::Input::Key::F10).pressed) panel.SetMousePassthrough(!panel.IsMousePassthrough());
+
+while (const std::optional<vk_window_lib::Input::Event> panelEvent = panel.GetInput().NextEvent())
+{
+    if (panelEvent->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+}
+```
+
+**接口与约束**
+
+需要从启动时就让点击穿透时，参见[透明覆盖层](#透明覆盖层)。
 
 | `Window` 成员 | 说明 |
 | --- | --- |
@@ -245,19 +815,29 @@ Windows 使用当前显示模式，退出全屏时恢复窗口原先的位置和
 | `void SetMousePassthrough(bool enabled)` | 设置指针输入是否传给下方窗口。 |
 | `bool IsMousePassthrough() const` | 返回指针输入是否穿透窗口。 |
 
-### 标题与拖动区域
+### 让透明窗口接收鼠标输入
 
-自绘标题栏时，把内容区中可拖动的矩形传给 `SetTitlebarRegion`。系统会处理这个区域内的窗口拖动和标题栏双击。
-
-布局变化后需重新设置命中区域。
-
-| `Window` 成员 | 说明 |
-| --- | --- |
-| `void SetTitle(std::string_view title)` | 复制并设置系统标题。包含 NUL 时抛出 `ArgumentError`。 |
-| `void SetTitlebarRegion(Rect region)` | 设置自定义标题栏命中区，使用内容区逻辑坐标，用于原生拖动与标题栏双击操作。任一边长为零时禁用。边长为负或边界不是有限数时抛出 `ArgumentError`。 |
-| `Rect GetTitlebarRegion() const` | 返回当前自定义标题栏命中区域。 |
+从[无边框窗口](#无边框窗口)开始，在构造窗口前加上 `options.transparent = true;`，保留默认的 `mouse_passthrough = false` 和 Esc 关闭操作。这样圆点仍能跟随鼠标，点击由当前窗口接收。需要让点击传给下方窗口时，改用[透明覆盖层](#透明覆盖层)。
 
 ### 窗口透明度与背景色
+
+**修改示例**　启用透明窗口，保持原生材质关闭。以下请求使用窗口的默认背景。要显式指定透明清屏色，把 request.background 设为 `vk_window_lib::color_transparent`。覆盖整个窗口的不透明矩形会遮住桌面。
+
+构造窗口前，设置 [`options` 的字段](#按目标修改示例)
+
+```cpp
+options.transparent = true;
+```
+
+替换 result 声明
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+request.background = window.GetDefaultBackground();
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+```
+
+**接口与约束**
 
 首帧呈现前，普通窗口显示原生系统背景色。设置 `transparent = true` 时，原生背景为透明。
 
@@ -267,7 +847,70 @@ Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#
 
 如果创建窗口时无法使用原生合成，库会回退到 Vulkan 窗口表面。此时透明窗口要求表面支持 `PRE_MULTIPLIED` 或 `INHERIT`。缺少透明呈现能力时，会在创建窗口或获取绘制帧时抛出 `SurfaceError`。
 
+### 查询背景效果支持范围
+
+**修改示例**　从[原生玻璃窗口](#原生玻璃窗口)开始，只设置当前后端支持的参数。使用 Sidebar 等 AppKit 材质时，对 within_window、state 和 emphasized 做同样的检查。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Window::BackdropSupport support = window.GetBackdropSupport();
+vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
+
+if (support.corner_radius) backdrop.corner_radius = 16;
+
+if (support.clear_glass) backdrop.clear_glass = true;
+
+if (support.tint) backdrop.tint = vk_window_lib::color_blue_100;
+
+if (support.interactive) backdrop.interactive = true;
+
+window.SetBackdrop(backdrop);
+```
+
+**接口与约束**
+
+`Window::BackdropSupport::effect` 表示选中的原生实现。各布尔值表示能否应用 `Backdrop` 中的同名字段，即使该字段当前设为假也可能受支持。辅助功能或电源设置可能使效果不可见。
+
+| `Window` 成员 | 说明 |
+| --- | --- |
+| `BackdropSupport GetBackdropSupport() const` | 返回所选原生效果 `effect`，以及其余七个背景参数各自的支持标志。 |
+
+| `Window::BackdropSupport::Effect` | 支持的字段（其余标志均为假） |
+| --- | --- |
+| `None` | 默认值。无材质，各项均不支持。 |
+| `VisualEffect` | AppKit 支持 `within_window`、`state`、`emphasized`、`corner_radius`。 |
+| `LiquidGlass` | 支持 `corner_radius`、`clear_glass`、`tint`。`interactive` 需要 macOS 27 或更高版本及相应 SDK。 |
+| `Mica`, `DesktopAcrylic` | 均由 Windows DWM 控制，七个支持标志均为假。 |
+
+在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。
+
 ### 设置原生背景效果
+
+**修改示例**　按 F9 开关原生材质。窗口的透明能力需要在构造前开启。
+
+构造窗口前，设置 [`options` 的字段](#按目标修改示例)
+
+```cpp
+options.transparent = true;
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F9).pressed)
+{
+    vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
+
+    if (backdrop.material == vk_window_lib::Window::Backdrop::Material::None) backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+
+    else backdrop.material = vk_window_lib::Window::Backdrop::Material::None;
+
+    window.SetBackdrop(backdrop);
+}
+```
+
+**接口与约束**
 
 创建窗口时设置 `transparent = true`，内容后方才能显示原生材质。初始效果由 `Window::Options::backdrop` 指定，窗口创建后可调用以下接口修改。
 
@@ -304,24 +947,30 @@ Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#
 | `Inactive` | 强制使用未激活外观。 |
 | `Count` | 枚举范围标记，传入时抛出 `ArgumentError`。 |
 
-### 查询背景效果支持范围
+### 获取原生窗口句柄
 
-`Window::BackdropSupport::effect` 表示选中的原生实现。各布尔值表示能否应用 `Backdrop` 中的同名字段，即使该字段当前设为假也可能受支持。辅助功能或电源设置可能使效果不可见。
+**修改示例**　接入原生平台接口时，在窗口构造后借用句柄。不要自行释放，也不要在窗口销毁后继续使用。
 
-| `Window` 成员 | 说明 |
-| --- | --- |
-| `BackdropSupport GetBackdropSupport() const` | 返回所选原生效果 `effect`，以及其余七个背景参数各自的支持标志。 |
+补充头文件 `<cstdio>`
 
-| `Window::BackdropSupport::Effect` | 支持的字段（其余标志均为假） |
-| --- | --- |
-| `None` | 默认值。无材质，各项均不支持。 |
-| `VisualEffect` | AppKit 支持 `within_window`、`state`、`emphasized`、`corner_radius`。 |
-| `LiquidGlass` | 支持 `corner_radius`、`clear_glass`、`tint`。`interactive` 需要 macOS 27 或更高版本及相应 SDK。 |
-| `Mica`, `DesktopAcrylic` | 均由 Windows DWM 控制，七个支持标志均为假。 |
+`app.Run` 前
 
-在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。
+```cpp
+void* nativeWindow = window.GetNativeHandle();
+std::printf("Native window %p\n", nativeWindow);
+```
 
 ### 请求关闭窗口
+
+**修改示例**　让 Esc 与系统关闭按钮共用关闭处理逻辑。在读取队列之前发出请求，本轮循环即可取出。
+
+取得 input 后、进入 while 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Escape).pressed) window.RequestClose();
+```
+
+**接口与约束**
 
 在目标窗口的队列中处理 `CloseRequested`。关闭按钮只针对一个窗口，macOS 的“退出”（⌘Q）会向每个已打开的窗口请求关闭。由应用决定关闭哪些窗口以及是否结束循环。
 
@@ -329,13 +978,71 @@ Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#
 | --- | --- |
 | `void RequestClose()` | 请求关闭窗口并唤醒事件循环。若队尾已经是 `CloseRequested`，该事件代表这两次请求。调用方决定是否隐藏或销毁窗口。 |
 
+### 销毁窗口
+
+在[第一个窗口](#第一个窗口)中，回调收到 `CloseRequested` 后返回 `false`，使 `app.Run` 返回。随后 `main` 结束，局部变量 `window` 先于 `app` 析构。如果要保留窗口供下次使用，可以在处理关闭请求时调用 `window.Hide()` 并继续事件循环。
+
+| `Window` 成员 | 说明 |
+| --- | --- |
+| `~Window()` | 先释放绘制资源，再销毁原生窗口。在自身绘制回调中、原生分发期间或其他线程销毁会终止进程。 |
+
 ## 输入
+
+### 按 Esc 退出，按住鼠标才绘制
+
+**按 Esc 退出。** 在 `while` 循环结束后、声明 `pointer` 之前插入以下代码。这样即使队列为空，也会检查按键状态。
+
+```cpp
+const vk_window_lib::Input::Snapshot& snapshot = input.GetSnapshot();
+
+if (snapshot.GetState(vk_window_lib::Input::Key::Escape).pressed) return false;
+```
+
+**只在按住左键时绘制。** 保留上面的 `snapshot` 声明，将 `[&pointer]` 改为 `[&pointer, &snapshot]`，用下面的代码替换 `draw` 里的绘制语句。
+
+```cpp
+if (snapshot.GetState(vk_window_lib::Input::MouseButton::Left).down) frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+单次触发用 `.pressed`，持续按住用 `.down`。需要每次点击发生时的位置时，在 `while` 内处理 `MousePress`，读取 `event->position`。[完整示例](examples/pointer.md)
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
 
 每个窗口都有事件队列和输入快照。处理点击、按键或关闭请求时，队列保留它们的先后顺序。要知道本轮循环中哪些键正按着，则可以直接查快照。
 
 [application.hpp](../../include/vk_window_lib/application.hpp) · [input.hpp](../../include/vk_window_lib/input.hpp)
 
 ### 读取事件队列
+
+**修改示例**　扩大事件队列并报告累计丢弃数量的变化。要复用事件对象，可声明 `vk_window_lib::Input::Event event;`，循环条件改为 `while (input.NextEvent(event))`，循环体改用点号访问字段。
+
+补充头文件 `<cstddef>`、`<cstdio>`
+
+构造窗口前，设置 [`options` 的字段](#按目标修改示例)
+
+```cpp
+options.event_queue_capacity = 8192;
+```
+
+`app.Run` 前
+
+```cpp
+std::size_t dropped = 0;
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetDroppedEventCount() != dropped)
+{
+    dropped = input.GetDroppedEventCount();
+    std::printf("Dropped %zu events\n", dropped);
+}
+```
+
+**接口与约束**
 
 `Input` 从 `Window::GetInput()` 借用，不可复制或移动。原生回调会在 `Application::PumpEvents()`、`WaitEvents()` 或窗口操作期间将通知加入队列。`PumpEvents()` 为各窗口发布键盘、鼠标键、文字、指针相对位移和滚动快照。读取队列不消耗快照。
 
@@ -348,6 +1055,24 @@ Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#
 队列会先合并连续的同类事件，再检查容量。`PointerMove`、`Moved`、`Resized`、`FramebufferResized` 和 `ContentScaleChanged` 只保留最新值。连续的 `Refresh` 或连续的 `CloseRequested` 各保留一条。合并不增加丢弃计数。
 
 ### 事件类型与字段
+
+**修改示例**　列出拖入窗口的所有文件路径。需要在本次事件之后保留路径时，复制对应字符串。位置、缩放、焦点和刷新变化按下表选择事件字段。
+
+补充头文件 `<cstdio>`
+
+while 内，检查关闭请求后
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::FilesDropped)
+{
+    for (const std::string& path : event->paths)
+    {
+        std::puts(path.c_str());
+    }
+}
+```
+
+**接口与约束**
 
 `Input::Event::type` 决定应读取哪些字段。默认构造的 `Input::Event` 类型为 `None`。
 
@@ -387,6 +1112,46 @@ Windows 标题栏和默认背景跟随应用颜色模式。深色模式使用 `#
 
 ### 跟踪触点与手势
 
+**修改示例**　按触控表面分别跟踪活动触点。将缩放和旋转手势应用到相机，绘制时接入后面的相机示例。
+
+补充头文件 `<algorithm>`、`<cstdint>`、`<map>`、`<utility>`、`<vk_window_lib/scene2d.hpp>`
+
+`app.Run` 前
+
+```cpp
+std::map<std::pair<vk_window_lib::Input::TouchSurface, std::uint64_t>, vk_window_lib::Point> contacts;
+vk_window_lib::Camera2D camera;
+```
+
+while 内，检查关闭请求后
+
+```cpp
+switch (event->type)
+{
+case vk_window_lib::Input::Event::Type::TouchBegan:
+case vk_window_lib::Input::Event::Type::TouchMoved:
+
+    contacts[{event->touch.surface, event->touch.id}] = event->touch.position;
+    break;
+
+case vk_window_lib::Input::Event::Type::TouchEnded:
+case vk_window_lib::Input::Event::Type::TouchCancelled:
+
+    contacts.erase({event->touch.surface, event->touch.id});
+    break;
+
+case vk_window_lib::Input::Event::Type::Magnify:
+
+    camera.zoom = std::clamp(camera.zoom * (1 + event->gesture_delta), 0.1f, 10.0f);
+    break;
+
+case vk_window_lib::Input::Event::Type::Rotate: camera.rotation_degrees -= event->gesture_delta; break;
+default: break;
+}
+```
+
+**接口与约束**
+
 从 `TouchBegan` 到 `TouchEnded` 或 `TouchCancelled`，用 `(event.touch.surface, event.touch.id)` 跟踪同一个触点。窗口失焦会取消仍然活跃的触点。只生成指针或滚动事件的硬件，以及系统保留的手势，可能不产生触点事件。
 
 `Input::TouchPoint` 含 `std::uint64_t id`（默认 0）、`TouchSurface surface`（默认 `Screen`）和 `Point position`（默认原点）。触点位置读 `event.touch.position`，手势锚点读 `event.position`。
@@ -402,6 +1167,22 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 读取输入快照
 
+**修改示例**　鼠标离开内容区时隐藏圆点。继续提交空白帧以擦掉之前的圆点。
+
+读完事件后、声明 pointer 前
+
+```cpp
+const bool hovered = input.GetSnapshot().IsHovered();
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &hovered]`
+
+```cpp
+if (hovered) frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+**接口与约束**
+
 在 `PumpEvents()` 返回后，从同一份快照读取本轮的按键状态、指针位置和已提交文字。
 
 | `Input` 成员 | 说明 |
@@ -409,6 +1190,22 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `const Input::Snapshot& GetSnapshot() const` | 在主线程借用窗口最近发布的快照。首次分发前各项取默认值，下次分发会改写同一对象。按值复制可保留这一轮状态和文字。 |
 
 ### 键盘与鼠标按键
+
+**修改示例**　按下时开始拖动，按住期间跟踪位置，松开时结束。快捷键则在事件队列中检查修饰键并忽略重复按键。
+
+读完事件后、声明 pointer 前
+
+```cpp
+const vk_window_lib::ButtonState left = input.GetSnapshot().GetState(vk_window_lib::Input::MouseButton::Left);
+
+if (left.pressed) window.SetTitle("Pressed");
+
+if (left.down) window.SetTitle("Dragging");
+
+if (left.released) window.SetTitle("Released");
+```
+
+**接口与约束**
 
 快捷键读 `input.GetSnapshot().GetState(key).pressed`，连续移动读 `.down`。鼠标按键使用同一个 `GetState`。
 
@@ -438,6 +1235,30 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 指针与滚动
 
+**修改示例**　滚动时移动圆点。这里约定滚轮一步对应 32 个逻辑点。按像素取色时用 GetMousePixelPosition，相对移动用 GetMouseDelta。
+
+补充头文件 `<cstdio>`
+
+`app.Run` 前
+
+```cpp
+float scrollY = 0;
+```
+
+替换 pointer 声明
+
+```cpp
+const vk_window_lib::Input::Snapshot& snapshot = input.GetSnapshot();
+const vk_window_lib::Point pixels = snapshot.GetMousePixelPosition();
+const vk_window_lib::Point delta = snapshot.GetMouseDelta();
+const vk_window_lib::Input::ScrollDelta scroll = snapshot.GetScrollDelta();
+std::printf("Pixel %.1f %.1f, motion %.1f %.1f, scale %.2f\n", pixels.x, pixels.y, delta.x, delta.y, snapshot.GetDisplayScale());
+scrollY += scroll.precise_points.y + 32.0f * scroll.wheel_steps.y;
+const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition() + vk_window_lib::Point{0, scrollY};
+```
+
+**接口与约束**
+
 点击命中用 `event.position`。每轮分发后的指针位置、悬停、显示缩放和增量都从同一次 `input.GetSnapshot()` 读取，指针位置以内容区左上角为原点，单位为逻辑点。[即时查询指针](#即时查询指针)
 
 | `Input::Snapshot` 成员 | 说明 |
@@ -455,6 +1276,18 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 即时查询指针
 
+**修改示例**　实时调整窗口尺寸时立即查询指针位置。普通事件处理仍用快照，保证位置与本轮输入一致。
+
+替换 pointer 声明
+
+```cpp
+vk_window_lib::Point pointer{-100, -100};
+
+if (input.QueryHoveredNow()) pointer = input.QueryMousePositionNow();
+```
+
+**接口与约束**
+
 在主线程上，这两个调用直接读取系统当前的指针状态，原生窗口交互式调整尺寸的回调中也可以使用。[读取本轮事件分发的指针状态](#指针与滚动)
 
 | `Input` 成员 | 说明 |
@@ -463,6 +1296,27 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `bool QueryHoveredNow() const` | 查询此刻指针是否悬停在内容区。 |
 
 ### 设置光标形状与模式
+
+**修改示例**　使用十字光标，按 F2 切换无限相对移动。只想隐藏光标时将 Locked 换成 Hidden。
+
+`app.Run` 前
+
+```cpp
+window.GetInput().SetCursorShape(vk_window_lib::Input::CursorShape::Crosshair);
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F2).pressed)
+{
+    if (input.GetCursorMode() == vk_window_lib::Input::CursorMode::Normal) input.SetCursorMode(vk_window_lib::Input::CursorMode::Locked);
+
+    else input.SetCursorMode(vk_window_lib::Input::CursorMode::Normal);
+}
+```
+
+**接口与约束**
 
 调用 `SetCursorShape` 可在文字编辑区显示文本光标，或在分隔条上显示调整尺寸光标。需要不受窗口边界限制的相对移动时，将模式设为 `Locked`，然后在每轮循环读取 `input.GetSnapshot().GetMouseDelta()`。
 
@@ -476,6 +1330,29 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 读取已提交文字
 
+**修改示例**　每轮把新提交的文字追加到标题。要画进窗口，可把这个字符串交给文字缓存示例。
+
+补充头文件 `<string>`、`<string_view>`
+
+`app.Run` 前
+
+```cpp
+std::string typed;
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+const std::string_view committed = input.GetSnapshot().GetTextInput();
+if (!committed.empty())
+{
+    typed.append(committed);
+    window.SetTitle(typed);
+}
+```
+
+**接口与约束**
+
 每轮事件分发后只追加一次 `input.GetSnapshot().GetTextInput()`，例如在 `Application::Run` 回调里、绘制之前处理。一轮输入期间窗口可能跳过绘制，也可能绘制多次。
 
 | `Input::Snapshot` 成员 | 说明 |
@@ -486,6 +1363,20 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 查询输入能力
 
+**修改示例**　显示可选输入设置前查询后端能力。硬件是否已连接还需另行判断。
+
+补充头文件 `<cstdio>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Input& capabilities = window.GetInput();
+std::printf("Raw motion %d, trackpad %d, button 4 %d\n", capabilities.IsRawMouseMotionSupported(),
+            capabilities.IsTrackpadInputSupported(), capabilities.IsMouseButtonSupported(vk_window_lib::Input::MouseButton::Button4));
+```
+
+**接口与约束**
+
 启用可选的输入方式前，先查询平台和窗口支持哪些功能。设备是否已连接需要另行判断。
 
 | `Input` 成员 | 说明 |
@@ -495,6 +1386,35 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `bool IsTrackpadInputSupported() const` | 查询当前窗口是否成功安装原生触控板监听器。设备是否已连接需另行判断。 |
 
 ### 手柄输入
+
+**修改示例**　用第一个已映射手柄的左摇杆移动圆点，按 A 退出。手柄状态变化可能不会唤醒窗口，因此要定时采样。
+
+补充头文件 `<span>`
+
+替换 pointer 声明
+
+```cpp
+vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+const std::span<const vk_window_lib::Application::GamepadSnapshot> pads = app.GetGamepadSnapshots();
+if (!pads.empty())
+{
+    const vk_window_lib::Application::GamepadSnapshot& pad = pads.front();
+    const vk_window_lib::Application::GamepadButton exitButton = vk_window_lib::Application::GamepadButton::A;
+
+    if (pad.IsButtonMapped(exitButton) && pad.GetState(exitButton).pressed) return false;
+
+    pointer.x = 200 + 150 * pad.GetAxis(vk_window_lib::Application::GamepadAxis::LeftX);
+    pointer.y = 200 + 150 * pad.GetAxis(vk_window_lib::Application::GamepadAxis::LeftY);
+}
+```
+
+替换两个等待分支，保留 return true
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+**接口与约束**
 
 `PumpEvents()` 每轮为所有窗口统一采样一次已映射手柄。采样失败时报告异常并保留上一次的列表。需要长期保存时，在下次分发或运行环境销毁前复制条目。
 
@@ -514,11 +1434,44 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 几何与颜色
 
+### 改变圆点颜色，响应鼠标悬停
+
+用下面的代码替换 `frame.DrawCircle(...);`。圆心进入矩形时，圆点变红。两者都使用逻辑点，无需换算显示缩放比例。
+
+```cpp
+const vk_window_lib::Rect area{40, 40, 240, 120};
+vk_window_lib::Color dot = vk_window_lib::color_blue;
+
+if (area.Contains(pointer)) dot = vk_window_lib::color_red;
+
+frame.DrawRect(area, vk_window_lib::color_gray_100);
+frame.DrawCircle(pointer, 10, dot);
+```
+
+需要缩放视图时，引入 `<vk_window_lib/scene2d.hpp>`。用同一个 `Camera2D` 实例调用 `frame.PushTransform(camera.GetTransform())` 和 `area.Contains(camera.ScreenToWorld(pointer))`。绘制固定在屏幕上的控件前调用 `frame.PopTransform()`。
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 点、矩形、颜色和变换都可以在打开窗口之前准备好。例如，布局时用一个矩形指定按钮的范围，处理输入时可以用同一个矩形判断点击是否命中。
 
 [types.hpp](../../include/vk_window_lib/types.hpp) · [color_palette.hpp](../../include/vk_window_lib/color_palette.hpp) · [scene2d.hpp](../../include/vk_window_lib/scene2d.hpp)
 
 ### 点、矩形与像素坐标
+
+**修改示例**　从矩形边界计算面板中心和角点。整数像素读回用 PixelRegion，允许小数的纹理裁切用 PixelRect。
+
+替换 `draw` 的函数体，捕获列表改为 `[]`
+
+```cpp
+const vk_window_lib::Rect panel = vk_window_lib::Rect::FromSize(240, 120);
+frame.DrawRect(panel, vk_window_lib::color_gray_100);
+frame.DrawLine(panel.GetTopLeft(), {panel.GetRight(), panel.GetBottom()}, vk_window_lib::color_blue, 2);
+frame.DrawCircle({panel.GetCenterX(), panel.GetCenterY()}, 6, vk_window_lib::color_red);
+```
+
+**接口与约束**
 
 内容区的左上角为原点，X 向右、Y 向下。布局、文字和绘制几何使用逻辑点。窗口左上角使用屏幕逻辑坐标，坐标可以为负。
 
@@ -553,6 +1506,23 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 颜色与调色板
 
+**修改示例**　集中定义可复用的颜色。MakeColor 接收非预乘 sRGB 分量和线性不透明度。
+
+头文件之后、main 之前
+
+```cpp
+constexpr vk_window_lib::Color highlight = vk_window_lib::MakeColor(0.1f, 0.5f, 1.0f, 0.5f);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+frame.DrawRect({10, 10, 240, 120}, vk_window_lib::color_amber_400);
+frame.DrawCircle(pointer, 30, highlight);
+```
+
+**接口与约束**
+
 命名颜色和 `MakeColor` 构造的颜色均可用于填充、轮廓和着色。
 
 | 类型或函数 | 说明 |
@@ -584,6 +1554,35 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 仿射变换
 
+**修改示例**　旋转面板后把鼠标坐标变换回局部空间。矩阵不可逆时跳过命中判断。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+const vk_window_lib::Transform2D pose = vk_window_lib::Transform2D::Translation(160, 120) *
+                                        vk_window_lib::Transform2D::Rotation(25) * vk_window_lib::Transform2D::Scale(2, 1);
+const vk_window_lib::Rect panel{-40, -25, 80, 50};
+vk_window_lib::Transform2D inverse;
+vk_window_lib::Color fill = vk_window_lib::color_blue;
+
+vk_window_lib::Point local = pointer;
+
+if (!pose.IsIdentity())
+{
+    if (!pose.TryInvert(inverse)) return;
+
+    local = inverse.ToTransformed(pointer);
+}
+
+if (panel.Contains(local)) fill = vk_window_lib::color_red;
+
+frame.PushTransform(pose);
+frame.DrawRect(panel, fill);
+frame.PopTransform();
+```
+
+**接口与约束**
+
 `Transform2D` 默认为单位变换。`m00`、`m01`、`m10`、`m11` 构成线性矩阵，`tx`、`ty` 为平移。对列向量的作用为 `(m00*x + m01*y + tx, m10*x + m11*y + ty)`。
 
 组合变换时，`translation * scale` 会先缩放点，再平移。已知从局部坐标到画布坐标的变换时，用它的逆变换就能把画布上的点映回局部坐标。
@@ -602,6 +1601,30 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 世界与屏幕坐标
 
+**修改示例**　创建一次相机，用世界坐标处理点击和绘制。若已接入手势示例，复用同一个 camera。
+
+补充头文件 `<vk_window_lib/scene2d.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::Camera2D camera;
+camera.offset = {240, 120};
+camera.zoom = 2;
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &camera]`
+
+```cpp
+const vk_window_lib::Point world = camera.ScreenToWorld(pointer);
+frame.PushTransform(camera.GetTransform());
+frame.DrawCircle(world, 8, vk_window_lib::color_blue);
+frame.PopTransform();
+frame.DrawCircleOutline(camera.WorldToScreen(world), 20, vk_window_lib::color_red);
+```
+
+**接口与约束**
+
 将想要观察的世界坐标设为 `Camera2D::target`，将它在画布上的位置设为 `offset`。两者默认为原点。`rotation_degrees` 默认为零，正角度表示顺时针旋转。`zoom` 默认为一，须为有限正数。
 
 | `Camera2D` 成员 | 说明 |
@@ -611,6 +1634,30 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `Point ScreenToWorld(Point screen) const` | 将 `Input::Snapshot::GetMousePosition()` 等返回的画布位置转换为世界坐标。逆变换无法表示时抛出 `ArgumentError`。 |
 
 ### 判断图形相交
+
+**修改示例**　移动圆碰到线段时变红。矩形需要有重叠面积时用 Overlaps，接触边界也算时用 Intersects。
+
+补充头文件 `<vk_window_lib/scene2d.hpp>`
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+const vk_window_lib::Segment2D edge{{40, 80}, {300, 160}};
+const vk_window_lib::Circle2D dot{pointer, 16};
+vk_window_lib::Color fill = vk_window_lib::color_blue;
+
+if (vk_window_lib::Intersects(dot, edge)) fill = vk_window_lib::color_red;
+
+const vk_window_lib::Rect box{pointer.x - 16, pointer.y - 16, 32, 32};
+const vk_window_lib::Rect zone{20, 20, 120, 48};
+
+if (vk_window_lib::Overlaps(box, zone)) frame.DrawRect(zone, vk_window_lib::color_gray_100);
+
+frame.DrawLine(edge.start, edge.end, vk_window_lib::color_black);
+frame.DrawCircle(dot.center, dot.radius, fill);
+```
+
+**接口与约束**
 
 参与判断的图形使用同一坐标系。`Circle2D` 用 `Point center` 和 `float radius` 表示圆，`Segment2D` 用 `Point start` 和 `end` 表示线段的两个端点。这些测试要求坐标与矩形各边均有限，圆半径和矩形宽高须非负。几何参数无效时抛出 `ArgumentError`。
 
@@ -629,6 +1676,21 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 计算贝塞尔曲线上的点
 
+**修改示例**　在曲线参数的中点放置标记。将 t 在 0 到 1 之间变化即可沿曲线移动标记。
+
+补充头文件 `<vk_window_lib/scene2d.hpp>`
+
+替换 `draw` 的函数体，捕获列表改为 `[]`
+
+```cpp
+const vk_window_lib::Point a{20, 160}, b{80, 20}, c{240, 20}, d{300, 160};
+const float t = 0.5f;
+frame.DrawCubicBezier(a, b, c, d, vk_window_lib::color_blue, 3);
+frame.DrawCircle(vk_window_lib::CubicBezierPoint(a, b, c, d, t), 6, vk_window_lib::color_red);
+```
+
+**接口与约束**
+
 用同一组端点和控制点，可沿曲线定位物体，也可以在帧内画出轨迹。[绘制贝塞尔曲线](#绘制三次贝塞尔曲线)
 
 | 函数 | 说明 |
@@ -637,11 +1699,44 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 帧提交与重绘
 
+### 关闭垂直同步
+
+在[构造窗口前](#按目标修改示例)设置 `options.vsync = false;`。Vulkan 窗口表面仍可能回退到 FIFO。各后端的呈现方式见[窗口选项与默认值](#窗口选项与默认值)。
+
+### 设置背景色或局部重绘
+
+**使用白色背景。** 替换声明 `result` 的那一行，保留原来的绘制回调和等待逻辑。
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+request.background = vk_window_lib::color_white;
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+```
+
+**只更新圆点移动影响的区域。** 在 `app.Run` 外保存上次成功提交的圆心。首帧让 `request.region` 留空，之后用一个矩形覆盖新旧两个圆，并重绘矩形中的全部内容。只有收到 `Submitted` 才更新旧圆心。收到 `Retry` 时保留请求，收到 `NeedsFullRedraw` 时清空区域限制并重绘整窗。[完整的局部重绘循环](examples/partial-redraw.md)
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 从窗口借用画布，将绘制函数传给 `Render`。指定脏区可更新上一幅有效窗口画面中的一部分。
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### 用 `Render` 提交一帧
+
+**修改示例**　用自定义清屏色提交完整帧。回调同步执行，最多一次。同一画布上不要嵌套调用 Render。
+
+替换 result 声明
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+if (!canvas.IsDrawingUsable()) return false;
+
+const vk_window_lib::FrameResult result = canvas.Render({.background = vk_window_lib::color_gray_100}, draw);
+```
+
+**接口与约束**
 
 `Canvas` 从窗口借用，不可复制或移动。在主线程调用 `Render`。回调为空会抛出 `ArgumentError`。同一画布的回调尚未返回时再次开始绘制会抛出 `StateError`。四个重载都标有 `[[nodiscard]]`，清除重绘请求前应先检查返回值。
 
@@ -662,6 +1757,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 帧尺寸、区域清除与取消
 
+**修改示例**　目标过小时取消当前帧。其余情况绘制完再清除一块区域。只有透明窗口才会透过清空的区域看到桌面。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+const vk_window_lib::PixelSize size = frame.GetPixelSize();
+if (size.width < 64 || size.height < 64)
+{
+    frame.Cancel();
+    return;
+}
+frame.DrawCircle(pointer, 30, vk_window_lib::color_blue);
+frame.ClearTargetRegion({20, 20, 80, 60});
+```
+
+替换两个等待分支，保留 return true
+
+```cpp
+if (result == vk_window_lib::FrameResult::Retry) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**接口与约束**
+
 `Frame&` 是同步回调期间借用的引用，不可复制或移动，回调返回后即失效。每帧开始时变换为单位矩阵，裁剪区等于重绘区，混合模式为 `Canvas::BlendMode::Alpha`。
 
 | `Frame` 成员 | 说明 |
@@ -673,6 +1793,30 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 `ClearTargetRegion` 使用逻辑点，忽略混合模式、变换和用户裁剪。任一边长为零时不清除像素。此处及 `WindowFrameOptions::region` 中，负边长或非有限边界均抛出 `ArgumentError`。
 
 ### 处理帧返回值
+
+**修改示例**　整窗绘制成功、区域为空或主动取消后等待输入。暂时无法提交时稍后重试。局部更新还需在 NeedsFullRedraw 时清空区域限制。
+
+替换两个等待分支，保留 return true
+
+```cpp
+switch (result)
+{
+case vk_window_lib::FrameResult::Retry:
+case vk_window_lib::FrameResult::NeedsFullRedraw:
+
+    app.WaitEvents(1.0 / 60.0);
+    break;
+
+case vk_window_lib::FrameResult::Submitted:
+case vk_window_lib::FrameResult::Empty:
+case vk_window_lib::FrameResult::Cancelled:
+
+    app.WaitEvents();
+    break;
+}
+```
+
+**接口与约束**
 
 在 `draw` 外处理输入和推进模拟，避免跳过或重试绘制时影响模拟速度。
 
@@ -686,6 +1830,54 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 局部重绘
 
+**修改示例**　重绘覆盖新旧圆点的矩形，四周多留一个逻辑点。尺寸变化或刷新时废弃旧坐标。只有成功提交才记住本次圆心。
+
+补充头文件 `<algorithm>`
+
+`app.Run` 前
+
+```cpp
+std::optional<vk_window_lib::Point> previous;
+```
+
+while 内，检查关闭请求后
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::Refresh || event->type == vk_window_lib::Input::Event::Type::Resized ||
+    event->type == vk_window_lib::Input::Event::Type::ContentScaleChanged || event->type == vk_window_lib::Input::Event::Type::FramebufferResized ||
+    event->type == vk_window_lib::Input::Event::Type::Restored)
+{
+    previous.reset();
+}
+```
+
+替换 result 声明
+
+```cpp
+vk_window_lib::WindowFrameOptions request;
+if (previous)
+{
+    const float x = std::min(previous->x, pointer.x) - 11;
+    const float y = std::min(previous->y, pointer.y) - 11;
+    request.region = vk_window_lib::Rect{x, y, std::max(previous->x, pointer.x) + 11 - x, std::max(previous->y, pointer.y) + 11 - y};
+}
+const vk_window_lib::FrameResult result = window.GetCanvas().Render(request, draw);
+
+if (result == vk_window_lib::FrameResult::Submitted) previous = pointer;
+
+else if (result == vk_window_lib::FrameResult::NeedsFullRedraw) previous.reset();
+```
+
+替换两个等待分支，保留 return true
+
+```cpp
+if (result == vk_window_lib::FrameResult::Retry || result == vk_window_lib::FrameResult::NeedsFullRedraw) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**接口与约束**
+
 将 `WindowFrameOptions::region` 设为窗口内需要更新的矩形，单位为逻辑点。画布会先清空该区域，再把绘制限制在区域内。重画其中所有可见内容，包括移动对象原先遮住的背景。对象移动时，重绘区应覆盖新旧位置。
 
 首帧将 `region` 留空，绘制整个窗口。收到 `Retry` 时保留原请求，收到 `NeedsFullRedraw` 时清空 `region` 并全量重绘。呈现阶段仍可能复制整张画布。
@@ -696,6 +1888,23 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 读回窗口像素
 
+**修改示例**　按 F5 保存一次已呈现的画布。也可给 ReadPixels 传入 GetCanvasSize() 范围内的 PixelRegion。已有同名 PNG 会被替换。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+Render 返回后、等待事件前
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted && input.GetSnapshot().GetState(vk_window_lib::Input::Key::F5).pressed)
+{
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+    const vk_window_lib::PixelSize size = canvas.GetCanvasSize();
+    canvas.ReadPixels({0, 0, size.width, size.height}).SavePng("window.png");
+}
+```
+
+**接口与约束**
+
 窗口帧呈现后，等画布空闲即可读回像素。读回区域以 `Canvas::GetCanvasSize()` 为界，原生帧缓冲的 `Window::GetFramebufferSize()` 可能给出不同尺寸。
 
 | `Canvas` 成员 | 说明 |
@@ -705,6 +1914,23 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `Image ReadPixels() const` | 读取整幅有效窗口画面，结果格式与前置条件相同。 |
 
 ### 查询绘制与呈现计数
+
+**修改示例**　在提交前后分别读取计数器，区分实际绘制次数和呈现复制量。
+
+补充头文件 `<iostream>`
+
+替换 result 声明
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::Canvas::Stats before = canvas.GetStats();
+const vk_window_lib::FrameResult result = canvas.Render(draw);
+const vk_window_lib::Canvas::Stats after = canvas.GetStats();
+std::cout << after.recorded_draws - before.recorded_draws << " draws, "
+          << after.presentation_copy_pixels - before.presentation_copy_pixels << " pixels\n";
+```
+
+**接口与约束**
 
 每个窗口的计数从零开始。对同一画布的两次读数取差即可得到区间统计。
 
@@ -721,11 +1947,42 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 二维图形与绘制状态
 
+### 绘制圆环并限制显示区域
+
+用下列调用替换 `DrawCircle`。圆环半径为 16 个逻辑点，线宽为 2 个逻辑点。绘制其他控件之前恢复裁剪范围。
+
+```cpp
+frame.PushScissor({20, 20, 300, 180});
+frame.DrawCircleOutline(pointer, 16, vk_window_lib::color_blue, 2);
+frame.PopScissor();
+```
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 在绘制回调中用 `Frame` 绘制图形、设置混合模式、变换坐标或裁剪画面。其他绘制命令见[字体与文字](#字体与文字) · [纹理与离屏绘制](#纹理与离屏绘制) · [`Shader` 管线与 GLSL](#shader-管线与-glsl)。
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [scene2d.hpp](../../include/vk_window_lib/scene2d.hpp)
 
 ### 绘制图形与轮廓
+
+**修改示例**　组合边框、独立圆角、三角形、线段与圆形标记。
+
+替换 `draw` 的函数体，捕获列表改为 `[]`
+
+```cpp
+const vk_window_lib::Canvas::Border border{vk_window_lib::color_blue, 2};
+const vk_window_lib::Canvas::CornerRadii corners{16, 16, 4, 4};
+frame.DrawRoundedRect({20, 20, 220, 140}, corners, vk_window_lib::color_gray_100, border);
+frame.DrawRoundedOutline({40, 40, 64, 64}, 8, vk_window_lib::color_blue, 2);
+frame.DrawTriangle({60, 54}, {88, 72}, {60, 90}, vk_window_lib::color_blue);
+frame.DrawLine({40, 130}, {220, 130}, vk_window_lib::color_black, 2);
+frame.DrawCircle({130, 130}, 6, vk_window_lib::color_red);
+frame.DrawCircleOutline({130, 130}, 10, vk_window_lib::color_red);
+```
+
+**接口与约束**
 
 矩形可以填色、向内描边，也可以同时填色和描边。画圆角矩形时，传入一个半径即可让四角同样圆，也可以分别指定四个角。
 
@@ -758,6 +2015,16 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 绘制三次贝塞尔曲线
 
+**修改示例**　用鼠标控制第一个控制点。最后一个参数限制最大细分段数。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+frame.DrawCubicBezier({20, 180}, pointer, {280, 20}, {360, 180}, vk_window_lib::color_blue, 4, 128);
+```
+
+**接口与约束**
+
 绘制三次贝塞尔曲线时，以逻辑点给出两个端点与两个控制点。也可以在同一条曲线上求点，用作沿路径移动时的位置。
 
 | `Frame` 成员 | 说明 |
@@ -770,6 +2037,22 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 三角网格
 
+**修改示例**　用四个共享顶点绘制两个三角形。需要贴图时捕获准备好的 TextureView 对象 view，作为第三个参数传入。顶点设为白色可保留纹理原色。
+
+补充头文件 `<cstdint>`
+
+替换 `draw` 的函数体，捕获列表改为 `[]`
+
+```cpp
+const vk_window_lib::Canvas::Vertex2D vertices[]{
+    {{20, 20}, {0, 0}, vk_window_lib::color_red}, {{180, 20}, {1, 0}, vk_window_lib::color_green},
+    {{180, 140}, {1, 1}, vk_window_lib::color_blue}, {{20, 140}, {0, 1}, vk_window_lib::color_white}};
+const std::uint32_t indices[]{0, 1, 2, 0, 2, 3};
+frame.DrawMesh2D(vertices, indices);
+```
+
+**接口与约束**
+
 绘制带顶点色或自定义纹理坐标的图形时，可以提交三角形网格。每个 `Canvas::Vertex2D` 包含逻辑点位置 `position`、归一化纹理坐标 `uv` 和默认白色的非预乘 sRGB 颜色 `color`。顶点颜色在线性空间中插值。
 
 | `Frame` 成员 | 说明 |
@@ -779,6 +2062,20 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 用于组装三角形的元素数须为三的倍数，顶点数和索引数须分别能用 `int` 表示，每个索引都须指向已有顶点，违反要求时抛出 `ArgumentError`。传入的纹理须可在画布设备上采样。
 
 ### 混合模式
+
+**修改示例**　只对第二个圆启用加法混合。换成 Multiply 可观察正片叠底效果。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+const vk_window_lib::Canvas::BlendMode saved = frame.GetBlendMode();
+frame.DrawCircle({100, 100}, 60, vk_window_lib::color_red);
+frame.SetBlendMode(vk_window_lib::Canvas::BlendMode::Additive);
+frame.DrawCircle(pointer, 60, vk_window_lib::color_blue);
+frame.SetBlendMode(saved);
+```
+
+**接口与约束**
 
 如果只想改变一个图形的混合效果，先用 `GetBlendMode()` 保存当前模式，绘制后再恢复。
 
@@ -795,6 +2092,21 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 变换栈
 
+**修改示例**　将局部原点移到指针位置。ResetTransform 重置当前层，PopTransform 恢复保存的父层。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+frame.PushTransform(vk_window_lib::Transform2D::Translation(pointer.x, pointer.y));
+frame.DrawRect({-20, -10, 40, 20}, vk_window_lib::color_blue);
+const vk_window_lib::Point center = frame.GetTransform().ToTransformed({0, 0});
+frame.ResetTransform();
+frame.DrawCircle(center, 4, vk_window_lib::color_white);
+frame.PopTransform();
+```
+
+**接口与约束**
+
 变换决定后续图形画在哪里，裁剪矩形始终用绘制目标的逻辑坐标。比如绘制滚动列表时，可以固定列表的裁剪区域，只平移里面的各行。
 
 | `Frame` 成员 | 说明 |
@@ -805,6 +2117,21 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `void ResetTransform()` | 将当前变换恢复为单位矩阵。已保存的各层仍可用 `PopTransform` 恢复。 |
 
 ### 裁剪矩形
+
+**修改示例**　让子区域受父区域限制，画完恢复父区域，最后清除用户裁剪。所有裁剪矩形都用目标坐标。
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer]`
+
+```cpp
+frame.SetScissor({20, 20, 180, 120});
+frame.PushScissor({60, 40, 180, 80});
+frame.DrawCircle(pointer, 60, vk_window_lib::color_blue);
+frame.PopScissor();
+frame.DrawCircleOutline(pointer, 60, vk_window_lib::color_red);
+frame.ClearScissor();
+```
+
+**接口与约束**
 
 绘制嵌套面板时，进入子面板前调用 `PushScissor`，画完后调用 `PopScissor`。这样子面板的绘制范围不会超出父面板的裁剪区。
 
@@ -819,11 +2146,47 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 字体与文字
 
+### 在圆点旁绘制 UTF-8 文字
+
+在 `<optional>` 后加上 `#include <string_view>`。在循环内声明 `pointer` 之后、定义 `draw` 之前插入下列代码。每轮检查也能覆盖窗口移到不同缩放比例显示器的情况。
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::TextFont font{.size = 18};
+const std::string_view label = "Pointer";
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+```
+
+把捕获列表改为 `[&pointer, &font, &label]`，在 `draw` 内的 `DrawCircle` 后追加这一行。宽度 160 用于对齐，需要裁剪时另设裁剪矩形。
+
+```cpp
+frame.DrawText({pointer.x + 14, pointer.y - 9}, 160, label, vk_window_lib::color_blue, font);
+```
+
+改成[用户输入的文字](examples/text-input.md)时，把 `std::string` 放在 `Run` 外，每轮追加一次已提交的文字，再检查完整字符串。`DrawText` 不会替你缓存缺失字形。
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 文字绘制分两步。先在画布空闲时用 `CacheText` 准备字形，再在活动帧中用 `DrawText` 绘制。每个窗口为其默认字体维护独立的字形缓存。
 
 [drawing.hpp](../../include/vk_window_lib/drawing.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### 配置默认字体
+
+**修改示例**　启动时加载默认字体并增大图集页。路径留空使用系统界面字体。提前加载字体后仍需调用 CacheText。
+
+构造窗口前，设置 [`options` 的字段](#按目标修改示例)
+
+```cpp
+options.font.path = "ui.ttf";
+options.font.atlas_size = 2048;
+options.font.eager = true;
+```
+
+**接口与约束**
 
 创建窗口前用 `Window::Options::font` 设置默认字体。路径留空时使用系统界面字体。
 
@@ -834,6 +2197,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `bool eager = false` | 设为 true 时在创建窗口时加载字体，否则首次需要时加载。 |
 
 ### 加载与共享字体
+
+**修改示例**　在帧之间保留独立的字体缓存。同设备的预览窗口可以复用同一字体句柄，仍需按预览窗口的像素字号检查缓存。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Canvas::FontFace face = window.GetCanvas().LoadFont("");
+const vk_window_lib::TextFont font{.size = 20, .face = face};
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+if (!canvas.IsFontCached("Preview", font)) canvas.CacheText("Preview", font);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 180, "Preview", vk_window_lib::color_blue, font);
+```
+
+**接口与约束**
 
 需要独立缓存时，调用 `canvas.LoadFont(path)`，并在缓存、测量与绘制时通过 `TextFont` 传入返回的字体句柄。
 
@@ -851,6 +2239,28 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 选择字体与字号
 
+**修改示例**　统一设置逻辑字号，缓存和绘制共用同一个 TextFont。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::TextFont font{.size = 28};
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (!window.GetCanvas().IsFontCached("Title", font)) window.GetCanvas().CacheText("Title", font);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 200, "Title", vk_window_lib::color_blue, font);
+```
+
+**接口与约束**
+
 缓存、测量和绘制同一段文字时，使用相同的 `TextFont` 设置。要使用已加载的字体，将字体句柄赋给 `face`。
 
 | `TextFont` 字段与默认值 | 说明 |
@@ -861,6 +2271,38 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 缓存采用的像素字号为 `floor(font.size × display_scale + 0.5)`。即使文字为空也要校验字号。窗口缩放比改变后应重新检查缓存。
 
 ### 缓存与移除字形
+
+**修改示例**　按当前缩放比例准备计数器数字。按 F3 移除这组字形并跳过本轮绘制。删除共用字形也会影响其他标签。
+
+补充头文件 `<string_view>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::TextFont font{.size = 22};
+const std::string_view digits = "0123456789";
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F3).pressed)
+{
+    canvas.RemoveTextCache(digits, font);
+    return true;
+}
+
+if (!canvas.IsFontCached(digits, font)) canvas.CacheText(digits, font);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &font]`
+
+```cpp
+frame.DrawText(pointer, 120, "100", vk_window_lib::color_blue, font);
+```
+
+**接口与约束**
 
 按实际字号缓存整段文字。绘制需要相应的码点和排版后的字形，多行文本还需要换行标记。整段缓存也能涵盖连字、依上下文变化的字形和回退字体。新文字只用到已有的缓存键时，可以直接复用，示例程序的十进制计数器就是这样绘制的。
 
@@ -877,6 +2319,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 缓存时如果字体无法提供所需字形，会抛出 `GlyphUnavailableError`。若绘制时收到 `GlyphCacheMissError`，请取消本帧或让异常传出回调，再在画布空闲时缓存整段文字并重试。
 
 ### 用 `MeasureText` 测量文字
+
+**修改示例**　让可见字形在鼠标位置垂直居中。每次测量一行，只需排版宽度时省略最后一个参数。
+
+补充头文件 `<string_view>`
+
+读完事件后、声明 pointer 前
+
+```cpp
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+const vk_window_lib::TextFont font{.size = 24};
+const std::string_view label = "Center";
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+
+const vk_window_lib::Canvas::TextMetrics metrics = canvas.MeasureText(label, font, true);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &metrics, &font, &label]`
+
+```cpp
+const float y = pointer.y - metrics.ascent - (metrics.ink_top + metrics.ink_bottom) * 0.5f;
+frame.DrawText({pointer.x - metrics.width * 0.5f, y}, metrics.width, label, vk_window_lib::color_blue, font);
+```
+
+**接口与约束**
 
 测量文字在画布空闲时进行，绘制已准备的文字则在活动帧内进行。并排摆放标签时，可以用排版宽度计算下一个标签的起点。需要按字形实际可见的范围对齐时，先缓存字形，再用 `include_ink = true` 调用 `MeasureText`。
 
@@ -897,6 +2364,28 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 绘制已缓存的文字
 
+**修改示例**　在宽 280 个逻辑点的区域内居中显示两行文字，增加行距。换行符与完整字符串一起缓存。
+
+补充头文件 `<string_view>`
+
+读完事件后、声明 pointer 前
+
+```cpp
+const std::string_view label = "First line\nSecond line";
+const vk_window_lib::TextFont font{.size = 20};
+vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+if (!canvas.IsFontCached(label, font)) canvas.CacheText(label, font);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&font, &label]`
+
+```cpp
+frame.DrawText({20, 20}, 280, label, vk_window_lib::color_blue, font, vk_window_lib::Canvas::Align::Center, 1.25f);
+```
+
+**接口与约束**
+
 将已准备的文字和 `TextFont` 传给 `frame.DrawText`。[缓存与移除字形](#缓存与移除字形) · [文字测量](#用-measuretext-测量文字)
 
 | `Frame` 成员 | 说明 |
@@ -911,11 +2400,53 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## CPU 图像
 
+### 加载图片并显示在圆点下方
+
+在 application 头文件后引入 `<vk_window_lib/texture.hpp>`，将 `photo.png` 放在程序的工作目录。创建窗口后、进入 `app.Run` 前插入以下代码。
+
+```cpp
+const vk_window_lib::Image image = vk_window_lib::Image::Load("photo.png");
+const vk_window_lib::Texture texture = window.GetDevice().CreateTexture(image);
+```
+
+将捕获列表改为 `[&pointer, &texture]`。在 `DrawCircle` **之前**插入下面这行，让圆点显示在图片上方。目标矩形会将图片拉伸至 320 × 180 个逻辑点。
+
+```cpp
+frame.DrawTexture({20, 20, 320, 180}, texture);
+```
+
+大图可在循环外创建[后台加载任务](#后台解码图像)。绘制前调用 `TryTake()`，任务尚未完成时用带超时的等待，以便继续轮询。取得图像后在设备所属线程上传。
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 `Image` 在 CPU 内存中保存可编辑的像素。将像素上传到 `Texture` 后，就可以在多帧中复用同一张纹理。每次绘制时再指定它在画布上的位置、大小和采样方式。
 
 [image.hpp](../../include/vk_window_lib/image.hpp)
 
 ### 加载与解码图像
+
+**修改示例**　从内存解码图像。这里用 EncodePng 生成示例字节，实际使用时可以直接把已有的编码数据传给 Decode。
+
+补充头文件 `<cstdint>`、`<vector>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Image source{{1, 1}, {255, 128, 0, 255}};
+const std::vector<std::uint8_t> encoded = source.EncodePng();
+const vk_window_lib::Image decoded = vk_window_lib::Image::Decode(encoded);
+const vk_window_lib::Texture texture = window.GetDevice().CreateTexture(decoded);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 160}, texture);
+```
+
+**接口与约束**
 
 上传纹理前，可以用 `Image` 在 CPU 内存中编辑像素。`PixelSize size{}` 给出物理像素宽高，`std::vector<std::uint8_t> rgba8` 持有从左上角开始、按行紧密排列的像素。每个像素依次存放非预乘 sRGB 红、绿、蓝和线性 alpha。复制图像会复制像素数据。这些操作无需窗口或图形设备。
 
@@ -926,6 +2457,48 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `static Image Decode(std::span<const std::uint8_t> encoded)` | 从内存中的编码字节读取第一张图像，方向处理与文件加载相同。输入为空时抛出 `ArgumentError`。返回值持有独立的像素数据。 |
 
 ### 后台解码图像
+
+**修改示例**　让异步任务跨帧存活。非阻塞地查询，完成后只上传一次，再恢复事件驱动等待。按回车则主动等待完成，这会阻塞界面。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::Image::LoadTask task = vk_window_lib::Image::LoadAsync("photo.png");
+vk_window_lib::Texture texture;
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (task.IsValid() && input.GetSnapshot().GetState(vk_window_lib::Input::Key::Enter).pressed)
+{
+    texture = window.GetDevice().CreateTexture(task.Wait());
+}
+else if (task.IsValid() && task.IsReady())
+{
+    const std::optional<vk_window_lib::Image> loaded = task.TryTake();
+
+    if (loaded) texture = window.GetDevice().CreateTexture(*loaded);
+}
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+if (texture.IsValid()) frame.DrawTexture({20, 20, 320, 180}, texture);
+```
+
+替换两个等待分支，保留 return true
+
+```cpp
+if (task.IsValid() || result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+
+else app.WaitEvents();
+```
+
+**接口与约束**
 
 `Image::LoadAsync` 返回的任务只能移动。结果只能取一次。在设备所属线程另行调用 `device.CreateTexture(image)` 上传，上传失败时仍可复用原图像。
 
@@ -942,6 +2515,21 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 裁切、缩放与保存 PNG
 
+**修改示例**　从左上角裁出最大正方形，缩放并导出缩略图。SavePng 会替换目标位置的同名文件。
+
+补充头文件 `<algorithm>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Image photo = vk_window_lib::Image::Load("photo.png");
+const int side = std::min(photo.size.width, photo.size.height);
+const vk_window_lib::Image thumbnail = photo.Crop({0, 0, side, side}).ResizeNearest({96, 96});
+thumbnail.SavePng("thumbnail.png");
+```
+
+**接口与约束**
+
 `Crop` 和 `ResizeNearest` 都会返回新图像。要在内存中取得 PNG 数据，用 `EncodePng`，要写入文件则用 `SavePng`。
 
 | `Image` 成员 | 说明 |
@@ -955,11 +2543,61 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 图形设备
 
+### 打开共享图形设备的预览窗口
+
+在原窗口声明后插入以下代码。两个窗口各有自己的事件队列和画布。指定相同的设备后，它们可以共用纹理、着色器和显式加载的字体。
+
+```cpp
+vk_window_lib::Window::Options options;
+options.title = "Preview";
+options.device = window.GetDevice();
+vk_window_lib::Window preview(options);
+```
+
+仍然只调用一次 `app.Run`。保留原来的 `result` 声明，用下面的代码替换其后的两个等待分支。两个窗口都使用主窗口的鼠标坐标，关闭任一窗口都会结束示例。[在窗口间共享纹理](examples/shared-device.md)
+
+```cpp
+while (const std::optional<vk_window_lib::Input::Event> event = preview.GetInput().NextEvent())
+{
+    if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+}
+
+const vk_window_lib::FrameResult previewResult = preview.GetCanvas().Render(draw);
+
+if (result == vk_window_lib::FrameResult::Submitted && previewResult == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+else app.WaitEvents(1.0 / 60.0);
+```
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 纹理、着色器和字体句柄都属于创建它们的图形设备。多个窗口使用同一个 `GraphicsDevice` 时可以共享这些资源。
 
 [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [window.hpp](../../include/vk_window_lib/window.hpp)
 
 ### 取得与共享设备
+
+**修改示例**　替换窗口时可以保留设备。句柄有效与设备可用要分开判断。记录设备代次，便于追踪资源归属。
+
+补充头文件 `<iostream>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+
+if (!device.IsValid()) return 1;
+
+if (device.GetStatus() == vk_window_lib::GraphicsDevice::Status::Lost) return 2;
+
+if (!device.IsUsable()) return 1;
+
+std::cout << "Device " << device.GetGeneration() << '\n';
+```
+
+**接口与约束**
 
 `GraphicsDevice` 是可复制、可移动的共享句柄，默认构造得到空句柄。窗口创建完成后，用 `GetDevice()` 按值取得该窗口的设备。有效句柄可以比窗口存活更久。
 
@@ -984,6 +2622,29 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 检查资源归属与采样条件
 
+**修改示例**　采样可选资源前检查设备归属和可读状态。写入尚未结束时跳过该纹理。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&device, &texture]`
+
+```cpp
+if (device.IsSameDevice(texture.GetDevice()) && device.CanSample(texture))
+{
+    frame.DrawTexture({20, 20, 160, 80}, texture);
+}
+```
+
+**接口与约束**
+
 纹理、视图、已编译着色器及字体句柄都能用 `device.IsSameDevice(resource.GetDevice())` 检查设备归属。在所属线程用 `CanSample` 查询纹理此刻的可采样状态，实际录制采样时会再次校验。
 
 网格、纹理、九宫格或着色器命令录制采样后，要等所有读取该资源的帧提交或取消，才能写入。此限制适用于其他窗口和同一资源的所有句柄。期间调用 `Texture::Update` 或向该目标离屏绘制会抛出 `StateError`。同一帧需要两个版本时请使用不同纹理。
@@ -993,6 +2654,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `bool CanSample(const TextureView& texture) const` | 当且仅当该设备可用、资源属于该设备、像素已经提交且没有活动写入者时返回 true。空句柄或不同设备返回 false。 |
 
 ### 查询上传计数
+
+**修改示例**　测量一次上传前后的字节数、批次和等待时间。计数也包含共享设备的其他窗口。
+
+补充头文件 `<iostream>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+const vk_window_lib::GraphicsDevice::UploadStats before = device.GetUploadStats();
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::GraphicsDevice::UploadStats after = device.GetUploadStats();
+std::cout << after.texture_upload_bytes - before.texture_upload_bytes << " bytes, "
+          << after.upload_submissions - before.upload_submissions << " batches, "
+          << after.upload_wait_ms - before.upload_wait_ms << " ms\n";
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture);
+```
+
+**接口与约束**
 
 引用同一设备的句柄读取同一组计数。对同一设备的两次读数取差，即可统计这段时间内该设备所有窗口、字形图集与纹理的上传工作。
 
@@ -1008,11 +2694,51 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 纹理与离屏绘制
 
+### 缓存静态背景或导出 PNG
+
+在 application 头文件后引入 `<vk_window_lib/texture.hpp>`。在 `app.Run` 前创建一张 256 × 256 像素的离屏纹理。绘制使用逻辑点，所以要把像素边长除以窗口缩放比例。
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
+const float side = 256.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, [side](vk_window_lib::Frame& frame) {
+    frame.DrawRect({0, 0, side, side}, vk_window_lib::color_gray_100);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+```
+
+将原来的捕获列表改成 `[&pointer, &layer]`，在 `DrawCircle` 前插入 `frame.DrawTexture({20, 20, 256, 256}, layer);`。如需导出一次，在上述提交检查之后、`Run` 之前加上 `layer.ReadPixels().SavePng("layer.png");`。文件只包含离屏图层。[复用缓存图层](examples/cached-layer.md) · [隐藏窗口导出图片](examples/readback.md)
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 用 `Texture` 存放上传的像素，用 `RenderTexture` 保存离屏绘制结果。两者都能通过 `TextureView` 采样。
 
 [texture.hpp](../../include/vk_window_lib/texture.hpp) · [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [drawing.hpp](../../include/vk_window_lib/drawing.hpp)
 
 ### 创建与上传纹理
+
+**修改示例**　上传紧密排列的 RGBA8 字节并生成多级纹理。使用文件时可换成 `device.LoadTexture("photo.png", true)`。不指定 source_pixels 才允许采样其他层级。
+
+补充头文件 `<cstdint>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const std::uint8_t rgba[]{255, 0, 0, 255, 0, 0, 255, 255};
+const vk_window_lib::Texture texture = device.CreateTexture({2, 1}, rgba, true);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture);
+```
+
+**接口与约束**
 
 内存中已有 RGBA 像素时，用 `CreateTexture` 上传。图像来自文件时，可以直接用 `LoadTexture`。创建或接收 `Texture` 值需包含 `<vk_window_lib/texture.hpp>`。上传在设备所属线程进行，纹理尺寸和更新区域都以物理像素计。
 
@@ -1028,6 +2754,36 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | 在设备所属线程创建单级渲染目标。宽高须为正数且在设备支持的范围内。 |
 
 ### 更新纹理像素
+
+**修改示例**　按空格替换左侧像素。在录制读取该纹理的绘制命令之前写入。
+
+补充头文件 `<cstdint>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::Space).pressed)
+{
+    const std::uint8_t green[]{0, 255, 0, 255};
+    texture.Update({0, 0, 1, 1}, green);
+}
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+frame.DrawTexture({20, 20, 160, 80}, texture, {.filter = vk_window_lib::Canvas::Filter::Nearest});
+```
+
+**接口与约束**
 
 `Texture` 是 GPU 像素及其创建设备的共享句柄。复制后共享像素和之后的更新。移动会转移句柄。`Reset()` 或析构会释放该句柄持有的引用，尚未完成的绘制可继续持有资源。
 
@@ -1045,6 +2801,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 两个 `ReadPixels` 重载都返回上传字节的副本。[读回规则](#读回纹理与视图的像素)
 
 ### `RenderTexture` 离屏绘制目标
+
+**修改示例**　用白色清空离屏目标，只画一次，再显示两份不同尺寸的图像。省略背景色时清为透明黑。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({128, 128});
+const float side = 128.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, vk_window_lib::color_white, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&layer]`
+
+```cpp
+frame.DrawTexture({20, 20, 64, 64}, layer);
+frame.DrawTexture({100, 20, 128, 128}, layer);
+```
+
+**接口与约束**
 
 如果你想复用固定的网格或背景，可以先把它画进纹理，之后每一帧直接采样。需要给图层调色时，同一张纹理也可以作为着色器的输入。
 
@@ -1068,6 +2849,28 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 使用纹理视图
 
+**修改示例**　重置可写句柄后保留只读采样能力。视图持有资源引用，能看到通过其他句柄进行的更新。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::TextureView view = texture;
+texture.Reset();
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&device, &view]`
+
+```cpp
+if (view.IsValid() && device.CanSample(view)) frame.DrawTexture({20, 20, 160, 80}, view);
+```
+
+**接口与约束**
+
 `TextureView` 持有上传纹理或离屏目标，可供纹理、网格和着色器绘制使用。已有视图能看到共享资源的后续变化。
 
 | `TextureView` 成员 | 说明 |
@@ -1078,6 +2881,31 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 | `GraphicsDevice GetDevice() const noexcept` | 返回创建设备的共享句柄。空视图返回空设备。 |
 
 ### 纹理采样
+
+**修改示例**　选择第二个纹素，顺时针旋转并使用最近邻放大。去掉 source_pixels 即可绘制整张图。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture]`
+
+```cpp
+vk_window_lib::Canvas::TextureOptions sampling;
+sampling.source_pixels = vk_window_lib::PixelRect{1, 0, 1, 1};
+sampling.rotation_degrees = 15;
+sampling.filter = vk_window_lib::Canvas::Filter::Nearest;
+sampling.tint = vk_window_lib::color_white;
+frame.DrawTexture({60, 60, 120, 120}, texture, sampling);
+```
+
+**接口与约束**
 
 在活动帧内，`DrawTexture(destination, texture)` 会把整张纹理画到目标矩形。目标矩形用逻辑点表示，纹理须属于当前窗口的设备。默认使用线性过滤，按纹理的原色绘制。
 
@@ -1100,6 +2928,26 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 九宫格面板
 
+**修改示例**　准备宽高至少为 25 像素的面板图片，四边各保留 12 像素，拉伸中心区域。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Texture panel = window.GetDevice().LoadTexture("panel.png");
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&panel]`
+
+```cpp
+vk_window_lib::NinePatchOptions patch;
+patch.insets = {12, 12, 12, 12};
+frame.DrawNinePatch({20, 20, 320, 160}, panel, patch);
+```
+
+**接口与约束**
+
 `NinePatchOptions` 默认使用整张纹理（`source_pixels = std::nullopt`）、零边距（`PatchInsets insets{}`）和白色调（`tint = color_white`）。空间足够时四角保持尺寸，四边沿单轴拉伸，中心沿两轴拉伸。
 
 | `Frame` 成员 | 说明 |
@@ -1109,6 +2957,27 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 两种纹理绘制在源或目标任一边长为零时均会先校验再跳过绘制。负边长、源区域越界或边距无效抛出 `ArgumentError`。即使跳过绘制，纹理也须可采样。
 
 ### 读回纹理与视图的像素
+
+**修改示例**　提交后读回中心 64 × 64 像素。省略矩形会读取整张图。也可通过 TextureView 执行相同操作。
+
+补充头文件 `<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({128, 128});
+const float side = 128.0f / window.GetDisplayScale();
+const vk_window_lib::FrameResult painted = window.GetCanvas().Render(layer, vk_window_lib::color_white, [side](vk_window_lib::Frame& frame) {
+    frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_blue);
+});
+
+if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+const vk_window_lib::TextureView view = layer;
+const vk_window_lib::PixelSize size = view.GetSize();
+view.ReadPixels({(size.width - 64) / 2, (size.height - 64) / 2, 64, 64}).SavePng("center.png");
+```
+
+**接口与约束**
 
 在设备所属线程读回像素。读取画布或渲染纹理时会等待复制命令的栅栏。上传纹理从 CPU 副本返回原始字节，包括完全透明像素的 RGB。每次读回都返回独立的像素数据。
 
@@ -1123,11 +2992,55 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## `Shader` 管线与 GLSL
 
+### 用 GLSL 绘制渐变背景
+
+在 `app.Run` 前编译一次着色器，之后每帧都可复用。原生入口 `shade` 接收纹理坐标，返回非预乘的线性 RGBA。
+
+```cpp
+const vk_window_lib::Shader gradient = window.GetDevice().CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return vec4(uv.x, uv.y, 0.25, 1.0);
+    }
+)");
+```
+
+将捕获列表改为 `[&pointer, &gradient, &window]`，在 `DrawCircle` 之前插入以下两行。每次重绘都读取当前内容区尺寸，让渐变铺满窗口。
+
+```cpp
+const vk_window_lib::Size size = window.GetSize();
+frame.DrawShader({0, 0, size.width, size.height}, gradient);
+```
+
+动态效果参考 [Shadertoy 时间和帧序号](examples/gradient.md)。图像滤镜参考[原生着色器参数](examples/grayscale.md)和[离屏图层](examples/layer-shader.md)。
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 用 `LoadShader` 加载一次文件，或将相同的源码字符串传给 `CreateShader`。复制得到的 `Shader` 句柄共享同一设备上的已编译管线。
 
 [shader.hpp](../../include/vk_window_lib/shader.hpp) · [graphics_device.hpp](../../include/vk_window_lib/graphics_device.hpp) · [drawing.hpp](../../include/vk_window_lib/drawing.hpp)
 
 ### 编译与加载着色器
+
+**修改示例**　从 [raylib 示例](examples/load-shader.md) 取得 `auroras.fs`，在进入循环之前加载一次。传入特效参数前检查选中的入口格式。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().LoadShader("auroras.fs");
+
+if (!effect.IsValid() || effect.GetFormat() != vk_window_lib::Shader::Format::Raylib) return 1;
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&effect]`
+
+```cpp
+frame.DrawShader({0, 0, 400, 240}, effect, vk_window_lib::Shader::Inputs{});
+```
+
+**接口与约束**
 
 用 `CreateShader` 编译 GLSL 源码字符串，用 `LoadShader` 读取片元着色器文件。自定义顶点函数须通过 `CreateShader` 传入。
 
@@ -1140,6 +3053,27 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 片元源码为空、GLSL 内含 NUL 或编译失败时抛出 `ShaderError`。未知格式枚举值抛出 `ArgumentError`。
 
 ### 选择着色器格式
+
+**修改示例**　显式指定单遍 Shadertoy 入口。自动识别选 Auto，使用 shade 函数选 Native。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    void mainImage(out vec4 color, in vec2 coord)
+    {
+        color = vec4(coord / iResolution.xy, 0.5, 1.0);
+    }
+)", vk_window_lib::Shader::Format::Shadertoy);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&effect]`
+
+```cpp
+frame.DrawShader({0, 0, 400, 240}, effect, vk_window_lib::Shader::Inputs{});
+```
+
+**接口与约束**
 
 通过 `effect.GetFormat()` 查看选中的入口。也可用 `device.LoadShader(path, Shader::Format::Raylib)` 或 `device.CreateShader(source, Shader::Format::Shadertoy)` 显式指定。
 
@@ -1159,6 +3093,29 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 设置参数与输入纹理
 
+**修改示例**　原生参数与导入的特效输入分开传递。C++ 的 `[0][0]` 对应 `canvas.params[0].x`。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return vec4(uv, canvas.params[0].x, 1.0);
+    }
+)");
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&effect]`
+
+```cpp
+vk_window_lib::Shader::Parameters parameters{};
+parameters[0][0] = 0.75f;
+frame.DrawShader({20, 20, 300, 160}, effect, parameters);
+```
+
+**接口与约束**
+
 原生着色器用 `Shader::Parameters`，导入的特效用 `Shader::Inputs`。向特效传入非零原始参数，或向原生着色器传入鼠标位置、非零时间或帧号时，会抛出 `ArgumentError`。所有格式均可省略参数和源纹理。
 
 `Shader::Parameters` 的类型是 `std::array<std::array<float, 4>, 4>`。省略参数块时各分量均为零。
@@ -1174,6 +3131,34 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 用着色器绘制
 
+**修改示例**　在一次绘制中混合两张纹理。只需一张纹理时使用 sampleSource(uv)，并直接传入单个纹理。
+
+补充头文件 `<span>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::GraphicsDevice device = window.GetDevice();
+const vk_window_lib::Image image{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
+vk_window_lib::Texture texture = device.CreateTexture(image);
+const vk_window_lib::Texture second = device.CreateTexture(vk_window_lib::Image{{1, 1}, {0, 255, 0, 255}});
+const vk_window_lib::Shader blend = device.CreateShader(R"(
+    vec4 shade(vec2 uv)
+    {
+        return mix(sampleSource(0, uv), sampleSource(1, uv), 0.5);
+    }
+)");
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&texture, &second, &blend]`
+
+```cpp
+const vk_window_lib::TextureView sources[]{texture, second};
+frame.DrawShader({20, 20, 320, 160}, blend, std::span<const vk_window_lib::TextureView>{sources});
+```
+
+**接口与约束**
+
 将已编译的 `Shader` 传给 `frame.DrawShader`，按需提供参数和源纹理。
 
 | `Frame` 成员 | 说明 |
@@ -1188,6 +3173,48 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 示例 · [对离屏图层应用着色器](examples/layer-shader.md)
 
 ### 使用 raylib 或 Shadertoy 特效
+
+**修改示例**　为导入的着色器添加动画。鼠标位置减去目标矩形的原点，帧序号只在提交成功后递增。
+
+补充头文件 `<cstdint>`
+
+`app.Run` 前
+
+```cpp
+const double start = vk_window_lib::Application::Now();
+std::int32_t index = 0;
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(R"(
+    void mainImage(out vec4 color, in vec2 coord)
+    {
+        float d = length(coord - iMouse.xy);
+        color = vec4(coord / iResolution.xy, 0.5 + 0.5 * sin(iTime + d * 0.05), 1.0);
+    }
+)", vk_window_lib::Shader::Format::Shadertoy);
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &start, &index, &effect]`
+
+```cpp
+vk_window_lib::Shader::Inputs inputs;
+inputs.time = static_cast<float>(vk_window_lib::Application::Now() - start);
+inputs.frame = index;
+inputs.mouse = vk_window_lib::Point{pointer.x - 20, pointer.y - 20};
+frame.DrawShader({20, 20, 400, 240}, effect, inputs);
+```
+
+Render 返回后、等待事件前
+
+```cpp
+if (result == vk_window_lib::FrameResult::Submitted) ++index;
+```
+
+替换两个等待分支，保留 return true
+
+```cpp
+app.WaitEvents(1.0 / 60.0);
+```
+
+**接口与约束**
 
 库会识别写入 `finalColor` 的 raylib 风格 `void main()` 和 Shadertoy 单遍着色器 `void mainImage(out vec4 color, in vec2 coord)`。可选的 `#version 330` 或 `#version 450` 声明可带 `core`。文件扩展名不限。
 
@@ -1205,6 +3232,24 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ### 编写原生画布着色器
 
+**修改示例**　第二段源码提供顶点函数，将右侧顶点向下偏移 16 个物理像素。
+
+`app.Run` 前
+
+```cpp
+const vk_window_lib::Shader effect = window.GetDevice().CreateShader(
+    "vec4 shade(vec2 uv) { return vec4(uv, 0.4, 1.0); }",
+    "vec2 vertex(vec2 position, vec2 uv) { return position + vec2(0.0, uv.x * 16.0); }");
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&effect]`
+
+```cpp
+frame.DrawShader({20, 20, 320, 160}, effect);
+```
+
+**接口与约束**
+
 需要直接访问四组参数向量或使用线性颜色时，实现 `shade(vec2 uv)`。
 
 | GLSL 接口 | 说明 |
@@ -1221,11 +3266,58 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 音频播放
 
+### 鼠标点击时播放音效
+
+在 application 头文件后引入 `<vk_window_lib/audio.hpp>`，将 `click.wav` 放在工作目录。在 `app.Run` 前打开音频设备并加载音效。
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound click = audio.LoadSound("click.wav");
+```
+
+在 `while` 循环内判断关闭请求后插入以下代码。同一个播放实例从头播放时，会中断上一次尚未结束的音效。
+
+```cpp
+if (event->type == vk_window_lib::Input::Event::Type::MousePress && event->button == vk_window_lib::Input::MouseButton::Left)
+{
+    click.Stop();
+    click.Play();
+}
+```
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 `AudioDevice` 将声音混合后送到默认音频输出设备。音频播放独立于窗口事件循环。
 
 [audio.hpp](../../include/vk_window_lib/audio.hpp)
 
 ### 加载与混音
+
+**修改示例**　低音量流式播放音乐，点击时播放短音效。需要重叠播放时分别加载多个声音实例。
+
+补充头文件 `<vk_window_lib/audio.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound music = audio.OpenMusic("music.mp3");
+vk_window_lib::Sound click = audio.LoadSound("click.wav");
+audio.SetVolume(0.8f);
+music.SetVolume(0.4f);
+music.SetLooping(true);
+music.Play();
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+if (input.GetSnapshot().GetState(vk_window_lib::Input::MouseButton::Left).pressed) click.Play();
+```
+
+**接口与约束**
 
 需要重复播放短音效时调用 `LoadSound`。较长的音乐可以用 `OpenMusic` 打开，在播放过程中按需读取。两者均接受 WAV、FLAC 或 MP3 文件的 UTF-8 路径。
 
@@ -1241,6 +3333,36 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 `Sound` 保持设备存活。复制句柄会共享播放位置、音量和循环状态。同一音效需要重叠播放时，可分别加载两个声音。路径为空或含有 NUL 时抛出 `ArgumentError`。设备、文件或播放操作失败时抛出 `Error`。
 
 ### 控制播放
+
+**修改示例**　空格暂停或继续，右方向键向前跳五秒，Home 停止并回到起点。
+
+补充头文件 `<algorithm>`、`<vk_window_lib/audio.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::AudioDevice audio = vk_window_lib::AudioDevice::OpenDefault();
+vk_window_lib::Sound music = audio.OpenMusic("music.mp3");
+music.Play();
+```
+
+读完事件后、声明 pointer 前
+
+```cpp
+const vk_window_lib::Input::Snapshot& keys = input.GetSnapshot();
+if (keys.GetState(vk_window_lib::Input::Key::Space).pressed)
+{
+    if (music.IsPlaying()) music.Pause();
+
+    else music.Play();
+}
+
+if (keys.GetState(vk_window_lib::Input::Key::Right).pressed) music.Seek(std::min(music.GetPosition() + 5.0f, music.GetDuration()));
+
+if (keys.GetState(vk_window_lib::Input::Key::Home).pressed) music.Stop();
+```
+
+**接口与约束**
 
 调用 `Pause` 可保留播放位置，调用 `Stop` 则回到开头。复制得到的 `Sound` 句柄控制同一个播放实例。
 
@@ -1260,17 +3382,52 @@ Windows 精确式触控板接口可用时，窗口会注册原生双指输入。
 
 ## 构建与版本
 
+### 在标题栏显示库版本
+
+在 window 头文件前引入 `<vk_window_lib/version.hpp>`。声明 `window` 后加上这一行，标题栏会显示构建应用时所用头文件的版本号。
+
+```cpp
+window.SetTitle(vk_window_lib::kVersionString);
+```
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 在 C++20 项目中链接 CMake 目标 `vk_window_lib::vk_window_lib`。[构建与安装](../../README.zh-CN.md#安装与链接)
 
 [version.hpp](../../include/vk_window_lib/version.hpp)
 
 ### 平台依赖
 
-macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。Windows 使用 Vulkan 加载器及已安装的显卡驱动。[构建依赖](../../README.zh-CN.md#运行生命游戏)
+**修改示例**　macOS 上配置库时可选择 Vulkan 加载器。把选项改为 OFF 即可恢复直接链接 MoltenVK。两平台都能加 `-DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON` 构建桌面示例，加 `-DVK_WINDOW_LIB_WERROR=ON` 把项目警告视为错误。
+
+仓库根目录
+
+```sh
+cmake --preset macos -DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON
+cmake --build --preset macos
+```
+
+**接口与约束**
+
+macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LOADER=ON` 可改用 Vulkan 加载器，此时运行环境须安装 MoltenVK ICD。Windows 使用 Vulkan 加载器及已安装的显卡驱动。[构建依赖](../../README.zh-CN.md#构建环境)
 
 在 Windows 上，如需 `windows.h` 或 `windowsx.h`，请在库头文件之前包含。库会取消定义 `DrawText`、`IsMinimized` 和 `IsMaximized`，以免宏改写成员调用。若之后再引入这些宏，需再次取消定义。原生调用可用 `DrawTextW`、`DrawTextA`、`IsIconic` 和 `IsZoomed`。
 
 ### 查询库版本
+
+**修改示例**　编译时要求版本至少为 1.2.0，对应的整数为 `1 × 10000 + 2 × 100 + 0 = 10200`。CMake 中可用 `find_package(vk_window_lib 1.2.2 EXACT CONFIG REQUIRED)` 指定精确版本。
+
+补充头文件 `<vk_window_lib/version.hpp>`
+
+头文件之后、main 之前
+
+```cpp
+static_assert(vk_window_lib::kVersion >= 10200, "Requires vk_window_lib 1.2.0 or later");
+```
+
+**接口与约束**
 
 在“关于”窗口或日志里可以直接显示 `kVersionString`。编译时判断版本用整数 `kVersion`，写预处理条件则可用主、次、补丁版本宏。
 
@@ -1282,11 +3439,54 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 
 ## 异常与恢复
 
+### 报告启动和绘制错误
+
+在 `<functional>` 前加入 `#include <cstdio>`，在 application 头文件后加入 `#include <vk_window_lib/errors.hpp>`。把 `try` 写在 `int main()` 与左花括号之间，在 `main` 最后的右花括号之后追加下列处理代码。
+
+```cpp
+catch (const vk_window_lib::VulkanError& error)
+{
+    std::fprintf(stderr, "Vulkan (%d): %s\n", static_cast<int>(error.GetResult()), error.what());
+    return 1;
+}
+catch (const vk_window_lib::Error& error)
+{
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+}
+```
+
+正常返回的 `FrameResult::Retry` 仍由事件循环处理。如果需要在设备丢失后继续运行，先按[恢复步骤](#设备丢失后恢复)重建所需资源，再提交绘制命令。
+
+---
+
+[需求索引](#需求索引) · [第一个窗口](#第一个窗口)
+
 可用 `vk_window_lib::Error` 捕获库异常，再根据具体的派生类型判断能否继续使用相关资源。
 
 [errors.hpp](../../include/vk_window_lib/errors.hpp)
 
 ### 识别库异常
+
+**修改示例**　在调用处处理用户传入的无效设置，其他设备错误交给外层异常处理。
+
+补充头文件 `<iostream>`、`<vk_window_lib/errors.hpp>`
+
+`app.Run` 前
+
+```cpp
+try
+{
+    window.SetSizeLimits({.minimum = {{320, 200}}});
+}
+catch (const vk_window_lib::UsageError& error)
+{
+    std::cerr << error.what() << '\n';
+    window.SetSizeLimits({});
+}
+```
+
+**接口与约束**
 
 库报告的异常可以用 `const vk_window_lib::Error&` 捕获，用 `what()` 读取消息。内存分配失败等标准异常也可能向上传播。表中箭头由异常指向它的直接基类。
 
@@ -1301,6 +3501,38 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 在 `Window::Options` 中，`title` 含 NUL 会抛出 `ArgumentError`，`font.path` 含 NUL 会抛出 `FontConfigurationError`。后者派生自 [`FontUsageError`](#区分具体错误类型)。捕获 `const vk_window_lib::UsageError&` 可以同时处理这两种错误。
 
 ### 区分具体错误类型
+
+**修改示例**　可选图片不存在或解码失败时仍然显示窗口。把更具体的异常放在前面捕获。
+
+补充头文件 `<iostream>`、`<vk_window_lib/errors.hpp>`、`<vk_window_lib/texture.hpp>`
+
+`app.Run` 前
+
+```cpp
+vk_window_lib::Texture icon;
+try
+{
+    icon = window.GetDevice().LoadTexture("icon.png");
+}
+catch (const vk_window_lib::ImageOpenError& error)
+{
+    std::cerr << "Missing icon: " << error.what() << '\n';
+}
+catch (const vk_window_lib::ImageError& error)
+{
+    std::cerr << "Invalid icon: " << error.what() << '\n';
+}
+```
+
+替换 `draw` 的函数体，捕获列表改为 `[&pointer, &icon]`
+
+```cpp
+if (icon.IsValid()) frame.DrawTexture({10, 10, 48, 48}, icon);
+
+else frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+```
+
+**接口与约束**
 
 需要单独处理的派生异常应在基类之前捕获。表中箭头指向直接基类。
 
@@ -1334,6 +3566,27 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 
 ### 读取诊断与原生错误码
 
+**修改示例**　把以下分支放在本章通用 Error 捕获分支之前。保留原来的 VulkanError 分支读取 VkResult。两个 GetCode 分别对应不同的错误来源。
+
+补充头文件 `<iostream>`
+
+在本章异常示例的 catch (const vk_window_lib::Error& error) 前
+
+```cpp
+catch (const vk_window_lib::WindowError& error)
+{
+    std::cerr << "GLFW " << error.GetCode() << " " << error.what() << '\n';
+    return 1;
+}
+catch (const vk_window_lib::CompositionDeviceLostError& error)
+{
+    std::cerr << "DXGI " << error.GetCode() << " " << error.what() << '\n';
+    return 1;
+}
+```
+
+**接口与约束**
+
 记录日志时先取 `what()` 的诊断消息。排查原生调用失败时，还可用 `WindowError::GetCode()` 读取 GLFW 错误码，或用 `VulkanError::GetResult()` 读取 Vulkan 结果码。
 
 | 接口 | 说明 |
@@ -1350,5 +3603,22 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 除 `ShaderError` 外，只保存消息的异常类提供 `explicit T(const std::string& message)` 和 `explicit T(const char* message)`，其中 `T` 为异常类名。`ShaderError` 仅声明 `explicit ShaderError(const std::string& message)`。
 
 ### 设备丢失后恢复
+
+**修改示例**　单窗口示例在设备丢失后重建一次窗口。Application 放在重试范围外。所有依赖设备的初始化都放入辅助函数。再次失败时交给外层处理。多窗口程序按下方规则恢复。
+
+使用本章异常示例。将窗口声明到 app.Run 结束的代码放入局部 lambda，随后添加以下调用。 以 `const std::function<void()> runWindow = [&app] {` 开始，以 `};` 结束。
+
+```cpp
+try
+{
+    runWindow();
+}
+catch (const vk_window_lib::DeviceLostError&)
+{
+    runWindow();
+}
+```
+
+**接口与约束**
 
 遇到 `DeviceLostError` 后停止向该设备提交工作。销毁受影响的窗口，以空的 `Window::Options::device` 创建新窗口，重建纹理、离屏目标、着色器与字体句柄，再重新准备字形。若遇到 `CompositionDeviceLostError`，先检查 `GetDevice().GetStatus()`。若仍为 `Ready`，可重建受影响窗口，复用共享设备上的资源。

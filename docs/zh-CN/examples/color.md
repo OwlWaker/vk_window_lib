@@ -9,31 +9,38 @@
 将可执行目标链接到 [`vk_window_lib::vk_window_lib`](../../../README.zh-CN.md#安装与链接)。
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
+    // Application 统一处理系统事件。每个 Window 都有独立的输入队列和画布。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas 负责把绘制命令提交到窗口或离屏纹理。
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input 由这个窗口持有。NextEvent 每次从队列中取出一个事件。
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
 
-        const auto result = canvas.Render([&](Frame& frame) {
-            frame.DrawRect({32, 32, 240, 144}, color_white);
-            frame.DrawRect({32, 32, 120, 144}, color_red);
-            frame.DrawCircle({152, 104}, 60, MakeColor(0.0f, 0.0f, 1.0f, 0.5f));
+        // Frame 只在回调中有效，用来记录绘制命令。FrameResult 告诉调用方这一帧是否提交成功。
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            frame.DrawRect({32, 32, 240, 144}, vk_window_lib::color_white);
+            frame.DrawRect({32, 32, 120, 144}, vk_window_lib::color_red);
+
+            // MakeColor 的最后一个参数表示不透明度。设为 0.5 后，蓝色圆形下方的红白背景仍然可见。
+            frame.DrawCircle({152, 104}, 60, vk_window_lib::MakeColor(0.0f, 0.0f, 1.0f, 0.5f));
         });
 
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();
         return true;
     });

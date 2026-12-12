@@ -27,13 +27,13 @@ std::unique_ptr<void, TouchObserverRelease> ObserveNativeTouchInput(GLFWwindow* 
         view.wantsRestingTouches = YES;
         NSMutableDictionary* identities = [NSMutableDictionary dictionary];
         __block std::uint64_t next_id = 0;
-        const auto mask = NSEventMaskGesture | NSEventMaskMagnify | NSEventMaskRotate;
+        const NSEventMask mask = NSEventMaskGesture | NSEventMaskMagnify | NSEventMaskRotate;
         id monitor = [NSEvent
             addLocalMonitorForEventsMatchingMask:mask
                                          handler:^NSEvent*(NSEvent* event) {
                                            if (event.window != window) return event;
 
-                                           auto* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(glfw_window));
+                                           WindowEvents* events = static_cast<WindowEvents*>(glfwGetWindowUserPointer(glfw_window));
 
                                            if (!events) return event;
 

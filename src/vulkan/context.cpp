@@ -66,7 +66,7 @@ std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Run
         return detail::DeviceAccess::Get(requested);
     }
 
-    auto resources = runtime.AcquireSharedVulkanResources();
+    std::shared_ptr<VulkanSharedResources> resources = runtime.AcquireSharedVulkanResources();
 
     if (resources && resources->GetStatus() == GraphicsDevice::Status::Ready) return resources;
 
@@ -77,9 +77,9 @@ std::shared_ptr<VulkanSharedResources> VulkanContext::ResolveSharedResources(Run
 VulkanContext::VulkanContext(GLFWwindow* window, WindowPresentationPath path, bool vsync, const GraphicsDevice& requested, Runtime& runtime)
     : state_(std::make_unique<VulkanContextState>(ResolveSharedResources(runtime, requested)))
 {
-    auto& state = *state_;
-    auto& shared = *state.shared;
-    auto& device = *shared.device_resources;
+    VulkanContextState& state = *state_;
+    VulkanSharedResources& shared = *state.shared;
+    DeviceResources& device = *shared.device_resources;
     const bool create_device = device.GetDevice() == VK_NULL_HANDLE;
 
     if (create_device) device.CreateInstance();
@@ -101,8 +101,8 @@ VulkanContextState::VulkanContextState(std::shared_ptr<VulkanSharedResources> re
 
 VulkanContextState::~VulkanContextState()
 {
-    auto& device = *shared->device_resources;
-    if (const auto queue = device.GetSharedQueue()) device.ObserveResult(vkQueueWaitIdle(queue));
+    DeviceResources& device = *shared->device_resources;
+    if (const VkQueue queue = device.GetSharedQueue()) device.ObserveResult(vkQueueWaitIdle(queue));
 }
 
 bool VulkanContextState::IsUsable() const noexcept
@@ -156,7 +156,7 @@ PixelSize VulkanContext::GetCanvasSize() const
 
 PixelSize VulkanContext::GetWindowCanvasSize() const
 {
-    const auto extent = state_->presenter->GetExtent();
+    const VkExtent2D extent = state_->presenter->GetExtent();
     return {static_cast<int>(extent.width), static_cast<int>(extent.height)};
 }
 
@@ -181,7 +181,7 @@ static void BeginColorPass(VulkanContextState& state, const ImageAttachment& att
 PixelRegion VulkanContext::BeginTextureFrame(const std::shared_ptr<VulkanTexture>& target)
 try
 {
-    auto& state = *state_;
+    VulkanContextState& state = *state_;
     state.RequireUsable();
 
     if (!target) throw StateError("Render requires a valid render texture");
@@ -194,13 +194,13 @@ try
 
     if (target->recording) throw StateError("The render texture already has an active writer");
 
-    auto& frames = state.frames;
+    FrameScheduler& frames = state.frames;
     frames.PrepareSlot(state.shared->device_resources->GetDevice());
     state.texture_target = target;
     target->recording = true;
     frames.BeginRecording();
     frames.RetainResource(target);
-    const auto cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
+    const VkCommandBuffer cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
     TransitionImage(cmd, target->attachment.image, target->layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -217,7 +217,7 @@ catch (const VulkanError& error)
 
 FrameResult VulkanContextState::SubmitTextureFrame()
 {
-    const auto cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
+    const VkCommandBuffer cmd = frames.GetCommandBuffer(frames.GetCurrentSlot());
     TransitionImage(cmd, texture_target->attachment.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_SHADER_READ_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -227,7 +227,7 @@ FrameResult VulkanContextState::SubmitTextureFrame()
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cmd;
-    const auto& device = *shared->device_resources;
+    const DeviceResources& device = *shared->device_resources;
     frames.Submit(device.GetDevice(), device.GetSharedQueue(), submit);
     texture_target->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     texture_target->recording = false;
@@ -244,8 +244,8 @@ try
     if (s.frames.IsActive()) throw StateError("BeginFrame called while a frame is active");
 
     const VkRenderPass render_pass = s.shared->pipelines.GetRenderPass();
-    auto& presenter = *s.presenter;
-    auto& device = *s.shared->device_resources;
+    WindowPresenter& presenter = *s.presenter;
+    DeviceResources& device = *s.shared->device_resources;
 
     if (!presenter.Prepare(device, render_pass)) return BeginFrameResult::Retry;
 
@@ -267,7 +267,7 @@ try
 
     if (!presenter.BeginRecording(device, s.frames)) return BeginFrameResult::Retry;
 
-    const auto& canvas = presenter.GetCanvas();
+    const ImageAttachment& canvas = presenter.GetCanvas();
     // Wait for the previous frame to finish its color writes and presentation-copy reads before this frame writes the shared canvas.
     TransitionImage(s.frames.GetCommandBuffer(frame_slot), canvas.image, previous_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
@@ -285,8 +285,8 @@ catch (const VulkanError& error)
 
 FrameResult VulkanContext::SubmitFrame(std::span<const DrawCommand> commands, bool full_frame)
 {
-    auto& state = *state_;
-    auto& frames = state.frames;
+    VulkanContextState& state = *state_;
+    FrameScheduler& frames = state.frames;
 
     if (!frames.IsActive()) throw StateError("Drawing requires an active frame");
 
@@ -350,9 +350,9 @@ static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineL
 
     if (vertices.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) throw ArgumentError("Too many vertices in a single draw");
 
-    const auto allocation = s.frames.AllocateVertices(*s.shared->device_resources, vertices.data(), vertices.size_bytes());
+    const GeometrySlice allocation = s.frames.AllocateVertices(*s.shared->device_resources, vertices.data(), vertices.size_bytes());
     GeometrySlice index_slice;
-    auto count = static_cast<std::uint32_t>(vertices.size());
+    std::uint32_t count = static_cast<std::uint32_t>(vertices.size());
     if (!indices.empty())
     {
         index_slice = s.frames.AllocateVertices(*s.shared->device_resources, indices.data(), indices.size_bytes());
@@ -365,7 +365,7 @@ static void DrawGeometry(VulkanContextState& s, VkPipeline pipeline, VkPipelineL
 static void DrawShapeGeometry(VulkanContextState& s, const std::array<ShapeVertex, 4>& corners, const ShapeUniform& uniform, Canvas::BlendMode blend)
 {
     const ShapeVertex vertices[]{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]};
-    const auto& pipelines = s.shared->pipelines;
+    const PipelineResources& pipelines = s.shared->pipelines;
     DrawGeometry(s, pipelines.GetShapePipeline(blend), pipelines.GetShapeLayout(), {}, std::span{vertices}, uniform);
 }
 
@@ -410,9 +410,23 @@ static void Draw(VulkanContextState& s, const TextCommand& command, Canvas::Blen
     if (command.texture->device_owner != s.shared->device_resources) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
     const TextUniform uniform{.resolution = s.frames.GetResolution(), .text_color = ToVulkanColor(command.color)};
-    const auto& pipelines = s.shared->pipelines;
+    const PipelineResources& pipelines = s.shared->pipelines;
     s.frames.RetainResource(command.texture);
     DrawGeometry(s, pipelines.GetFontPipeline(blend), pipelines.GetFontLayout(), {command.texture->set.Get()}, std::span{command.vertices}, uniform);
+}
+
+// Preserve the original interpolation. Linear filtering needs a half-texel inset, while nearest sampling
+// may use every texel touched by a fractional crop, including partially covered edge texels.
+static Vec2 TextureBounds(bool nearest, float origin, float length, int extent)
+{
+    if (nearest)
+    {
+        const float first = (std::floor(origin) + 0.5f) / extent;
+        return Vec2{first, std::max(first, (std::ceil(origin + length) - 0.5f) / extent)};
+    }
+    const float inset = std::min(0.5f, length * 0.5f);
+    const float first = (origin + inset) / extent;
+    return Vec2{first, std::max(first, (origin + length - inset) / extent)};
 }
 
 static TextUniform TextureUniform(Vec2 resolution, PixelSize size, const std::optional<PixelRect>& source, bool nearest = false)
@@ -420,20 +434,8 @@ static TextUniform TextureUniform(Vec2 resolution, PixelSize size, const std::op
     TextUniform uniform{.resolution = resolution, .use_nearest = static_cast<float>(nearest)};
     if (!source || (source->width == size.width && source->height == size.height)) return uniform;
 
-    // Preserve the original interpolation. Linear filtering needs a half-texel inset, while nearest sampling
-    // may use every texel touched by a fractional crop, including partially covered edge texels.
-    const auto bounds = [nearest](float origin, float length, int extent) {
-        if (nearest)
-        {
-            const float first = (std::floor(origin) + 0.5f) / extent;
-            return Vec2{first, std::max(first, (std::ceil(origin + length) - 0.5f) / extent)};
-        }
-        const float inset = std::min(0.5f, length * 0.5f);
-        const float first = (origin + inset) / extent;
-        return Vec2{first, std::max(first, (origin + length - inset) / extent)};
-    };
-    const Vec2 u = bounds(source->x, source->width, size.width);
-    const Vec2 v = bounds(source->y, source->height, size.height);
+    const Vec2 u = TextureBounds(nearest, source->x, source->width, size.width);
+    const Vec2 v = TextureBounds(nearest, source->y, source->height, size.height);
     uniform.restrict_source = 1;
     uniform.uv_bounds = {u.x, v.x, u.y, v.y};
     return uniform;
@@ -447,10 +449,10 @@ static void Draw(VulkanContextState& s, const TextureCommand& command, Canvas::B
 
     if (command.texture->set.Get() == VK_NULL_HANDLE) throw GraphicsError("Texture has no sampler descriptor");
 
-    auto uniform = TextureUniform(s.frames.GetResolution(), command.texture->size, command.source_pixels, command.nearest);
+    TextUniform uniform = TextureUniform(s.frames.GetResolution(), command.texture->size, command.source_pixels, command.nearest);
     uniform.text_color = ToVulkanColor(command.tint);
 
-    const auto& pipelines = s.shared->pipelines;
+    const PipelineResources& pipelines = s.shared->pipelines;
     s.frames.RetainResource(command.texture);
     DrawGeometry(s, pipelines.GetTexturePipeline(blend), pipelines.GetFontLayout(), {command.texture->set.Get()}, std::span{command.vertices},
                  uniform);
@@ -462,7 +464,7 @@ static void Draw(VulkanContextState& s, const ShaderCommand& command, Canvas::Bl
     ShaderUniform uniform{.target_size = s.frames.GetResolution(), .parameters = command.parameters};
     for (std::size_t i = 0; i < descriptors.size(); ++i)
     {
-        const auto& texture = command.textures[i];
+        const std::shared_ptr<VulkanTexture>& texture = command.textures[i];
         descriptors[i] = texture->set.Get();
 
         s.frames.RetainResource(texture);
@@ -473,9 +475,9 @@ static void Draw(VulkanContextState& s, const ShaderCommand& command, Canvas::Bl
 
 static void Draw(VulkanContextState& s, const ColoredMeshCommand& command, Canvas::BlendMode blend)
 {
-    const auto& pipelines = s.shared->pipelines;
-    const auto& texture = command.texture;
-    const auto uniform = TextureUniform(s.frames.GetResolution(), texture->size, command.source_pixels);
+    const PipelineResources& pipelines = s.shared->pipelines;
+    const std::shared_ptr<VulkanTexture>& texture = command.texture;
+    const TextUniform uniform = TextureUniform(s.frames.GetResolution(), texture->size, command.source_pixels);
     s.frames.RetainResource(texture);
     DrawGeometry(s, pipelines.GetMeshPipeline(blend), pipelines.GetFontLayout(), {texture->set.Get()}, std::span{command.vertices}, uniform,
                  command.indices);
@@ -488,7 +490,7 @@ static void Draw(VulkanContextState& s, const MeshCommand& command, Canvas::Blen
     CoverageUniform uniform{};
     uniform.resolution = s.frames.GetResolution();
     uniform.color = ToVulkanColor(command.color);
-    const auto& pipelines = s.shared->pipelines;
+    const PipelineResources& pipelines = s.shared->pipelines;
     DrawGeometry(s, pipelines.GetCoveragePipeline(blend), pipelines.GetShapeLayout(), {}, std::span{command.vertices}, uniform);
 }
 
@@ -510,11 +512,11 @@ static void Draw(VulkanContextState& s, const ClearCommand& command, Canvas::Ble
 void VulkanContext::ExecuteDrawList(std::span<const DrawCommand> commands)
 {
     VulkanContextState& s = *state_;
-    for (const auto& command : commands)
+    for (const DrawCommand& command : commands)
     {
         std::visit(
-            [&](const auto& payload) {
-                if constexpr (!std::is_same_v<std::decay_t<decltype(payload)>, ClearCommand>)
+            [&]<class Payload>(const Payload& payload) {
+                if constexpr (!std::is_same_v<Payload, ClearCommand>)
                 {
                     if (command.scissor.width <= 0 || command.scissor.height <= 0) return;
 
@@ -534,7 +536,7 @@ try
 
     if (s.frames.IsActive()) throw StateError("ReadPixels requires an idle window");
 
-    auto& presenter = *s.presenter;
+    WindowPresenter& presenter = *s.presenter;
 
     if (!presenter.CanRedrawRegion()) throw StateError("ReadPixels requires a presented frame");
 

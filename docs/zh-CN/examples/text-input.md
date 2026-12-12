@@ -9,35 +9,47 @@
 将可执行目标链接到 [`vk_window_lib::vk_window_lib`](../../../README.zh-CN.md#安装与链接)。
 
 ```cpp
+#include <optional>
+#include <string>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
+    // Application 统一处理系统事件。每个 Window 都有独立的输入队列和画布。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas 负责把绘制命令提交到窗口或离屏纹理。
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // value 保存用户已确认输入的 UTF-8 文本。TextFont 指定字体和字号，缓存与绘制要使用同一份设置。
     std::string value;
-    const TextFont font{.size = 24};
+    const vk_window_lib::TextFont font{.size = 24};
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input 由这个窗口持有。NextEvent 每次从队列中取出一个事件。
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
+        // 每轮只追加一次输入快照中的新文本，随后在画布空闲时补齐缺失字形。
         value.append(input.GetSnapshot().GetTextInput());
         if (!canvas.IsFontCached(value, font)) canvas.CacheText(value, font);
-        const auto result = canvas.Render([&](Frame& frame) {
-            frame.DrawRect({12, 12, 480, 64}, color_white);
+
+        // Frame 只在回调中有效，用来记录绘制命令。FrameResult 告诉调用方这一帧是否提交成功。
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            frame.DrawRect({12, 12, 480, 64}, vk_window_lib::color_white);
+
+            // 从 PushScissor 到 PopScissor，文字只显示在输入框的裁剪区域内。
             frame.PushScissor({20, 16, 464, 56});
-            frame.DrawText({20, 20}, 464, value, color_black, font);
+            frame.DrawText({20, 20}, 464, value, vk_window_lib::color_black, font);
             frame.PopScissor();
         });
 
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();
         return true;
     });

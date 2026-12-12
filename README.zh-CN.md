@@ -1,4 +1,4 @@
-[English](README.md) · 中文 · [API](docs/zh-CN/API.md) · [示例目录](docs/zh-CN/examples/README.md)
+[English](README.md) · 中文
 
 <h1 align="center" id="vk-window-lib">VK Window Lib</h1>
 
@@ -30,96 +30,219 @@
     src="https://img.shields.io/github/commit-activity/t/OwlWaker/vk_window_lib?style=for-the-badge&amp;label=Commits&amp;color=44AA00"></a>
 </p>
 
-VK Window Lib 是一个基于 Vulkan 的 C++20 二维绘图库，支持 macOS 和 Windows 原生窗口。**如果你用 raylib 写过应用，想沿用熟悉的即时绘制方式开发桌面工具或编辑器，这个项目很适合你。**
+**VK Window Lib** 是面向 macOS 和 Windows 的 C++20 原生窗口与 Vulkan 2D 绘图库。
 
-## 从 raylib 到 VK Window Lib
+[设计理念与优势](#设计理念与优势) · [第一个窗口](#第一个窗口) · [构建环境](#构建环境) · [安装与链接](#安装与链接) · [运行生命游戏](#运行生命游戏) · [API 需求索引](docs/zh-CN/API.md#需求索引) · [全部示例](docs/zh-CN/examples/README.md)
 
-原来写在 `BeginDrawing` 和 `EndDrawing` 之间的绘制逻辑，在这里写进 `Canvas::Render` 回调。回调收到的 `Frame` 可以在窗口或 `RenderTexture` 上绘制图形、文字和图像。
+## 设计理念与优势
 
-| 桌面应用中的需求 | VK Window Lib 的处理方式 |
-| --- | --- |
-| 另开预览窗口，复用主窗口的纹理。 | 每个窗口有独立的画布和输入队列。[共享图形设备](docs/zh-CN/API.md#取得与共享设备)后，两个窗口可共用纹理和着色器。 |
-| 复用带有 `time` 和 `resolution` 的 raylib 片元着色器。 | 用 [`device.LoadShader("effect.fs")`](docs/zh-CN/API.md#shader-管线与-glsl) 加载一次，每帧调用 `frame.DrawShader(rect, shader, {.time = seconds})`。库会按矩形尺寸填入分辨率。 |
-| 两次查询 `IsMouseButtonDown` 之间，鼠标已经按下又松开。 | [`NextEvent`](docs/zh-CN/API.md#读取事件队列) 按顺序返回按下和松开事件，各自带有当时的指针位置。`GetSnapshot` 可读取最近一次 `PumpEvents` 发布的状态。 |
-| 把离屏图像画回窗口时，容易忘记[将源矩形高度取负](https://github.com/raysan5/raylib/blob/6.2/examples/core/core_2d_camera_split_screen.c#L50-L52)。 | 窗口和[渲染纹理](docs/zh-CN/API.md#rendertexture-离屏绘制目标)都以左上角为原点，直接用 `DrawTexture` 绘制即可。 |
-| 编辑器里只有光标在闪。 | 用带超时的 `WaitEvents` 等待输入或下次闪烁，再[局部重绘](docs/zh-CN/examples/partial-redraw.md)光标区域。收到 `NeedsFullRedraw` 时重绘整个窗口。 |
+**应用决定何时更新、画什么，库负责管理 Vulkan 资源、提交命令和呈现画面。**
 
-## 变化最大的是文字绘制
+### 与其他图形库相比
 
-[raylib 的字体示例](https://github.com/raysan5/raylib/blob/6.2/examples/text/text_codepoints_loading.c#L40-L51)先收集码点，再调用 `LoadFontEx`。用 VK Window Lib 绘制文字，无需预先列出用户可能输入的字符。比如用户把 `notes.txt` 改名为 `杭州游记.txt`，在画布空闲时将完整的 UTF-8 文件名传给 [`CacheText`](docs/zh-CN/API.md#缓存与移除字形)，它只会补充尚未缓存的字形。
+| 项目 | 主要用途 | VK Window Lib 在桌面应用中的优势 |
+| --- | --- | --- |
+| [Vulkan2DRenderer](https://github.com/Noxagonal/Vulkan2DRenderer) | 同样支持 Vulkan 2D 绘制和多窗口，提供实例化绘制和网格变形。 | 开发编辑器时，可直接组合[原生标题栏](docs/zh-CN/API.md#自定义标题栏窗口)、系统文字排版和[局部重绘](docs/zh-CN/examples/partial-redraw.md)。光标闪烁时只需重画它所在的区域。 |
+| [vk-bootstrap](https://github.com/charles-lunarg/vk-bootstrap) | 简化 Vulkan 实例、设备和交换链的创建。 | 库还负责帧同步、绘制命令提交和呈现。通过 `Frame` 就能画图形、文字和纹理，无需自己搭建 2D 渲染器。 |
+| [GLFW](https://www.glfw.org/docs/latest/vulkan_guide.html) | 管理窗口和输入，创建 Vulkan 窗口表面。 | 在 GLFW 基础上为每个窗口提供画布，窗口和[离屏纹理](docs/zh-CN/examples/render-texture.md)可以复用同一套绘制代码。 |
+| [raylib](https://github.com/raysan5/raylib/blob/master/examples/core/core_basic_window.c) | 用 `BeginDrawing` 和 `EndDrawing` 组织每帧绘制。 | 保留即时绘制方式，各窗口可以独立提交画面。编辑器和[预览窗口](docs/zh-CN/examples/shared-device.md)共享设备时，同一张图片只需上传一次。 |
 
-- **系统字体与排版。** 默认使用系统界面字体。macOS 的 Core Text 和 Windows 的 DirectWrite 负责处理连字、随上下文变化的字形和字体回退。
-- **测量与对齐。** [`MeasureText`](docs/zh-CN/API.md#用-measuretext-测量文字) 可测量单行排版宽度、基线上下的高度和可选的墨迹范围。[`DrawText`](docs/zh-CN/API.md#绘制已缓存的文字) 支持逐行对齐和自定义行距。
-- **字形复用。** 文字、字体或像素字号变化后，可用 `IsFontCached` 检查缓存。`DrawText` 不会临时栅格化字形。只要有一个字形未缓存，就会在录制整段文字前抛出 `FontUsageError`。
+### 窗口与输入
 
-## 运行生命游戏
+- **一个事件循环管理多个窗口。** `Application` 和 `Window` 可在主线程上独立创建。各窗口有自己的输入队列和画布，使用同一图形设备时可[共享纹理与着色器](docs/zh-CN/examples/shared-device.md)。
+- **按用途组合窗口样式。** [透明覆盖层](docs/zh-CN/API.md#透明覆盖层)能把点击传给下方窗口。工具面板可以置顶而不抢焦点，也可以保留系统按钮并[自定义标题栏](docs/zh-CN/API.md#自定义标题栏窗口)。
+- **事件与快照互补。** 两帧之间的按下和松开可按顺序处理，拖动时可反复读取[输入快照](docs/zh-CN/API.md#读取输入快照)。
 
-[示例](examples/main.cpp)复用静态网格纹理，并按当前像素字号[缓存十个数字](examples/view.hpp#L158-L180)。代数从 99 变成 100 时，无需再缓存字形。拖动鼠标绘制或擦除细胞，按空格键播放或暂停，按右方向键推进一代。
+### 更新与绘制
 
-在仓库根目录执行以下命令。
+- **空闲时休眠。** 用 `app.Run` 或接入[已有主循环](docs/zh-CN/API.md#运行事件循环)。输入、动画定时或后台任务都能唤醒主线程。
+- **只重绘变化的区域。** 文本框可以[只重绘光标](docs/zh-CN/examples/partial-redraw.md)，画布可以[缓存静态网格](docs/zh-CN/examples/cached-layer.md)。局部重绘保留区域外的像素，呈现时仍可能复制整张画布。
+- **绘制重试不重复处理输入。** 在 `Render` 外更新状态，根据 [`FrameResult`](docs/zh-CN/API.md#处理帧返回值) 判断是否需要重试或重绘整窗。
 
-**macOS** 需要 Xcode 命令行工具、CMake 3.25 或更高版本、Vulkan 头文件、MoltenVK、SPIRV-Headers 和 Shaderc（`glslc` 和 `libshaderc_shared`）。
+### 文字、图像与音频
 
-```sh
-cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
-cmake --build --preset macos
-./out/macos/vk_window_lib
+- **系统排版，显式缓存。** Core Text 和 DirectWrite 负责文字塑形与字体回退。先用 [`CacheText`](docs/zh-CN/API.md#缓存与移除字形) 准备字形，`DrawText` 遇到缺失的缓存会在记录该段文字前报错。
+- **异步加载图片。** [`Image::LoadAsync`](docs/zh-CN/API.md#后台解码图像) 让主线程继续响应输入。解码完成后再上传纹理，后续可以只更新变化的像素。
+- **预览和导出共用绘制代码。** 画到离屏纹理后，可[应用着色器](docs/zh-CN/examples/layer-shader.md)或[导出 PNG](docs/zh-CN/examples/readback.md)。也可接入 [raylib 片元着色器或单遍 Shadertoy 特效](docs/zh-CN/API.md#使用-raylib-或-shadertoy-特效)。
+- **音频混音。** 同一[音频设备](docs/zh-CN/API.md#加载与混音)可流式播放背景音乐，同时播放预先解码的短音效。
+
+### 性能与故障恢复
+
+- **批处理保留绘制顺序。** 库只合并状态相同且连续的绘制区间，减少绘制命令，同时保持半透明图层的叠放顺序。
+- **分开统计绘制与上传。** 按窗口查看[绘制次数和呈现像素数](docs/zh-CN/API.md#查询绘制与呈现计数)，按设备查看[上传字节数、批次和等待时间](docs/zh-CN/API.md#查询上传计数)。
+- **按故障范围重建资源。** Windows 合成设备丢失时，若 Vulkan 设备仍可用，可以只重建受影响的窗口。[Vulkan 设备丢失](docs/zh-CN/API.md#设备丢失后恢复)时则需重建相关窗口和 GPU 资源。
+
+## 第一个窗口
+
+蓝色圆点跟随鼠标移动。示例包含事件处理、绘制、等待和退出。保存为 `main.cpp`，按[安装与链接](#安装与链接)构建。
+
+```cpp
+#include <functional>
+#include <optional>
+
+#include <vk_window_lib/application.hpp>
+#include <vk_window_lib/window.hpp>
+
+int main()
+{
+    // Application 负责所有窗口的事件循环。每个 Window 都有自己的输入对象 Input 和画布 Canvas。
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Run 在每轮回调前处理系统事件。回调返回 true 继续循环，返回 false 退出。
+    app.Run([&] {
+        // Input 提供事件队列和本轮输入状态的快照。
+        vk_window_lib::Input& input = window.GetInput();
+
+        // 每个 Event 描述一次输入或窗口变化。队列为空时，NextEvent 返回空的 optional，结束这层循环。
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
+        {
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
+        }
+
+        // 从快照中读取鼠标位置。Point 的 x、y 与绘制坐标一样，都从窗口内容区左上角起算，单位为逻辑点。
+        const vk_window_lib::Point pointer = input.GetSnapshot().GetMousePosition();
+
+        // draw 按引用捕获鼠标坐标 pointer，返回类型为 void。Render 提供的 Frame 只在这次回调中有效。
+        // DrawCircle 在当前帧中记录绘制命令，以 pointer 为圆心，画一个半径为 10 个逻辑点的蓝色圆。
+        const std::function<void(vk_window_lib::Frame&)> draw = [&pointer](vk_window_lib::Frame& frame) {
+            frame.DrawCircle(pointer, 10, vk_window_lib::color_blue);
+        };
+
+        // GetCanvas 返回窗口持有的画布。Render 在开始绘制后调用 draw，回调结束后尝试提交整帧。
+        // FrameResult 表示这次绘制的结果。窗口最小化时，Render 可能跳过 draw，直接返回 Retry。
+        const vk_window_lib::FrameResult result = window.GetCanvas().Render(draw);
+
+        // Submitted 表示提交成功，画面可能稍后才显示。此时等待下一个事件即可。
+        if (result == vk_window_lib::FrameResult::Submitted) app.WaitEvents();
+
+        // 否则最多等待 1/60 秒（约 16.67 毫秒）再重试。有事件时 WaitEvents 会提前返回。
+        else app.WaitEvents(1.0 / 60.0);
+
+        return true;
+    });
+}
 ```
 
-**Windows 11 x64（MSVC）**。安装 Visual Studio 2022，勾选“使用 C++ 的桌面开发”和 Windows 11 SDK（10.0.22621 或更高版本），并安装 CMake 3.25+ 与 [Windows x64 版 Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows)。安装后打开新的 VS 2022 开发者 PowerShell，使 CMake 能读取 `VULKAN_SDK`。构建时会将 SDK 的 `shaderc_shared.dll` 复制到示例和测试程序旁。运行示例需要支持 Vulkan 1.1 的显卡驱动。
+## 构建环境
 
-```powershell
-cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
-cmake --build --preset windows-msvc
-.\out\windows-msvc\Release\vk_window_lib.exe
-```
+需要 **CMake 3.25 或更高版本**。选用下列一种环境，后续构建库和应用时使用同一套工具链。
 
-在 VS Code 中打开仓库根目录，安装 Microsoft 的 C/C++ 扩展。在“运行和调试”下拉框中选择 **Debug Desktop Demo (Windows / MSVC)**，按 **F5**。此配置会自动构建并启动带调试符号的 Debug 示例。构建任务优先使用环境变量 `VULKAN_SDK`，也可以使用仓库中的 `out/VulkanSDK`。
-
-在带 Vulkan 驱动的 Windows 11 桌面会话中运行回归测试。
-
-```powershell
-cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_TESTS=ON
-cmake --build --preset windows-msvc
-ctest --test-dir out/windows-msvc -C Release --output-on-failure
-```
-
-在 x64 开发者 PowerShell 中，可将上述命令中的 `windows-msvc` 换成 `windows-msvc-asan`（需安装 VS AddressSanitizer）或 `windows-clangcl-ubsan`（需 LLVM 和 Ninja），并将 `Release` 换成 `RelWithDebInfo`。
-
-**Windows 11 x64（MSYS2 CLANG64）**。在同一个 CLANG64 终端中构建和运行，确保能通过 `PATH` 找到运行时 DLL。分发应用时，将所需的可再发行 DLL 放在可执行文件旁。
+- **macOS**　安装 Xcode 命令行工具、Vulkan 头文件、MoltenVK、SPIRV-Headers 和 Shaderc（`glslc` 与 `libshaderc_shared`）。
+- **Windows 11 x64 · MSVC**　安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows 11 SDK 10.0.22621 或更高版本，以及 [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows)。新开 VS 2022 开发者 PowerShell，让 CMake 读取 `VULKAN_SDK`。
+- **Windows 11 x64 · MSYS2 CLANG64**　在 CLANG64 终端中执行以下命令，并在同一终端中构建和运行程序。
 
 ```sh
 pacman -S --needed mingw-w64-clang-x86_64-{clang,cmake,ninja,vulkan-headers,vulkan-loader,shaderc,spirv-headers}
-cmake --preset windows -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
-cmake --build --preset windows
-./out/windows/vk_window_lib.exe
 ```
 
-## 平台实现与测试
-
-公共 API 位于 [include/vk_window_lib](include/vk_window_lib)。`src/` 中的公共代码负责校验参数、管理状态和处理图像方向。[src/platform](src/platform) 下的头文件声明窗口、输入、图像、音频和字体的内部接口。CMake 按目标系统选择 [Windows](src/platform/windows) 或 [macOS](src/platform/macos) 实现。字体通过 `FontSource::Impl` 保存原生状态，窗口通过 [WindowPresenter](src/vulkan/presentation.hpp) 选择呈现后端。
-
-两端配置时都加上 `-DVK_WINDOW_LIB_BUILD_TESTS=ON`。macOS 下运行 `ctest --test-dir out/macos --output-on-failure`，Windows 下使用上面的命令。可以按标签筛选测试。
-
-| CTest 参数 | 覆盖范围 |
-| --- | --- |
-| `-L cpu` | 图像读写、EXIF 方向、坐标变换、相机、相交判定和着色器编译。无需创建窗口。 |
-| `-L gpu` | 离屏像素、纹理过滤、曲线、着色器、字形缓存、跨窗口上传、绘制取消和模拟设备丢失。需要桌面会话和 Vulkan。 |
-| `-L desktop` | Windows 窗口外观、输入、呈现及画布读回。 |
-
-本地检查同步时，先安装 Khronos 验证层，设置 `VK_WINDOW_LIB_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，再运行 CTest。macOS 启用验证时还需配置 `-DVK_WINDOW_LIB_USE_VULKAN_LOADER=ON`。
+Windows 运行时需要支持 Vulkan 1.1 的显卡驱动。分发应用时，随程序附带所需的可再分发 DLL。
 
 ## 安装与链接
 
-使用 MSVC 时，将 `out/macos` 改为 `out/windows-msvc` 并加上 `--config Release`。使用 MSYS2 时，改为 `out/windows`。配置应用时，将 `CMAKE_PREFIX_PATH` 设为安装前缀。
+### 1. 安装库
+
+准备好[构建环境](#构建环境)后，在**仓库根目录**执行对应的一组命令。它们只构建库及其依赖，并将头文件、静态库和 CMake 包安装到 `$HOME/vk-window-install`。
+
+**macOS**
 
 ```sh
+cmake --preset macos
+cmake --build --preset macos --target vk_window_lib
 cmake --install out/macos --prefix "$HOME/vk-window-install"
 ```
 
+**Windows · MSVC**
+
+```powershell
+cmake --preset windows-msvc
+cmake --build --preset windows-msvc --target vk_window_lib
+cmake --install out/windows-msvc --config Release --prefix "$HOME/vk-window-install"
+```
+
+**Windows · MSYS2 CLANG64**
+
+```sh
+cmake --preset windows
+cmake --build --preset windows --target vk_window_lib
+cmake --install out/windows --prefix "$HOME/vk-window-install"
+```
+
+### 2. 创建应用
+
+两个平台使用相同的 C++20 接口和 CMake 目标。在仓库外新建一个应用目录，把[第一个窗口](#第一个窗口)保存为 `main.cpp`，在同一目录创建 `CMakeLists.txt`。
+
 ```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_app LANGUAGES CXX)
+
 find_package(vk_window_lib 1.2 CONFIG REQUIRED)
+add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE vk_window_lib::vk_window_lib)
 ```
 
-[GLFW 许可证](deps/glfw/LICENSE.md) · [miniaudio 许可证](deps/miniaudio/LICENSE)
+### 3. 编译并运行
+
+在**应用目录**执行对应的命令。如果自定义了安装位置，将 `CMAKE_PREFIX_PATH` 改成安装时使用的 `--prefix`。
+
+**macOS**
+
+```sh
+cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/vk-window-install"
+cmake --build build --config Release
+./build/my_app
+```
+
+**Windows · MSVC**
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$HOME/vk-window-install"
+cmake --build build --config Release
+.\build\Release\my_app.exe
+```
+
+**Windows · MSYS2 CLANG64**
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/vk-window-install"
+cmake --build build --config Release
+./build/my_app.exe
+```
+
+启动 Windows 应用前，确保 `shaderc_shared.dll` 在可执行文件旁或 `PATH` 中。
+
+## 运行生命游戏
+
+准备好[构建环境](#构建环境)后，直接在**仓库根目录**构建并启动[生命游戏](docs/zh-CN/examples/game-of-life.md)。无需安装库或创建 `main.cpp`。
+
+**macOS**
+
+```sh
+cmake --preset macos -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+cmake --build --preset macos --target vk_window_lib_example
+./out/macos/vk_window_lib
+```
+
+**Windows · MSVC**
+
+```powershell
+cmake --preset windows-msvc -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+cmake --build --preset windows-msvc --target vk_window_lib_example
+.\out\windows-msvc\Release\vk_window_lib.exe
+```
+
+**Windows · MSYS2 CLANG64**
+
+```sh
+cmake --preset windows -DVK_WINDOW_LIB_BUILD_DESKTOP_DEMO=ON
+cmake --build --preset windows --target vk_window_lib_example
+./out/windows/vk_window_lib.exe
+```
+
+拖动鼠标绘制或擦除细胞，按空格键播放或暂停，按右方向键推进一代。[事件循环](examples/main.cpp)在暂停时等待输入，播放时等待下一次更新。[绘制代码](examples/view.hpp)复用网格纹理，并提前缓存十个数字，因此代数从 99 变成 100 时无需加载新字形。
+
+**使用 VS Code 调试 Windows 示例。** 在 VS Code 中打开仓库根目录，安装 Microsoft 的 C/C++ 扩展。在“运行和调试”下拉框中选择 **Debug Desktop Demo (Windows / MSVC)**，按 **F5**。此配置会自动构建并启动带调试符号的 Debug 示例。构建任务优先使用环境变量 `VULKAN_SDK`，也可以使用仓库中的 `out/VulkanSDK`。
+
+## 许可证与项目链接
+
+[zlib 许可证](LICENSE) · [GLFW 许可证](deps/glfw/LICENSE.md) · [miniaudio 许可证](deps/miniaudio/LICENSE)

@@ -12,19 +12,26 @@ Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#insta
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Window window(Window::Options{.visible = false});
-    auto& canvas = window.GetCanvas();
-    auto layer = window.GetDevice().CreateRenderTexture({256, 256});
+    // The hidden window provides a graphics device and canvas for offscreen drawing.
+    vk_window_lib::Window window(vk_window_lib::Window::Options{.visible = false});
+
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // The GraphicsDevice creates a 256 × 256 pixel offscreen target. Convert its side length to logical points for drawing.
+    vk_window_lib::RenderTexture layer = window.GetDevice().CreateRenderTexture({256, 256});
     const float side = 256.0f / window.GetDisplayScale();
-    const auto painted = canvas.Render(layer, [&](Frame& frame) {
-        frame.DrawRect({0, 0, side, side}, color_blue_700);
-        frame.DrawCircle({side / 2, side / 2}, side / 3, color_amber_400);
+
+    // Frame records commands into layer. Check the submission result before reading or sampling the layer.
+    const vk_window_lib::FrameResult painted = canvas.Render(layer, [&](vk_window_lib::Frame& frame) {
+        frame.DrawRect({0, 0, side, side}, vk_window_lib::color_blue_700);
+        frame.DrawCircle({side / 2, side / 2}, side / 3, vk_window_lib::color_amber_400);
     });
-    if (painted != FrameResult::Submitted) return 1;
+    if (painted != vk_window_lib::FrameResult::Submitted) return 1;
+
+    // ReadPixels copies the layer into a CPU Image. SavePng writes that image to disk.
     layer.ReadPixels().SavePng("layer.png");
 }
 ```

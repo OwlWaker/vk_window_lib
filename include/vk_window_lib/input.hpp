@@ -259,7 +259,7 @@ class Input
         bool alt = false;
         // Whether Super or Command was held at a key or mouse button event.
         bool super = false;
-        // Whether KeyPress came from system auto-repeat.
+        // Whether the system repeated a held key.
         bool repeat = false;
         // Unicode code point submitted by TextInput; pre-edit text does not raise this event.
         char32_t codepoint = 0;

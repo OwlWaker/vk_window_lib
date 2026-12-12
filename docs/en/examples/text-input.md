@@ -9,35 +9,47 @@ Type in the window. The program appends committed UTF-8 once per event pump and 
 Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#install-and-link).
 
 ```cpp
+#include <optional>
+#include <string>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
+    // Application pumps events for all windows. Each Window owns its input queue and canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // value accumulates committed UTF-8 text. Use the same TextFont to prepare glyphs and draw them.
     std::string value;
-    const TextFont font{.size = 24};
+    const vk_window_lib::TextFont font{.size = 24};
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input belongs to this window. NextEvent removes one queued event at a time.
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
+        // Append this snapshot’s text once, then prepare missing glyphs while the canvas is idle.
         value.append(input.GetSnapshot().GetTextInput());
         if (!canvas.IsFontCached(value, font)) canvas.CacheText(value, font);
-        const auto result = canvas.Render([&](Frame& frame) {
-            frame.DrawRect({12, 12, 480, 64}, color_white);
+
+        // Frame records commands during the callback. FrameResult tells the caller whether submission succeeded.
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            frame.DrawRect({12, 12, 480, 64}, vk_window_lib::color_white);
+
+            // The scissor clips drawing to the text field until PopScissor restores the previous clip.
             frame.PushScissor({20, 16, 464, 56});
-            frame.DrawText({20, 20}, 464, value, color_black, font);
+            frame.DrawText({20, 20}, 464, value, vk_window_lib::color_black, font);
             frame.PopScissor();
         });
 
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();
         return true;
     });

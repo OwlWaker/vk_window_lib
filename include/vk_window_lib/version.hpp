@@ -8,7 +8,7 @@
 // Current public API minor version.
 #define VK_WINDOW_LIB_VERSION_MINOR 2
 // Current public API patch version.
-#define VK_WINDOW_LIB_VERSION_PATCH 1
+#define VK_WINDOW_LIB_VERSION_PATCH 2
 #define VK_WINDOW_LIB_VERSION_STRINGIFY_IMPL(value) #value
 #define VK_WINDOW_LIB_VERSION_STRINGIFY(value) VK_WINDOW_LIB_VERSION_STRINGIFY_IMPL(value)
 

@@ -56,7 +56,7 @@ static std::array<ShapeVertex, 4> GetCoverageVertices(const Transform2D& transfo
 {
     const Rect bounds{ToTransformFloat(left - padding), ToTransformFloat(top - padding), ToTransformFloat(right - left + 2 * padding),
                       ToTransformFloat(bottom - top + 2 * padding)};
-    const auto corners = GetRectCorners(bounds);
+    const std::array<Point, 4> corners = GetRectCorners(bounds);
     std::array<ShapeVertex, 4> vertices;
     // Convert and validate the expanded geometry before recording the command.
     for (std::size_t index = 0; index < corners.size(); ++index)
@@ -70,7 +70,7 @@ static std::array<ShapeVertex, 4> GetCoverageVertices(const Transform2D& transfo
 
 void Renderer::RecordClear(Rect rect)
 {
-    const auto region = ClipToFrame(ToFramebufferRegion(rect));
+    const PixelRegion region = ClipToFrame(ToFramebufferRegion(rect));
     if (region.width > 0 && region.height > 0) commands_.push_back({{}, ClearCommand{region}});
 }
 
@@ -82,7 +82,7 @@ void Renderer::RecordCircle(Point center, float radius, Color color, std::option
 
     if (radius < 0 || width < 0) throw ArgumentError("Circle radius and thickness must be non-negative");
 
-    const auto point = ToFramebuffer(center);
+    const Point point = ToFramebuffer(center);
     const float pixel_radius = radius * frame_.display_scale;
     const Rect rect{point.x - pixel_radius, point.y - pixel_radius, pixel_radius * 2, pixel_radius * 2};
     const Canvas::CornerRadii radii{pixel_radius, pixel_radius, pixel_radius, pixel_radius};
@@ -129,7 +129,7 @@ void Renderer::AppendPixelRect(Rect input, Canvas::CornerRadii radii, Color fill
 
     ClampRadii(rect, radii);
     border_width = std::clamp(border_width, 0.0f, GetMaxCornerRadius(rect));
-    const auto corners =
+    const std::array<ShapeVertex, 4> corners =
         GetCoverageVertices(frame_.transform, rect.x, rect.y, rect.GetRight(), rect.GetBottom(), GetCoveragePadding(frame_.transform));
     commands_.push_back({frame_.scissor, RectCommand{corners, rect, radii, ToLinearColor(fill), ToLinearColor(border), border_width}, frame_.blend});
 }
@@ -139,7 +139,7 @@ void Renderer::RecordTriangle(Point first_points, Point second_points, Point thi
     const Point first = ToFramebuffer(first_points);
     const Point second = ToFramebuffer(second_points);
     const Point third = ToFramebuffer(third_points);
-    for (const auto point : {first, second, third})
+    for (const Point point : {first, second, third})
     {
         RequirePoint(point);
     }
@@ -149,7 +149,7 @@ void Renderer::RecordTriangle(Point first_points, Point second_points, Point thi
 
     if (cross == 0 || color.a <= 0) return;
 
-    auto coverage = BuildTriangleCoverage({first, second, third}, frame_.transform, frame_.size, frame_.scissor);
+    std::vector<CoverageVertex> coverage = BuildTriangleCoverage({first, second, third}, frame_.transform, frame_.size, frame_.scissor);
 
     if (coverage.empty()) return;
 
@@ -171,21 +171,23 @@ void Renderer::RecordLine(Point from_points, Point to_points, Color color, float
     if (thickness == 0.0f || color.a <= 0.0f) return;
 
     const double padding = thickness * 0.5 + GetCoveragePadding(frame_.transform);
-    const auto corners = GetCoverageVertices(frame_.transform, std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x),
-                                             std::max(from.y, to.y), padding);
+    const std::array<ShapeVertex, 4> corners = GetCoverageVertices(frame_.transform, std::min(from.x, to.x), std::min(from.y, to.y),
+                                                                   std::max(from.x, to.x), std::max(from.y, to.y), padding);
     commands_.push_back({frame_.scissor, LineCommand{corners, from, to, ToLinearColor(color), thickness}, frame_.blend});
+}
+
+static double SecondDifference(const Transform2D& transform, Point p, Point q, Point r)
+{
+    const double x = double(p.x) - 2.0 * q.x + r.x;
+    const double y = double(p.y) - 2.0 * q.y + r.y;
+    return std::hypot(transform.m00 * x + transform.m01 * y, transform.m10 * x + transform.m11 * y);
 }
 
 static int CurveSegmentCount(const Transform2D& transform, Point a, Point b, Point c, Point d, int requested)
 {
     // The chord error is at most max|P''(t)| / (8 * n^2). For a cubic the maximum is at an endpoint.
     // Stop subdividing below 1/64 of a target pixel and bound fragment work even for extreme offscreen control points.
-    const auto second_difference = [&](Point p, Point q, Point r) {
-        const double x = double(p.x) - 2.0 * q.x + r.x;
-        const double y = double(p.y) - 2.0 * q.y + r.y;
-        return std::hypot(transform.m00 * x + transform.m01 * y, transform.m10 * x + transform.m11 * y);
-    };
-    const double curvature = std::max(second_difference(a, b, c), second_difference(b, c, d));
+    const double curvature = std::max(SecondDifference(transform, a, b, c), SecondDifference(transform, b, c, d));
     const double sufficient = std::ceil(std::sqrt(48.0 * curvature));
     return std::min(requested, static_cast<int>(std::clamp(sufficient, 1.0, 2048.0)));
 }
@@ -198,7 +200,7 @@ void Renderer::RecordCubicBezier(Point start, Point control1, Point control2, Po
     const Point b = ToFramebuffer(control1);
     const Point c = ToFramebuffer(control2);
     const Point d = ToFramebuffer(end);
-    for (const auto point : {a, b, c, d})
+    for (const Point point : {a, b, c, d})
         RequirePoint(point);
 
     segments = CurveSegmentCount(frame_.transform, a, b, c, d, segments);
@@ -211,7 +213,7 @@ void Renderer::RecordCubicBezier(Point start, Point control1, Point control2, Po
     if (width == 0 || color.a <= 0) return;
 
     // The entire curve lies inside its control hull. Blend the union of the round segments once per pixel.
-    const auto corners =
+    const std::array<ShapeVertex, 4> corners =
         GetCoverageVertices(frame_.transform, std::min({a.x, b.x, c.x, d.x}), std::min({a.y, b.y, c.y, d.y}), std::max({a.x, b.x, c.x, d.x}),
                             std::max({a.y, b.y, c.y, d.y}), width * 0.5 + GetCoveragePadding(frame_.transform));
     commands_.push_back({frame_.scissor, LineCommand{corners, a, d, ToLinearColor(color), width, b, c, segments}, frame_.blend});
@@ -220,7 +222,7 @@ void Renderer::RecordCubicBezier(Point start, Point control1, Point control2, Po
 static void TransformVertices(std::span<TextureVertex> vertices, const Transform2D& transform, Point offset = {})
 {
     if (transform.IsIdentity() && offset.x == 0 && offset.y == 0) return;
-    for (auto& vertex : vertices)
+    for (TextureVertex& vertex : vertices)
     {
         const Point point = transform.ToTransformed({vertex.x + offset.x, vertex.y + offset.y});
         vertex.x = point.x;
@@ -259,12 +261,12 @@ void Renderer::RecordText(Point top_left, float alignment_width, std::string_vie
 
     // All lines must pass cache validation before recording can start.
     FontRenderer& font = *selected;
-    const auto lines = font.GetCachedLineLayouts(text, pixel_size);
-    const auto metrics = font.GetLineMetrics(pixel_size);
+    const std::vector<std::shared_ptr<const TextLayout>> lines = font.GetCachedLineLayouts(text, pixel_size);
+    const LineMetrics metrics = font.GetLineMetrics(pixel_size);
     // Accumulate baselines in double and round each line to avoid accumulating line-spacing error.
     const double baseline_step = double(metrics.ascent + metrics.descent + metrics.line_gap) * line_spacing;
     double baseline_y = double(origin.y) + metrics.ascent;
-    for (const auto& layout : lines)
+    for (const std::shared_ptr<const TextLayout>& layout : lines)
     {
         if (layout)
         {
@@ -278,7 +280,7 @@ void Renderer::RecordText(Point top_left, float alignment_width, std::string_vie
             const float origin_x = std::floor(line_x);
             (void)ToPixelCoordinate(origin_x);
             const Point line_origin{origin_x, ToTransformFloat(std::round(baseline_y))};
-            for (auto& run : font.BuildLineRuns(pixel_size, line_x - origin_x, *layout))
+            for (TextRun& run : font.BuildLineRuns(pixel_size, line_x - origin_x, *layout))
             {
                 if (run.vertices.empty()) continue;
                 TransformVertices(run.vertices, frame_.transform, line_origin);
@@ -300,7 +302,7 @@ std::shared_ptr<VulkanTexture> Renderer::GetSampledTexture(const TextureView& te
 
     if (!device.IsSameDevice(texture.GetDevice())) throw DeviceMismatchError("Texture belongs to a different Vulkan device");
 
-    const auto resource = detail::TextureAccess::GetResource(texture);
+    const std::shared_ptr<VulkanTexture> resource = detail::TextureAccess::GetResource(texture);
 
     if (!resource->CanSample()) throw StateError("Sampling requires committed pixels and no active writer");
 
@@ -316,11 +318,11 @@ void Renderer::RecordTexture(Rect destination_points, const TextureView& texture
     if (options.filter != Canvas::Filter::Linear && options.filter != Canvas::Filter::Nearest) throw ArgumentError("Invalid texture filter");
 
     RequireColor(options.tint);
-    const auto resource = GetSampledTexture(texture);
+    const std::shared_ptr<VulkanTexture> resource = GetSampledTexture(texture);
     const PixelSize texture_size = resource->size;
     const float texture_width = static_cast<float>(texture_size.width);
     const float texture_height = static_cast<float>(texture_size.height);
-    const auto source = options.source_pixels.value_or(PixelRect{0, 0, texture_width, texture_height});
+    const PixelRect source = options.source_pixels.value_or(PixelRect{0, 0, texture_width, texture_height});
     const Rect source_rect{source.x, source.y, source.width, source.height};
     RequireRegion(source_rect);
 
@@ -333,7 +335,7 @@ void Renderer::RecordTexture(Rect destination_points, const TextureView& texture
 
     const Point uv_min{source_rect.x / texture_width, source_rect.y / texture_height};
     const Point uv_max{source_rect.GetRight() / texture_width, source_rect.GetBottom() / texture_height};
-    const auto vertices = MakeTextureQuad(destination, uv_min, uv_max, options.rotation_degrees);
+    const std::array<TextureVertex, 6> vertices = MakeTextureQuad(destination, uv_min, uv_max, options.rotation_degrees);
     TrackRead(resource);
     commands_.push_back(
         {frame_.scissor,
@@ -344,7 +346,7 @@ void Renderer::RecordTexture(Rect destination_points, const TextureView& texture
 void Renderer::RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::span<const std::uint32_t> indices,
                             const std::optional<TextureView>& texture, std::optional<PixelRect> source_pixels)
 {
-    auto count = indices.size();
+    std::size_t count = indices.size();
 
     if (indices.empty()) count = vertices.size();
 
@@ -358,7 +360,7 @@ void Renderer::RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::spa
 
     if (texture) mesh.texture = GetSampledTexture(*texture);
 
-    for (const auto index : indices)
+    for (const unsigned int index : indices)
     {
         if (index >= vertices.size()) throw ArgumentError("DrawMesh2D index exceeds the vertex array");
     }
@@ -367,7 +369,7 @@ void Renderer::RecordMesh2D(std::span<const Canvas::Vertex2D> vertices, std::spa
 
     mesh.indices.assign(indices.begin(), indices.end());
     mesh.vertices.reserve(vertices.size());
-    for (const auto& vertex : vertices)
+    for (const Canvas::Vertex2D& vertex : vertices)
     {
         const Point point = frame_.transform.ToTransformed(ToFramebuffer(vertex.position));
         RequirePoint(vertex.uv);
@@ -389,14 +391,14 @@ void Renderer::RecordShader(Rect destination_points, const Shader& shader, const
 
     if (!shader.IsValid()) throw StateError("DrawShader requires a valid shader");
 
-    const auto device = GetDevice();
+    const GraphicsDevice device = GetDevice();
 
     if (!device.IsUsable()) throw DeviceUnavailableError("DrawShader requires a usable graphics device");
 
     if (!device.IsSameDevice(shader.GetDevice())) throw DeviceMismatchError("Shader belongs to a different graphics device");
 
-    const auto payload = detail::MakeShaderPayload(shader.GetFormat(), inputs, parameters, destination, frame_.display_scale);
-    const auto sources = inputs.sources;
+    const detail::ShaderPayload payload = detail::MakeShaderPayload(shader.GetFormat(), inputs, parameters, destination, frame_.display_scale);
+    const std::span<const TextureView> sources = inputs.sources;
     if (sources.size() > Shader::max_sources) throw ArgumentError("DrawShader accepts at most four textures");
 
     std::array<std::shared_ptr<VulkanTexture>, Shader::max_sources> textures;
@@ -411,7 +413,7 @@ void Renderer::RecordShader(Rect destination_points, const Shader& shader, const
     {
         std::fill(textures.begin() + sources.size(), textures.end(), backend_.GetSharedResources().GetWhiteTexture());
     }
-    const auto vertices = MakeTextureQuad(destination, {0, 0}, {1, 1}, 0);
+    const std::array<TextureVertex, 6> vertices = MakeTextureQuad(destination, {0, 0}, {1, 1}, 0);
     for (std::size_t i = 0; i < sources.size(); ++i)
     {
         TrackRead(textures[i]);
@@ -421,9 +423,9 @@ void Renderer::RecordShader(Rect destination_points, const Shader& shader, const
 
 std::array<TextureVertex, 6> Renderer::MakeTextureQuad(Rect destination, Point uv_min, Point uv_max, float rotation) const
 {
-    const auto [u0, v0] = uv_min;
-    const auto [u1, v1] = uv_max;
-    const auto corners = GetRectCorners(destination);
+    const float u0 = uv_min.x, v0 = uv_min.y;
+    const float u1 = uv_max.x, v1 = uv_max.y;
+    const std::array<Point, 4> corners = GetRectCorners(destination);
     const float center_x = destination.GetCenterX();
     const float center_y = destination.GetCenterY();
     const Transform2D rotation_matrix = Transform2D::Rotation(rotation);

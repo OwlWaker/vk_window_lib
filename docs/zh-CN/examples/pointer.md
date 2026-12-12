@@ -9,24 +9,31 @@
 将可执行目标链接到 [`vk_window_lib::vk_window_lib`](../../../README.zh-CN.md#安装与链接)。
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
 int main()
 {
+    // Application 统一处理系统事件。每个 Window 都有独立的输入队列和画布。
     vk_window_lib::Application application;
     vk_window_lib::Window window;
     application.Run([&] {
-        auto& input = window.GetInput();
-        const auto& snapshot = input.GetSnapshot();
+        // Input 由这个窗口持有。NextEvent 每次从队列中取出一个事件。
+        vk_window_lib::Input& input = window.GetInput();
+
+        // 快照保存本轮开始时发布的按键、鼠标按钮和指针位置等状态。
+        const vk_window_lib::Input::Snapshot& snapshot = input.GetSnapshot();
 
         if (snapshot.GetState(vk_window_lib::Input::Key::Escape).pressed) return false;
 
-        while (const auto event = input.NextEvent())
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
             if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
-        const auto result = window.GetCanvas().Render([&](vk_window_lib::Frame& frame) {
+        // 当前窗口的 Canvas 提供临时的 Frame 来记录绘制命令。FrameResult 表示这一帧的提交结果。
+        const vk_window_lib::FrameResult result = window.GetCanvas().Render([&](vk_window_lib::Frame& frame) {
             if (snapshot.GetState(vk_window_lib::Input::MouseButton::Left).down)
             {
                 frame.DrawCircle(snapshot.GetMousePosition(), 10, vk_window_lib::color_blue);

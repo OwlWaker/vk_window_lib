@@ -111,7 +111,7 @@ BeginFrameResult Renderer::Redraw(Color background, bool visible_and_not_minimiz
     {
         // Uses the swapchain size only after acquiring the frame, avoiding stale-size clipping initialization during recreation.
         PixelRegion frame_region;
-        const auto result = backend_.BeginWindowFrame(requested, frame_region);
+        const BeginFrameResult result = backend_.BeginWindowFrame(requested, frame_region);
         if (result != BeginFrameResult::Started)
         {
             FinishFrame();
@@ -133,7 +133,7 @@ void Renderer::RedrawTexture(const RenderTexture& target, Color background)
     frame_.active = true;
     try
     {
-        const auto region = backend_.BeginTextureFrame(detail::TextureAccess::GetResource(target));
+        const PixelRegion region = backend_.BeginTextureFrame(detail::TextureAccess::GetResource(target));
         BeginDrawing(region, true, background);
     }
     catch (...)
@@ -155,7 +155,7 @@ FrameResult Renderer::Present()
     RequireActiveFrame();
     try
     {
-        const auto result = backend_.SubmitFrame(commands_, frame_.full);
+        const FrameResult result = backend_.SubmitFrame(commands_, frame_.full);
         FinishFrame();
         return result;
     }
@@ -180,8 +180,8 @@ Point Renderer::ToFramebuffer(Point point) const
 Rect Renderer::ToFramebuffer(Rect rect) const
 {
     RequireRegion(rect);
-    const auto [x, y, width, height] = rect;
-    return {x * frame_.display_scale, y * frame_.display_scale, width * frame_.display_scale, height * frame_.display_scale};
+    const float scale = frame_.display_scale;
+    return {rect.x * scale, rect.y * scale, rect.w * scale, rect.h * scale};
 }
 
 FramebufferRect Renderer::ToFramebufferRegion(Rect rect) const
@@ -235,7 +235,7 @@ static Transform2D ToPixelTransform(const Transform2D& transform, float scale)
 {
     RequireTransform(transform);
     // Both coordinate spaces use the same uniform scale, so only the translation components with length units need conversion.
-    auto result = transform;
+    Transform2D result = transform;
     result.tx = ToTransformFloat(double(transform.tx) * scale);
     result.ty = ToTransformFloat(double(transform.ty) * scale);
     return result;
@@ -244,7 +244,7 @@ static Transform2D ToPixelTransform(const Transform2D& transform, float scale)
 void Renderer::PushTransform(const Transform2D& transform)
 {
     RequireActiveFrame();
-    const auto next = frame_.transform * ToPixelTransform(transform, frame_.display_scale);
+    const Transform2D next = frame_.transform * ToPixelTransform(transform, frame_.display_scale);
     frame_.transform_stack.push_back(frame_.transform);
     frame_.transform = next;
 }
@@ -268,7 +268,7 @@ void Renderer::ResetTransform()
 Transform2D Renderer::GetTransform() const
 {
     RequireActiveFrame();
-    auto result = frame_.transform;
+    Transform2D result = frame_.transform;
     result.tx = ToTransformFloat(double(result.tx) / frame_.display_scale);
     result.ty = ToTransformFloat(double(result.ty) / frame_.display_scale);
     return result;
@@ -277,7 +277,7 @@ Transform2D Renderer::GetTransform() const
 void Renderer::SetScissor(Rect rect)
 {
     RequireActiveFrame();
-    const auto pixels = ToFramebufferRegion(rect);
+    const FramebufferRect pixels = ToFramebufferRegion(rect);
     frame_.scissor = ClipToFrame(pixels);
 }
 
@@ -290,7 +290,7 @@ void Renderer::ClearScissor()
 void Renderer::PushScissor(Rect input)
 {
     RequireActiveFrame();
-    const auto pixels = ToClippedPixelRegion(ToFramebufferRegion(input), frame_.size);
+    const PixelRegion pixels = ToClippedPixelRegion(ToFramebufferRegion(input), frame_.size);
     frame_.scissor_stack.push_back(frame_.scissor);
     frame_.scissor = IntersectRegions(pixels, frame_.scissor);
 }

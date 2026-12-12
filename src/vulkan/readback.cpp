@@ -13,12 +13,12 @@ namespace vk_window_lib
 {
 static VkResult WaitForReadback(VkDevice device, VkFence fence) noexcept
 {
-    const auto result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+    const VkResult result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
 
     if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) return result;
 
     // A failed host wait does not cancel a submission. Keep command storage alive until completion or device loss.
-    const auto idle = vkDeviceWaitIdle(device);
+    const VkResult idle = vkDeviceWaitIdle(device);
 
     if (idle == VK_SUCCESS) return result;
 
@@ -26,7 +26,7 @@ static VkResult WaitForReadback(VkDevice device, VkFence fence) noexcept
 
     for (;;)
     {
-        const auto status = vkGetFenceStatus(device, fence);
+        const VkResult status = vkGetFenceStatus(device, fence);
 
         if (status == VK_SUCCESS) return result;
 
@@ -104,7 +104,7 @@ std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device_resource
     Check(vkQueueSubmit(queue, 1, &submit, readback_fence), "Cannot submit the readback command");
     Check(WaitForReadback(device, readback_fence), "Cannot wait for the readback fence");
 
-    const auto* source = static_cast<const std::uint16_t*>(buffer.mapped);
+    const std::uint16_t* source = static_cast<const std::uint16_t*>(buffer.mapped);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4);
 
     for (std::size_t index = 0; index < pixels.size(); index += 4)

@@ -60,7 +60,7 @@ SwapchainPresenter::SwapchainPresenter(DeviceResources& device, GLFWwindow* wind
     }
     else
     {
-        const auto selected = SelectPresentationDevice(instance, surface_.handle, vsync);
+        const PresentationDevice selected = SelectPresentationDevice(instance, surface_.handle, vsync);
         device.InitializeDevice(selected.physical, selected.queue_family);
         present_mode_ = selected.present_mode;
     }
@@ -73,8 +73,8 @@ void SwapchainPresenter::OnDrawableSizeChanged(PixelSize size)
 
 bool SwapchainPresenter::BeginRecording(const DeviceResources& device, FrameScheduler& frames)
 {
-    const auto available = frames.GetImageAvailable(frames.GetCurrentSlot());
-    const auto result = vkAcquireNextImageKHR(device.GetDevice(), swapchain_.handle, UINT64_MAX, available, VK_NULL_HANDLE, &image_index_);
+    const VkSemaphore available = frames.GetImageAvailable(frames.GetCurrentSlot());
+    const VkResult result = vkAcquireNextImageKHR(device.GetDevice(), swapchain_.handle, UINT64_MAX, available, VK_NULL_HANDLE, &image_index_);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
     {
         RequestRebuild();
@@ -104,7 +104,7 @@ FrameResult SwapchainPresenter::Present(const DeviceResources& device, FrameSche
 {
     const uint32_t slot = frames.GetCurrentSlot();
     const VkCommandBuffer cmd = frames.GetCommandBuffer(slot);
-    const auto& image = swapchain_.images[image_index_];
+    const PresentationImage& image = swapchain_.images[image_index_];
     TransitionImage(cmd, image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     BlitCanvas(cmd, GetCanvas().image, image.image, GetExtent());
@@ -124,7 +124,7 @@ FrameResult SwapchainPresenter::Present(const DeviceResources& device, FrameSche
     submit.pCommandBuffers = &cmd;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &finished;
-    const auto queue = device.GetSharedQueue();
+    const VkQueue queue = device.GetSharedQueue();
     frames.Submit(device.GetDevice(), queue, submit);
 
     const VkSwapchainKHR chain = swapchain_.handle.Get();
@@ -176,11 +176,11 @@ VkCompositeAlphaFlagBitsKHR ChoosePreferredCompositeAlpha(const VkSurfaceCapabil
                                                 VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
     constexpr std::array opaque_preference{VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
                                            VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR};
-    const auto* preferred = &opaque_preference;
+    const std::array<VkCompositeAlphaFlagBitsKHR, 4>* preferred = &opaque_preference;
 
     if (transparent) preferred = &transparent_preference;
 
-    for (const auto mode : *preferred)
+    for (const VkCompositeAlphaFlagBitsKHR mode : *preferred)
     {
         if (caps.supportedCompositeAlpha & mode) return mode;
     }
@@ -235,7 +235,7 @@ void SwapchainPresenter::RebuildSwapchain(DeviceResources& resources, VkRenderPa
     resources.ObserveResult(wait_result);
     Check(wait_result, "Cannot wait for the window queue");
 
-    const auto composite = WindowSurface::ChooseCompositeAlpha(caps, transparent_);
+    const VkCompositeAlphaFlagBitsKHR composite = WindowSurface::ChooseCompositeAlpha(caps, transparent_);
 
     // MoltenVK may implement format conversion with a draw, so declare both color attachment and transfer destination usage.
     constexpr VkImageUsageFlags kImageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -264,14 +264,14 @@ void SwapchainPresenter::RebuildSwapchain(DeviceResources& resources, VkRenderPa
     {
         Check(vkCreateSwapchainKHR(device, &create_info, nullptr, next_swapchain.handle.Put()), "Cannot create the swapchain");
         surface_.OnSwapchainCreated();
-        const auto images = GetSwapchainImages(device, next_swapchain.handle);
+        const std::vector<VkImage> images = GetSwapchainImages(device, next_swapchain.handle);
 
         VkSemaphoreCreateInfo semaphore_info{};
         semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
         next_swapchain.images.resize(images.size());
         for (std::size_t i = 0; i < images.size(); ++i)
         {
-            auto& entry = next_swapchain.images[i];
+            PresentationImage& entry = next_swapchain.images[i];
             entry.image = images[i];
             entry.render_finished.SetDeleter({device});
             Check(vkCreateSemaphore(device, &semaphore_info, nullptr, entry.render_finished.Put()), "Cannot create a render finished semaphore");

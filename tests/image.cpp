@@ -46,7 +46,7 @@ void CheckOrientation()
                                      22,  1,   4,  0, 1, 0,  0, 0, 1,   0, 0, 0,                               // rows per strip
                                      23,  1,   4,  0, 1, 0,  0, 0, 2,   0, 0, 0,                               // strip byte count
                                      0,   0,   0,  0, 0, 255};
-    const auto image = Image::Decode(tiff);
+    const Image image = Image::Decode(tiff);
     Check(image.size.width == 1 && image.size.height == 2 && image.rgba8.size() == 8 && image.rgba8[0] == 0 && image.rgba8[4] == 255,
           "EXIF orientation");
 }
@@ -64,7 +64,7 @@ void CheckFiles()
         const Image image{{2, 1}, {32, 64, 128, 255, 9, 8, 7, 255}};
         image.SavePng(path);
         Check(Image::Load(path).rgba8 == image.rgba8, "UTF-8 PNG path");
-        const auto replacement = image.Crop({1, 0, 1, 1});
+        const Image replacement = image.Crop({1, 0, 1, 1});
         replacement.SavePng(path);
         Check(Image::LoadAsync(path).Wait().rgba8 == replacement.rgba8, "PNG replacement and async load");
     }

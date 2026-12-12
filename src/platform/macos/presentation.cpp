@@ -14,7 +14,7 @@ namespace vk_window_lib
 {
 std::unique_ptr<Window::Impl> Window::Impl::Create(Window& owner, const Window::Options& options)
 {
-    auto path = WindowPresentationPath::OpaqueSurface;
+    WindowPresentationPath path = WindowPresentationPath::OpaqueSurface;
 
     if (options.transparent) path = WindowPresentationPath::TransparentSurface;
 

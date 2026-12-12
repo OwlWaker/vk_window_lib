@@ -9,31 +9,39 @@ Resize the window by dragging an edge. A blue rectangle keeps a 20-point margin.
 Link the executable to [`vk_window_lib::vk_window_lib`](../../../README.md#install-and-link).
 
 ```cpp
+#include <optional>
+
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/window.hpp>
 
-using namespace vk_window_lib;
-
 int main()
 {
-    Application app;
-    Window window;
-    auto& canvas = window.GetCanvas();
+    // Application pumps events for all windows. Each Window owns its input queue and canvas.
+    vk_window_lib::Application app;
+    vk_window_lib::Window window;
+
+    // Canvas schedules drawing for this window or an offscreen texture.
+    vk_window_lib::Canvas& canvas = window.GetCanvas();
+
+    // SizeLimits constrains the content area in logical points. The current size still depends on the user’s resize.
     window.SetSizeLimits({.minimum = {{640, 480}}, .maximum = {{1600, 900}}});
 
     app.Run([&] {
-        auto& input = window.GetInput();
-        while (const auto event = input.NextEvent())
+        // Input belongs to this window. NextEvent removes one queued event at a time.
+        vk_window_lib::Input& input = window.GetInput();
+        while (const std::optional<vk_window_lib::Input::Event> event = input.NextEvent())
         {
-            if (event->type == Input::Event::Type::CloseRequested) return false;
+            if (event->type == vk_window_lib::Input::Event::Type::CloseRequested) return false;
         }
 
-        const auto result = canvas.Render([&](Frame& frame) {
-            const auto size = window.GetSize();
-            frame.DrawRect({20, 20, size.width - 40, size.height - 40}, color_blue_500);
+        // Frame records commands during the callback. FrameResult tells the caller whether submission succeeded.
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
+            // Size gives the current content width and height in logical points.
+            const vk_window_lib::Size size = window.GetSize();
+            frame.DrawRect({20, 20, size.width - 40, size.height - 40}, vk_window_lib::color_blue_500);
         });
 
-        if (result != FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
+        if (result != vk_window_lib::FrameResult::Submitted) app.WaitEvents(1.0 / 60.0);
         else app.WaitEvents();
         return true;
     });

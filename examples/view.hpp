@@ -15,6 +15,7 @@
 
 #include "life.hpp"
 
+// Identifies the action associated with a button.
 enum class Control
 {
     None,
@@ -38,6 +39,7 @@ inline std::optional<Pattern> PresetFor(Control control)
     }
 }
 
+// Pairs an action with its clickable bounds and label.
 struct Button
 {
     Control control;
@@ -50,22 +52,23 @@ constexpr vk_window_lib::Color Rgb(unsigned int hex, float alpha = 1.0f)
     return {static_cast<float>((hex >> 16) & 255) / 255, static_cast<float>((hex >> 8) & 255) / 255, static_cast<float>(hex & 255) / 255, alpha};
 }
 
-inline constexpr auto ink = Rgb(0x365847), muted = Rgb(0x53625a);
-inline constexpr auto dark_ink = Rgb(0xd6eddd), dark_muted = Rgb(0xb6c8bd);
-inline constexpr auto field = Rgb(0x192e27), lattice = Rgb(0x85a58e, 0.12f), live = Rgb(0xc4f48a);
-inline constexpr auto rule = Rgb(0x819388, 0.40f);
-inline constexpr auto button_text = Rgb(0x162a20, 0.97f);
+inline constexpr vk_window_lib::Color ink = Rgb(0x365847), muted = Rgb(0x53625a);
+inline constexpr vk_window_lib::Color dark_ink = Rgb(0xd6eddd), dark_muted = Rgb(0xb6c8bd);
+inline constexpr vk_window_lib::Color field = Rgb(0x192e27), lattice = Rgb(0x85a58e, 0.12f), live = Rgb(0xc4f48a);
+inline constexpr vk_window_lib::Color rule = Rgb(0x819388, 0.40f);
+inline constexpr vk_window_lib::Color button_text = Rgb(0x162a20, 0.97f);
 inline constexpr unsigned int button_tint = 0xc0cfc4;
-inline constexpr auto button_fill = Rgb(button_tint, 0.53f);
-inline constexpr auto button_hover_fill = Rgb(button_tint, 0.70f);
-inline constexpr auto button_pressed_fill = Rgb(button_tint, 0.85f);
-inline constexpr auto preset_selected_fill = Rgb(0x9dca9e, 0.66f);
-inline constexpr auto play_text = Rgb(0xf4fff7, 0.96f);
-inline constexpr auto play_fill = Rgb(0x235845, 0.93f);
-inline constexpr auto play_hover_fill = Rgb(0x306b54, 0.95f);
-inline constexpr auto play_pressed_fill = Rgb(0x172f28, 0.95f);
-inline constexpr auto cell_hover_outline = Rgb(0xffffff, 0.78f);
+inline constexpr vk_window_lib::Color button_fill = Rgb(button_tint, 0.53f);
+inline constexpr vk_window_lib::Color button_hover_fill = Rgb(button_tint, 0.70f);
+inline constexpr vk_window_lib::Color button_pressed_fill = Rgb(button_tint, 0.85f);
+inline constexpr vk_window_lib::Color preset_selected_fill = Rgb(0x9dca9e, 0.66f);
+inline constexpr vk_window_lib::Color play_text = Rgb(0xf4fff7, 0.96f);
+inline constexpr vk_window_lib::Color play_fill = Rgb(0x235845, 0.93f);
+inline constexpr vk_window_lib::Color play_hover_fill = Rgb(0x306b54, 0.95f);
+inline constexpr vk_window_lib::Color play_pressed_fill = Rgb(0x172f28, 0.95f);
+inline constexpr vk_window_lib::Color cell_hover_outline = Rgb(0xffffff, 0.78f);
 
+// Describes how to position, align and color a line of text.
 struct Caption
 {
     vk_window_lib::Rect bounds;
@@ -75,6 +78,7 @@ struct Caption
     vk_window_lib::Canvas::Align align = vk_window_lib::Canvas::Align::Left;
 };
 
+// Computes drawing bounds and maps pointer positions back to buttons and cells.
 struct Layout
 {
     explicit Layout(vk_window_lib::Size size)
@@ -106,7 +110,7 @@ struct Layout
 
     Control HitButton(vk_window_lib::Point position) const
     {
-        for (const auto& button : buttons)
+        for (const Button& button : buttons)
         {
             if (button.bounds.Contains(position)) return button.control;
         }
@@ -137,6 +141,7 @@ inline constexpr float counter_size = 26;
 inline constexpr float button_text_size = 16;
 inline constexpr std::string_view pause_label = "暂停";
 
+// Pairs a simulation rate with the label shown on the speed button.
 struct Speed
 {
     int generations_per_second;
@@ -145,6 +150,7 @@ struct Speed
 
 inline constexpr std::array<Speed, 3> speeds{{{2, "2 代 / 秒"}, {6, "6 代 / 秒"}, {12, "12 代 / 秒"}}};
 
+// Tracks the preset, playback settings and current pointer interaction.
 struct Controls
 {
     Pattern pattern = Pattern::Pulsars;
@@ -157,16 +163,16 @@ struct Controls
 
 inline void PrepareText(vk_window_lib::Canvas& canvas, const Layout& layout)
 {
-    for (const auto& caption : layout.captions)
+    for (const Caption& caption : layout.captions)
     {
         canvas.CacheText(caption.text, {.size = caption.size});
     }
-    for (const auto& button : layout.buttons)
+    for (const Button& button : layout.buttons)
     {
         if (!button.label.empty()) canvas.CacheText(button.label, {.size = button_text_size});
     }
     canvas.CacheText(pause_label, {.size = button_text_size});
-    for (const auto& speed : speeds)
+    for (const Speed& speed : speeds)
     {
         canvas.CacheText(speed.label, {.size = button_text_size});
     }
@@ -201,7 +207,7 @@ inline void DrawCells(vk_window_lib::Frame& frame, const Layout& layout, const B
         {
             if (!board.Alive({x, y})) continue;
 
-            const auto box = layout.CellBounds({x, y});
+            const vk_window_lib::Rect box = layout.CellBounds({x, y});
             frame.DrawRoundedRect({box.x + 1, box.y + 1, box.w - 1, box.h - 1}, 2, live);
         }
     }
@@ -213,7 +219,7 @@ inline void DrawButton(vk_window_lib::Frame& frame, const Button& button, const 
 {
     const bool hot = controls.hovered_button == button.control;
     const bool pressed = hot && controls.pressed == button.control;
-    auto fill = button_fill;
+    vk_window_lib::Color fill = button_fill;
     Caption caption{button.bounds, button.label, button_text_size, button_text, vk_window_lib::Canvas::Align::Center};
 
     if (button.control == Control::Speed) caption.text = speeds[controls.speed_index].label;
@@ -254,6 +260,7 @@ inline void DrawButton(vk_window_lib::Frame& frame, const Button& button, const 
     DrawCaption(frame, caption);
 }
 
+// Caches the grid and glyphs, then draws the board and controls onto the window canvas.
 class DemoView
 {
   public:
@@ -263,24 +270,32 @@ class DemoView
     {
         if (layout.panel.w <= 0 || layout.panel.h <= 0) return false;
 
-        auto& canvas = window_.GetCanvas();
+        vk_window_lib::Canvas& canvas = window_.GetCanvas();
         PrepareResources(canvas, layout);
-        const auto background = window_.GetDefaultBackground();
+        const vk_window_lib::Color background = window_.GetDefaultBackground();
         const bool dark = 2 * background.r + 5 * background.g + background.b < 4;
-        const auto counter_color = dark ? dark_ink : ink;
-        const auto result = canvas.Render([&](vk_window_lib::Frame& frame) {
+        vk_window_lib::Color counter_color = ink;
+
+        if (dark) counter_color = dark_ink;
+
+        // Frame records this redraw. The caller keeps the window dirty until Canvas reports Submitted.
+        const vk_window_lib::FrameResult result = canvas.Render([&](vk_window_lib::Frame& frame) {
             frame.DrawRect(layout.divider, rule);
             frame.DrawTexture(layout.panel, grid_background_, {.source_pixels = grid_source_pixels_});
             DrawCells(frame, layout, board, controls.hovered_cell);
             for (std::size_t i = 0; i < layout.captions.size(); ++i)
             {
-                auto caption = layout.captions[i];
-                if (dark) caption.color = i == 0 ? dark_ink : dark_muted;
+                Caption caption = layout.captions[i];
+
+                if (dark && i == 0) caption.color = dark_ink;
+
+                else if (dark) caption.color = dark_muted;
+
                 DrawCaption(frame, caption);
             }
             DrawCaption(frame, {layout.generation, std::to_string(board.Generation()), counter_size, counter_color});
             DrawCaption(frame, {layout.population, std::to_string(board.Population()), counter_size, counter_color});
-            for (const auto& button : layout.buttons)
+            for (const Button& button : layout.buttons)
             {
                 DrawButton(frame, button, controls);
             }
@@ -300,7 +315,7 @@ class DemoView
 
         // Round up the allocation, but sample only the panel's exact extent at fractional display scales.
         const vk_window_lib::PixelSize pixels{static_cast<int>(std::ceil(source.width)), static_cast<int>(std::ceil(source.height))};
-        auto texture = window_.GetDevice().CreateRenderTexture(pixels);
+        vk_window_lib::RenderTexture texture = window_.GetDevice().CreateRenderTexture(pixels);
         (void)canvas.Render(texture, [&](vk_window_lib::Frame& frame) { DrawGridBackground(frame, layout); });
         grid_background_ = std::move(texture);
         grid_source_pixels_ = source;

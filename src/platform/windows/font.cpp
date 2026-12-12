@@ -246,7 +246,7 @@ struct FontSource::Impl
                     }
                     if (rtl) dx = -dx;
 
-                    auto key = GlyphKey::FromShapedGlyph(face, run->glyphIndices[i]);
+                    GlyphKey key = GlyphKey::FromShapedGlyph(face, run->glyphIndices[i]);
                     if (!scalars.empty() && scalars[i] && !IsVariationSelector(scalars[i]) && run->glyphIndices[i])
                     {
                         UINT16 nominal = 0;
@@ -304,12 +304,12 @@ struct FontSource::Impl
 
         if (glyph) return GlyphKey::FromShapedGlyph(0, glyph);
 
-        if (const auto it = fallback.find(cp); it != fallback.end()) return it->second;
+        if (const decltype(fallback)::iterator it = fallback.find(cp); it != fallback.end()) return it->second;
 
         std::wstring text;
         AppendScalar(text, cp);
-        const auto layout = Shape(text, 16);
-        auto key = GlyphKey::FromShapedGlyph(0, 0);
+        const TextLayout layout = Shape(text, 16);
+        GlyphKey key = GlyphKey::FromShapedGlyph(0, 0);
 
         if (!layout.glyphs.empty() && layout.glyphs.front().key.IsShaped()) key = layout.glyphs.front().key;
 
@@ -325,7 +325,7 @@ FontSource::~FontSource() = default;
 
 LineMetrics FontSource::GetLineMetrics(int size) const
 {
-    const auto& m = impl_->metrics;
+    const DWRITE_FONT_METRICS& m = impl_->metrics;
     const float scale = static_cast<float>(size) / (m.ascent + m.descent);
     return {m.ascent * scale, m.descent * scale, m.lineGap * scale};
 }
@@ -354,16 +354,16 @@ RasterGlyph FontSource::Rasterize(GlyphKey key, int size, float shift) const
 
         key = impl_->ResolveScalar(cp);
     }
-    const auto glyph = static_cast<UINT16>(key.GetGlyphId());
+    const UINT16 glyph = static_cast<UINT16>(key.GetGlyphId());
 
     if (!glyph) return {};
 
-    const auto& face = impl_->faces[key.GetFaceIndex()];
+    const Impl::Face& face = impl_->faces[key.GetFaceIndex()];
     const float advance = 0;
     const DWRITE_GLYPH_OFFSET offset{};
     DWRITE_GLYPH_RUN run{face.font.Get(), impl_->EmSize(size) * face.relative_size, 1, &glyph, &advance, &offset, FALSE, 0};
     Microsoft::WRL::ComPtr<IDWriteGlyphRunAnalysis> analysis;
-    auto* factory = static_cast<IDWriteFactory2*>(impl_->factory.Get());
+    IDWriteFactory2* factory = static_cast<IDWriteFactory2*>(impl_->factory.Get());
     if (FAILED(factory->CreateGlyphRunAnalysis(&run, nullptr, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_MEASURING_MODE_NATURAL,
                                                DWRITE_GRID_FIT_MODE_DISABLED, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, shift, 0, &analysis)))
     {
