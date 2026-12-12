@@ -2742,13 +2742,15 @@ frame.DrawTexture({20, 20, 160, 80}, texture);
 
 内存中已有 RGBA 像素时，用 `CreateTexture` 上传。图像来自文件时，可以直接用 `LoadTexture`。创建或接收 `Texture` 值需包含 `<vk_window_lib/texture.hpp>`。上传在设备所属线程进行，纹理尺寸和更新区域都以物理像素计。
 
-颜色纹理在 GPU 上使用预乘线性 RGBA16。纹理过滤和 mipmap 生成会按不透明度加权颜色，避免透明像素产生彩边。不计暂存区和其他 mip 层，GPU 基础层每像素占 8 字节，保留原始 RGBA8 的 CPU 副本每像素占 4 字节。
+颜色纹理在 GPU 上使用预乘线性 RGBA16。纹理过滤和 mipmap 生成会按不透明度加权颜色，避免透明像素产生彩边。不计暂存区和其他 mip 层，GPU 基础层每像素占 8 字节，默认保留的原始 RGBA8 副本在 CPU 上每像素占 4 字节。
+
+两个 `CreateTexture` 重载和 `LoadTexture` 都可以在 mipmap 参数之后传入 `GraphicsDevice::TextureReadback`。现有调用沿用 `Exact`。主要用于绘制的纹理可以用 `device.CreateTexture(image, false, GraphicsDevice::TextureReadback::Gpu)` 省去 CPU 副本。这个选择对后续更新和所有视图都生效，不影响过滤和 mipmap 生成。
 
 设备的资源创建与加载函数须在所属线程调用（`ThreadError`），句柄须非空（`StateError`）且设备须可用（`DeviceUnavailableError`）。纹理尺寸或上传字节数无效时抛出 `TextureUsageError`。
 
 | `GraphicsDevice` 成员 | 说明 |
 | --- | --- |
-| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | 上传从左上角开始、紧密排列的非预乘 sRGB RGBA8。尺寸须为正，字节数须等于 `width × height × 4`。末尾参数设为 true 时生成 mipmap。须在可用设备的所属线程调用。 |
+| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | 上传从左上角开始、紧密排列的非预乘 sRGB RGBA8。尺寸须为正，字节数须等于 `width × height × 4`。`generate_mipmaps` 为 true 时生成 mipmap。须在可用设备的所属线程调用。 |
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | 上传图像的尺寸与 RGBA8 像素，参数校验与线程要求同上。 |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | 同步解码图像文件并上传。解码器读取第一张图像，应用方向元数据，并转为非预乘 sRGB RGBA8。须在可用设备的所属线程调用。 |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | 在设备所属线程创建单级渲染目标。宽高须为正数且在设备支持的范围内。 |
@@ -2798,7 +2800,7 @@ frame.DrawTexture({20, 20, 160, 80}, texture, {.filter = vk_window_lib::Canvas::
 | `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | 在设备所属线程用紧密排列的非预乘 sRGB RGBA8 覆盖非空区域，并重新生成已有的 mip 链。区域越界、为空或字节数不等于 `宽 × 高 × 4` 时抛出 `TextureUsageError`。空句柄或存在尚未提交的采样帧时抛出 `StateError`。已提交的绘制在队列中先于更新执行。 |
 | `void Reset() noexcept` | 释放当前句柄对纹理和设备的引用，使其变为空句柄。 |
 
-两个 `ReadPixels` 重载都返回上传字节的副本。[读回规则](#读回纹理与视图的像素)
+两个 `ReadPixels` 重载都遵循创建时选择的读回模式。[读回规则](#读回纹理与视图的像素)
 
 ### `RenderTexture` 离屏绘制目标
 
@@ -2979,11 +2981,11 @@ view.ReadPixels({(size.width - 64) / 2, (size.height - 64) / 2, 64, 64}).SavePng
 
 **接口与约束**
 
-在设备所属线程读回像素。读取画布或渲染纹理时会等待复制命令的栅栏。上传纹理从 CPU 副本返回原始字节，包括完全透明像素的 RGB。每次读回都返回独立的像素数据。
+在设备所属线程读回像素。`Exact` 模式的上传纹理从 CPU 副本返回最近上传或更新的 RGBA8 字节，包括完全透明像素的 RGB。画布、渲染纹理和 `Gpu` 模式的上传纹理读回时会等待 GPU 复制完成，并将预乘线性 RGBA16 转为非预乘 sRGB RGBA8。以 `Gpu` 模式上传时，完全透明像素的 RGB 会丢失，alpha 较小时 RGB 通道值可能有舍入误差。每次读回都返回独立的像素数据。
 
 | `Texture` / `RenderTexture` / `TextureView` 成员 | 说明 |
 | --- | --- |
-| `Image ReadPixels() const` | 按物理像素读取完整的第零级 mip。上传的 RGBA8 以存储时的值返回。渲染产生的像素会从预乘线性颜色转换为非预乘 sRGB RGBA8。 |
+| `Image ReadPixels() const` | 按物理像素读取完整的第零级 mip。只有 `Exact` 模式的上传纹理保证逐字节返回原始 RGBA8。 |
 | `Image ReadPixels(PixelRegion region) const` | 读取第零级 mip 中的非空矩形，坐标原点为纹理左上角。返回图像的宽高与该区域相同。 |
 
 像素区域无效时抛 `ArgumentError`，空句柄、活动写入者或缺少首次提交时抛 `StateError`，设备不可用时抛 `DeviceUnavailableError`。
@@ -3417,14 +3419,14 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 
 ### 查询库版本
 
-**修改示例**　编译时要求版本至少为 1.2.0，对应的整数为 `1 × 10000 + 2 × 100 + 0 = 10200`。CMake 中可用 `find_package(vk_window_lib 1.2.2 EXACT CONFIG REQUIRED)` 指定精确版本。
+**修改示例**　编译时要求版本至少为 1.3.0，对应的整数为 `1 × 10000 + 3 × 100 + 0 = 10300`。CMake 中可用 `find_package(vk_window_lib 1.3.0 EXACT CONFIG REQUIRED)` 指定精确版本。
 
 补充头文件 `<vk_window_lib/version.hpp>`
 
 头文件之后、main 之前
 
 ```cpp
-static_assert(vk_window_lib::kVersion >= 10200, "Requires vk_window_lib 1.2.0 or later");
+static_assert(vk_window_lib::kVersion >= 10300, "Requires vk_window_lib 1.3.0 or later");
 ```
 
 **接口与约束**

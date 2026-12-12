@@ -215,10 +215,11 @@ struct VulkanSharedResources
     GraphicsDevice::Status GetStatus() const noexcept;
     // Creates the shared upload command pool and initializes the upload context.
     void InitializeUploads();
-    // Creates an RGBA8 sRGB texture on the shared device and submits its upload.
-    std::shared_ptr<VulkanTexture> CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps = false);
+    // Uploads straight sRGB RGBA8 and retains the original bytes only for exact readback.
+    std::shared_ptr<VulkanTexture> CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps,
+                                                 GraphicsDevice::TextureReadback readback);
     std::shared_ptr<VulkanTexture> CreateRenderTexture(PixelSize size);
-    // Waits for the device to idle, replaces the texture region, and rebuilds the available mip chain.
+    // Submits a region update and rebuilds the available mip chain.
     void UpdateTexture(const std::shared_ptr<VulkanTexture>& texture, PixelRegion region, std::span<const unsigned char> rgba8);
     // Creates one single-channel atlas page on the shared device.
     std::shared_ptr<VulkanTexture> CreateAtlas(PixelSize size);

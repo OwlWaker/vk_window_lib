@@ -97,6 +97,15 @@ class GraphicsDevice
         Lost
     };
 
+    // Applies to the base mip of uploaded color textures and all their views.
+    enum class TextureReadback
+    {
+        // Retain the original RGBA8 bytes on the CPU, including RGB at zero alpha.
+        Exact,
+        // Read from the GPU on demand. This waits for a copy and can lose RGB at low or zero alpha.
+        Gpu
+    };
+
     // Constructs an empty device handle with IsValid false.
     GraphicsDevice() noexcept = default;
 
@@ -115,9 +124,11 @@ class GraphicsDevice
     // Checks resource ownership and sampling readiness on the device thread.
     bool CanSample(const TextureView& texture) const;
 
+    // Uploads straight sRGB RGBA8 for premultiplied linear sampling. Overloads without a readback argument use Exact.
     Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const;
-    // Submits straight sRGB RGBA8 pixels for premultiplied linear sampling and retains the original bytes for readback.
+    Texture CreateTexture(const Image& image, bool generate_mipmaps, TextureReadback readback) const;
     Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const;
+    Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps, TextureReadback readback) const;
     // Creates a single-level drawing target in physical pixels. Submit its first frame before sampling it.
     RenderTexture CreateRenderTexture(PixelSize size) const;
     // Accepts native shade(), Raylib-style main() or Shadertoy-style mainImage(). Optional vertex() uses the canvas interface.
@@ -127,6 +138,7 @@ class GraphicsDevice
     Shader LoadShader(std::string_view path, Shader::Format format = Shader::Format::Auto) const;
     // Decodes an image file and creates a texture on the device.
     Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const;
+    Texture LoadTexture(std::string_view path, bool generate_mipmaps, TextureReadback readback) const;
 
   private:
     friend struct detail::DeviceAccess;

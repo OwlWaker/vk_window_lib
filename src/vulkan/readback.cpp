@@ -84,6 +84,14 @@ std::vector<std::uint8_t> ReadImagePixels(const DeviceResources& device_resource
     copy.imageOffset = {region.x, region.y, 0};
     copy.imageExtent = {static_cast<uint32_t>(region.width), static_cast<uint32_t>(region.height), 1};
     vkCmdCopyImageToBuffer(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.buffer, 1, &copy);
+
+    // The fence waits for completion. Make the copy visible to host reads of the coherent mapping.
+    VkMemoryBarrier host_read{};
+    host_read.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    host_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_read, 0, nullptr, 0, nullptr);
+
     if (layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
     {
         TransitionImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layout, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,

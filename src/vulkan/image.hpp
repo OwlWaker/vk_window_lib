@@ -39,7 +39,7 @@ struct VulkanTexture
     const PixelSize size;
     // Bytes per texel of the device image (R8 glyphs or linear premultiplied RGBA16).
     const int bytes_per_pixel;
-    // Only uploaded color textures retain straight bytes. Premultiplication loses RGB at zero alpha.
+    // Exact readback retains straight RGBA8 bytes. An empty source selects GPU readback for public textures.
     Image source{};
     // Extends the lifetime of the logical device used by the image and descriptor.
     std::shared_ptr<DeviceResources> device_owner;

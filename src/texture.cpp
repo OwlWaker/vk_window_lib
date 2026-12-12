@@ -84,6 +84,11 @@ bool GraphicsDevice::CanSample(const TextureView& texture) const
 
 Texture GraphicsDevice::LoadTexture(std::string_view path, bool generate_mipmaps) const
 {
+    return LoadTexture(path, generate_mipmaps, TextureReadback::Exact);
+}
+
+Texture GraphicsDevice::LoadTexture(std::string_view path, bool generate_mipmaps, TextureReadback readback) const
+{
     if (!shared_) throw StateError("GraphicsDevice is not valid");
 
     RequireMainThread();
@@ -91,15 +96,25 @@ Texture GraphicsDevice::LoadTexture(std::string_view path, bool generate_mipmaps
     if (!IsUsable()) throw DeviceUnavailableError("GraphicsDevice is not usable");
 
     const Image image = Image::Load(path);
-    return CreateTexture(image, generate_mipmaps);
+    return CreateTexture(image, generate_mipmaps, readback);
 }
 
 Texture GraphicsDevice::CreateTexture(const Image& image, bool generate_mipmaps) const
 {
-    return CreateTexture(image.size, image.rgba8, generate_mipmaps);
+    return CreateTexture(image, generate_mipmaps, TextureReadback::Exact);
+}
+
+Texture GraphicsDevice::CreateTexture(const Image& image, bool generate_mipmaps, TextureReadback readback) const
+{
+    return CreateTexture(image.size, image.rgba8, generate_mipmaps, readback);
 }
 
 Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps) const
+{
+    return CreateTexture(size, rgba8, generate_mipmaps, TextureReadback::Exact);
+}
+
+Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps, TextureReadback readback) const
 {
     const std::shared_ptr<VulkanSharedResources> resources = detail::DeviceAccess::Get(*this);
 
@@ -109,7 +124,7 @@ Texture GraphicsDevice::CreateTexture(PixelSize size, std::span<const std::uint8
 
     if (!IsUsable()) throw DeviceUnavailableError("GraphicsDevice is not usable");
 
-    return Texture(TextureView(*this, resources->CreateTexture(size, rgba8, generate_mipmaps)));
+    return Texture(TextureView(*this, resources->CreateTexture(size, rgba8, generate_mipmaps, readback)));
 }
 
 RenderTexture GraphicsDevice::CreateRenderTexture(PixelSize size) const

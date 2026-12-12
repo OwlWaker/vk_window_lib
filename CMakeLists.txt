@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vk_window_lib VERSION 1.2.2 LANGUAGES C CXX)
+project(vk_window_lib VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

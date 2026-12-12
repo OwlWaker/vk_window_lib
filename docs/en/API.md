@@ -2742,13 +2742,15 @@ frame.DrawTexture({20, 20, 160, 80}, texture);
 
 Use `CreateTexture` for pixels already in memory and `LoadTexture` for an image file. Include `<vk_window_lib/texture.hpp>` when creating or receiving a `Texture`. Uploads run on the device’s owning thread. Texture dimensions and update regions use physical pixels.
 
-Color textures use premultiplied linear RGBA16 on the GPU. Filtering and mipmap generation weight colors by opacity, so transparent pixels do not add a colored fringe. The base level takes 8 bytes per pixel on the GPU and the original RGBA8 copy takes 4 bytes per pixel on the CPU, excluding staging and mip levels.
+Color textures use premultiplied linear RGBA16 on the GPU. Filtering and mipmap generation weight colors by opacity, so transparent pixels do not add a colored fringe. The base level takes 8 bytes per pixel on the GPU and the default RGBA8 copy takes 4 bytes per pixel on the CPU, excluding staging and mip levels.
+
+Both `CreateTexture` overloads and `LoadTexture` accept a final `GraphicsDevice::TextureReadback` argument after the mipmap flag. Existing calls use `Exact`. For textures used mainly for drawing, `device.CreateTexture(image, false, GraphicsDevice::TextureReadback::Gpu)` skips the CPU copy. This choice also applies to updates and all views of that texture. It does not change filtering or mipmap generation.
 
 Creating or loading a GPU resource requires the owning thread (`ThreadError`), a nonempty handle (`StateError`) and a usable device (`DeviceUnavailableError`). Invalid texture dimensions or upload byte counts raise `TextureUsageError`.
 
 | `GraphicsDevice` member | Behavior |
 | --- | --- |
-| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Uploads tightly packed straight sRGB RGBA8 from the top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set the last argument to generate mipmaps. Requires a usable device and its owning thread. |
+| `Texture CreateTexture(PixelSize size, std::span<const std::uint8_t> rgba8, bool generate_mipmaps = false) const` | Uploads tightly packed straight sRGB RGBA8 from the top left. Dimensions must be positive and the byte count must equal `width × height × 4`. Set `generate_mipmaps` to true to generate mipmaps. Requires a usable device and its owning thread. |
 | `Texture CreateTexture(const Image& image, bool generate_mipmaps = false) const` | Uploads the size and RGBA8 data of an image under the same validation and threading rules. |
 | `Texture LoadTexture(std::string_view path, bool generate_mipmaps = false) const` | Decodes an image file synchronously and uploads it. The decoder takes the first image, applies its orientation metadata and converts to straight sRGB RGBA8. Requires a usable device and its owning thread. |
 | `RenderTexture CreateRenderTexture(PixelSize size) const` | Allocates a single-level target on the owner thread. Width and height must be positive and within device limits. |
@@ -2798,7 +2800,7 @@ frame.DrawTexture({20, 20, 160, 80}, texture, {.filter = vk_window_lib::Canvas::
 | `void Update(PixelRegion region, std::span<const std::uint8_t> rgba8)` | Replaces a nonempty region on the device thread with packed straight sRGB RGBA8, then rebuilds existing mipmaps. Invalid bounds or byte counts other than `width × height × 4` raise `TextureUsageError`. An empty handle or an unsubmitted sampling frame raises `StateError`. Submitted draws precede the update on the queue. |
 | `void Reset() noexcept` | Releases this handle’s texture and device references and leaves it empty. |
 
-Both `ReadPixels` overloads return a copy of the uploaded bytes. [Readback rules](#read-pixels-from-textures-and-views)
+Both `ReadPixels` overloads follow the readback mode chosen at creation. [Readback rules](#read-pixels-from-textures-and-views)
 
 ### `RenderTexture` offscreen targets
 
@@ -2979,11 +2981,11 @@ view.ReadPixels({(size.width - 64) / 2, (size.height - 64) / 2, 64, 64}).SavePng
 
 **Reference**
 
-Read back on the device thread. Reading a canvas or render texture waits for the copy fence. Uploaded textures return the original bytes from a CPU copy, including RGB under zero alpha. Every result owns its pixels.
+Read back on the device thread. In `Exact` mode, uploaded textures return the latest RGBA8 bytes from a CPU copy, including RGB under zero alpha. Reading a canvas, a render texture or an uploaded texture in `Gpu` mode waits for the GPU copy and converts premultiplied linear RGBA16 to straight sRGB RGBA8. For uploaded textures in `Gpu` mode, fully transparent pixels lose their RGB and low alpha can cause rounding errors. Every result owns its pixels.
 
 | `Texture` / `RenderTexture` / `TextureView` member | Behavior |
 | --- | --- |
-| `Image ReadPixels() const` | Reads the whole base mip in physical pixels. Uploaded RGBA8 is returned as stored. Rendered pixels are converted from premultiplied linear color to straight sRGB RGBA8. |
+| `Image ReadPixels() const` | Reads the whole base mip in physical pixels. Only uploaded textures in `Exact` mode preserve the original RGBA8 bytes exactly. |
 | `Image ReadPixels(PixelRegion region) const` | Reads a nonempty rectangle from the base mip. The origin is the top left of the texture. The returned image has the dimensions of the region. |
 
 An invalid pixel region raises `ArgumentError`. An empty handle, active writer or missing first submission raises `StateError`. An unusable device raises `DeviceUnavailableError`.
@@ -3417,14 +3419,14 @@ On Windows, if you need `windows.h` or `windowsx.h`, include them before the lib
 
 ### Check the library version
 
-**Edit the example** · Require at least 1.2.0 at compile time. Its encoded value is `1 × 10000 + 2 × 100 + 0 = 10200`. For an exact version in CMake use `find_package(vk_window_lib 1.2.2 EXACT CONFIG REQUIRED)`.
+**Edit the example** · Require at least 1.3.0 at compile time. Its encoded value is `1 × 10000 + 3 × 100 + 0 = 10300`. For an exact version in CMake use `find_package(vk_window_lib 1.3.0 EXACT CONFIG REQUIRED)`.
 
 Additional headers · `<vk_window_lib/version.hpp>`
 
 After the includes, before main
 
 ```cpp
-static_assert(vk_window_lib::kVersion >= 10200, "Requires vk_window_lib 1.2.0 or later");
+static_assert(vk_window_lib::kVersion >= 10300, "Requires vk_window_lib 1.3.0 or later");
 ```
 
 **Reference**

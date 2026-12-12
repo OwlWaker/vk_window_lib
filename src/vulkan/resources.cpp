@@ -225,7 +225,7 @@ void BlitCanvas(VkCommandBuffer cmd, VkImage source, VkImage target, VkExtent2D 
 }
 
 static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<DeviceResources>& device, PixelSize size, VkFormat format,
-                                                         int bytes_per_pixel, std::uint32_t mip_levels = 1)
+                                                         int bytes_per_pixel, std::uint32_t mip_levels = 1, bool gpu_readback = false)
 {
     if (size.width <= 0 || size.height <= 0) throw TextureUsageError("Texture size must be positive");
 
@@ -236,11 +236,12 @@ static std::shared_ptr<VulkanTexture> CreateTextureImage(const std::shared_ptr<D
     VkFormatFeatureFlags features =
         VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 
-    if (mip_levels > 1)
+    if (gpu_readback || mip_levels > 1)
     {
         usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+        features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
     }
+    if (mip_levels > 1) features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
     texture->attachment = CreateImage(*device, extent, format, usage, features, mip_levels);
     return texture;
 }
@@ -356,7 +357,7 @@ std::shared_ptr<VulkanTexture> VulkanSharedResources::GetWhiteTexture()
     if (!white_texture)
     {
         constexpr std::array<unsigned char, 4> white{255, 255, 255, 255};
-        white_texture = CreateTexture({1, 1}, white);
+        white_texture = CreateTexture({1, 1}, white, false, GraphicsDevice::TextureReadback::Gpu);
     }
     return white_texture;
 }
@@ -376,7 +377,8 @@ catch (const VulkanError& error)
     throw;
 }
 
-std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps)
+std::shared_ptr<VulkanTexture> VulkanSharedResources::CreateTexture(PixelSize size, std::span<const unsigned char> rgba8, bool generate_mipmaps,
+                                                                    GraphicsDevice::TextureReadback readback)
 try
 {
     device_resources->RequireMainThread("CreateTexture");
@@ -394,8 +396,9 @@ try
         mip_levels = std::bit_width(max_dimension);
     }
 
-    std::shared_ptr<VulkanTexture> texture = CreateTextureImage(device_resources, size, kCanvasFormat, 8, mip_levels);
-    texture->source = {size, {rgba8.begin(), rgba8.end()}};
+    const bool gpu_readback = readback == GraphicsDevice::TextureReadback::Gpu;
+    std::shared_ptr<VulkanTexture> texture = CreateTextureImage(device_resources, size, kCanvasFormat, 8, mip_levels, gpu_readback);
+    if (!gpu_readback) texture->source = {size, {rgba8.begin(), rgba8.end()}};
     texture->set = AllocateSampledImageDescriptor(*device_resources, texture->attachment.view, texture->pool_owner);
 
     UploadPixels(*device_resources, uploads, texture, {0, 0, size.width, size.height}, rgba8);
@@ -449,6 +452,8 @@ void VulkanSharedResources::UpdateTexture(const std::shared_ptr<VulkanTexture>& 
     if (rgba8.size() != expected_size) throw TextureUsageError("Texture update data has the wrong size");
 
     UploadPixels(*device_resources, uploads, texture, region, rgba8);
+
+    if (texture->source.rgba8.empty()) return;
 
     // Publish the CPU copy only after the queue accepted the complete update.
     const std::size_t row_bytes = std::size_t(region.width) * 4;

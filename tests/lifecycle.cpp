@@ -1,10 +1,12 @@
 #include <iostream>
+#include <memory>
 
 #include <vk_window_lib/application.hpp>
 #include <vk_window_lib/errors.hpp>
 
 #include "render_checks.hpp"
 #include "texture.hpp"
+#include "vulkan/image.hpp"
 #include "vulkan/resources.hpp"
 
 using namespace vk_window_lib;
@@ -58,6 +60,38 @@ void TestRollback(Window& window)
     CheckTest(texture.ReadPixels().rgba8 == red_pixel.rgba8, "Failed update changed source pixels");
     Render(canvas, target, [&](Frame& f) { f.DrawTexture(rect, texture); });
     CheckPixel(target.ReadPixels(), 0, 0, red, "Rendering after a callback exception");
+}
+
+void TestTextureReadback(Window& window)
+{
+    const GraphicsDevice device = window.GetDevice();
+    using Readback = GraphicsDevice::TextureReadback;
+    const Image source{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 0}};
+    const Image patch{{1, 1}, {12, 47, 86, 3}};
+    Texture exact = device.CreateTexture(source, false, Readback::Exact);
+    CheckTest(exact.ReadPixels().rgba8 == source.rgba8, "Exact readback lost hidden RGB");
+    exact.Update({1, 0, 1, 1}, patch.rgba8);
+    CheckTest(exact.ReadPixels({1, 0, 1, 1}).rgba8 == patch.rgba8, "Exact readback lost low-alpha precision");
+
+    const RenderTexture target = device.CreateRenderTexture({2, 1});
+    const float px = 1 / window.GetDisplayScale();
+    for (bool mipmaps : {false, true})
+    {
+        Texture texture;
+        if (mipmaps) texture = device.CreateTexture(source, true, Readback::Gpu);
+        else texture = device.CreateTexture(source.size, source.rgba8, false, Readback::Gpu);
+        const TextureView view = texture;
+        const std::shared_ptr<VulkanTexture> resource = detail::TextureAccess::GetResource(view);
+        CheckTest(resource->source.rgba8.capacity() == 0, "GPU readback retained a CPU copy");
+        CheckPixel(view.ReadPixels(), 1, 0, {0, 0, 0, 0}, "GPU readback exposed hidden RGB");
+        texture.Update({1, 0, 1, 1}, green_pixel.rgba8);
+        ExpectError<TextureUsageError>([&] { texture.Update({2, 0, 1, 1}, red_pixel.rgba8); }, "Out-of-bounds GPU update succeeded");
+        CheckTest(view.ReadPixels({1, 0, 1, 1}).rgba8 == green_pixel.rgba8, "GPU readback missed an update");
+        CheckPixel(texture.ReadPixels(), 0, 0, red, "GPU update changed an adjacent pixel");
+        CheckTest(resource->source.rgba8.capacity() == 0, "GPU update allocated a CPU copy");
+        Render(window.GetCanvas(), target, [&](Frame& f) { f.DrawTexture({0, 0, 2 * px, px}, view); });
+        CheckPixel(target.ReadPixels(), 1, 0, {0, 255, 0, 255}, "Sampling after GPU readback");
+    }
 }
 
 void TestSharedUploads(Window& first, Window::Options options)
@@ -155,6 +189,7 @@ try
     options.height = 100;
     Window window(options);
     TestRollback(window);
+    TestTextureReadback(window);
     TestSharedUploads(window, options);
     TestText(window);
     TestDeviceRecovery(window, options);
