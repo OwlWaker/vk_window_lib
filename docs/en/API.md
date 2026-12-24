@@ -414,7 +414,11 @@ Enable transparency and request the system glass material. Keep the default tran
 ```cpp
 vk_window_lib::Window::Options options;
 options.transparent = true;
-options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+#if defined(_WIN32)
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Acrylic;
+#elif defined(__APPLE__)
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::LiquidGlass;
+#endif
 vk_window_lib::Window window(options);
 ```
 
@@ -881,9 +885,9 @@ window.SetBackdrop(backdrop);
 | `None` | Default. No material or supported fields. |
 | `VisualEffect` | AppKit supports `within_window`, `state`, `emphasized` and `corner_radius`. |
 | `LiquidGlass` | Supports `corner_radius`, `clear_glass` and `tint`. `interactive` requires macOS 27 or later and a supporting SDK. |
-| `Mica`, `DesktopAcrylic` | Windows DWM controls both effects. All seven flags are false. |
+| `Mica`, `MicaAlt`, `Acrylic` | Windows DWM controls all three effects. All seven flags are false. |
 
-On Windows 11 build 22621 and later, the DWM system backdrop uses Desktop Acrylic for `Glass`, `Menu`, `Popover` and `ToolTip`, and Mica for the other enabled materials. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
+Windows 11 build 22621 and later support `Mica`, `MicaAlt` and `Acrylic`. DWM controls activation, mask shape, tint and interaction. An unavailable DWM backdrop raises `WindowError` and preserves the previous request.
 
 ### Configure the native backdrop
 
@@ -902,9 +906,13 @@ if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F9).pressed)
 {
     vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
 
-    if (backdrop.material == vk_window_lib::Window::Backdrop::Material::None) backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
-
-    else backdrop.material = vk_window_lib::Window::Backdrop::Material::None;
+    using Material = vk_window_lib::Window::Backdrop::Material;
+#if defined(_WIN32)
+    constexpr auto material = Material::Acrylic;
+#elif defined(__APPLE__)
+    constexpr auto material = Material::LiquidGlass;
+#endif
+    backdrop.material = backdrop.material == Material::None ? material : Material::None;
 
     window.SetBackdrop(backdrop);
 }
@@ -930,15 +938,17 @@ At window construction, set `transparent = true` to allow a native material behi
 | `std::optional<Color> tint = std::nullopt` | Optional Liquid Glass tint as a `Color` with finite components. |
 | `bool interactive = false` | Enables Liquid Glass interactive feedback on macOS 27 and later when built with a supporting SDK. |
 
-| `Window::Backdrop::Material` | Description |
-| --- | --- |
-| `None` | Disables the effect. |
-| `Titlebar`, `Selection`, `Menu`, `Popover`, `Sidebar` | Native materials for title bars, selections, menus, popovers and sidebars, respectively. |
-| `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | Native header/footer, sheet, window background and HUD materials. |
-| `FullScreenUI`, `ToolTip`, `ContentBackground` | Native fullscreen UI, tooltip and content area materials. |
-| `UnderWindowBackground`, `UnderPageBackground` | Native materials beneath a window background and document page, respectively. |
-| `Glass` | On macOS, uses `NSGlassEffectView` on version 26 and later when built with a supporting SDK. Otherwise uses `UnderWindowBackground`. |
-| `Count` | Enum range sentinel. Passing it as a material raises `ArgumentError`. |
+`Material` exposes only the target platform’s materials. Use `None` on either platform to disable the effect.
+
+| Platform | `Window::Backdrop::Material` | Description |
+| --- | --- | --- |
+| Windows | `Mica`, `MicaAlt`, `Acrylic` | Mica, Mica Alt and Desktop Acrylic, respectively. |
+| macOS | `LiquidGlass` | On macOS, uses `NSGlassEffectView` on version 26 and later when built with a supporting SDK. Otherwise uses `UnderWindowBackground`. |
+| macOS | `Titlebar`, `Selection`, `Menu`, `Popover`, `Sidebar` | Native materials for title bars, selections, menus, popovers and sidebars, respectively. |
+| macOS | `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | Native header/footer, sheet, window background and HUD materials. |
+| macOS | `FullScreenUI`, `ToolTip`, `ContentBackground` | Native fullscreen UI, tooltip and content area materials. |
+| macOS | `UnderWindowBackground`, `UnderPageBackground` | Native materials beneath a window background and document page, respectively. |
+| Both | `Count` | Enum range sentinel. Passing it as a material raises `ArgumentError`. |
 
 | `Window::Backdrop::State` | Description |
 | --- | --- |

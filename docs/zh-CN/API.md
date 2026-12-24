@@ -414,7 +414,11 @@ vk_window_lib::Window window(options);
 ```cpp
 vk_window_lib::Window::Options options;
 options.transparent = true;
-options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
+#if defined(_WIN32)
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::Acrylic;
+#elif defined(__APPLE__)
+options.backdrop.material = vk_window_lib::Window::Backdrop::Material::LiquidGlass;
+#endif
 vk_window_lib::Window window(options);
 ```
 
@@ -881,9 +885,9 @@ window.SetBackdrop(backdrop);
 | `None` | 默认值。无材质，各项均不支持。 |
 | `VisualEffect` | AppKit 支持 `within_window`、`state`、`emphasized`、`corner_radius`。 |
 | `LiquidGlass` | 支持 `corner_radius`、`clear_glass`、`tint`。`interactive` 需要 macOS 27 或更高版本及相应 SDK。 |
-| `Mica`, `DesktopAcrylic` | 均由 Windows DWM 控制，七个支持标志均为假。 |
+| `Mica`, `MicaAlt`, `Acrylic` | 均由 Windows DWM 控制，七个支持标志均为假。 |
 
-在 Windows 11 build 22621 及更新版本上，`Glass`、`Menu`、`Popover` 和 `ToolTip` 映射到 DWM 的 Desktop Acrylic，其余启用的材质映射到 Mica。激活状态、遮罩形状、色调和交互由 DWM 管理。DWM 无法应用背景时抛出 `WindowError` 并保留之前的请求。
+Windows 11 build 22621 及更新版本支持 `Mica`、`MicaAlt` 和 `Acrylic`。DWM 管理激活状态、遮罩形状、色调和交互。无法应用背景时抛出 `WindowError` 并保留之前的请求。
 
 ### 设置原生背景效果
 
@@ -902,9 +906,13 @@ if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F9).pressed)
 {
     vk_window_lib::Window::Backdrop backdrop = window.GetBackdrop();
 
-    if (backdrop.material == vk_window_lib::Window::Backdrop::Material::None) backdrop.material = vk_window_lib::Window::Backdrop::Material::Glass;
-
-    else backdrop.material = vk_window_lib::Window::Backdrop::Material::None;
+    using Material = vk_window_lib::Window::Backdrop::Material;
+#if defined(_WIN32)
+    constexpr auto material = Material::Acrylic;
+#elif defined(__APPLE__)
+    constexpr auto material = Material::LiquidGlass;
+#endif
+    backdrop.material = backdrop.material == Material::None ? material : Material::None;
 
     window.SetBackdrop(backdrop);
 }
@@ -930,15 +938,17 @@ if (input.GetSnapshot().GetState(vk_window_lib::Input::Key::F9).pressed)
 | `std::optional<Color> tint = std::nullopt` | 可选的 Liquid Glass 着色，使用分量有限的 `Color`。 |
 | `bool interactive = false` | 用支持该接口的 SDK 构建后，在 macOS 27 及更新版本上启用 Liquid Glass 交互反馈。 |
 
-| `Window::Backdrop::Material` | 说明 |
-| --- | --- |
-| `None` | 关闭背景效果。 |
-| `Titlebar`, `Selection`, `Menu`, `Popover`, `Sidebar` | 分别使用系统标题栏、选区、菜单、弹出框和侧栏材质。 |
-| `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | 分别使用系统页眉或页脚、附属面板、窗口背景和 HUD 材质。 |
-| `FullScreenUI`, `ToolTip`, `ContentBackground` | 分别使用系统全屏界面、工具提示和内容区材质。 |
-| `UnderWindowBackground`, `UnderPageBackground` | 分别使用系统窗口背景下方和文档页面下方的材质。 |
-| `Glass` | 在 macOS 上，用支持该接口的 SDK 构建后，26 及更新版本使用 `NSGlassEffectView`。其他 macOS 配置使用 `UnderWindowBackground`。 |
-| `Count` | 枚举范围标记，传入时抛出 `ArgumentError`。 |
+`Material` 只公开当前目标平台的材质。两个平台都可以用 `None` 关闭效果。
+
+| 平台 | `Window::Backdrop::Material` | 说明 |
+| --- | --- | --- |
+| Windows | `Mica`, `MicaAlt`, `Acrylic` | 分别使用云母、替代云母和桌面亚克力。 |
+| macOS | `LiquidGlass` | 在 macOS 上，用支持该接口的 SDK 构建后，26 及更新版本使用 `NSGlassEffectView`。其他 macOS 配置使用 `UnderWindowBackground`。 |
+| macOS | `Titlebar`, `Selection`, `Menu`, `Popover`, `Sidebar` | 分别使用系统标题栏、选区、菜单、弹出框和侧栏材质。 |
+| macOS | `HeaderView`, `Sheet`, `WindowBackground`, `HudWindow` | 分别使用系统页眉或页脚、附属面板、窗口背景和 HUD 材质。 |
+| macOS | `FullScreenUI`, `ToolTip`, `ContentBackground` | 分别使用系统全屏界面、工具提示和内容区材质。 |
+| macOS | `UnderWindowBackground`, `UnderPageBackground` | 分别使用系统窗口背景下方和文档页面下方的材质。 |
+| 通用 | `Count` | 枚举范围标记，传入时抛出 `ArgumentError`。 |
 
 | `Window::Backdrop::State` | 说明 |
 | --- | --- |

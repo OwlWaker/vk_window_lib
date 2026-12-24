@@ -413,33 +413,37 @@ void BackdropRelease::operator()(void*) const noexcept
     // DWM holds the backdrop as a window attribute.
 }
 
-Window::BackdropSupport GetNativeBackdropSupport(Window::Backdrop::Material material)
+struct NativeBackdrop
 {
+    Window::BackdropSupport::Effect effect;
+    DWM_SYSTEMBACKDROP_TYPE type;
+};
+
+static NativeBackdrop GetNativeBackdrop(Window::Backdrop::Material material)
+{
+    using Material = Window::Backdrop::Material;
     using Effect = Window::BackdropSupport::Effect;
     switch (material)
     {
-    case Window::Backdrop::Material::None: return {};
-    case Window::Backdrop::Material::Menu:
-    case Window::Backdrop::Material::Popover:
-    case Window::Backdrop::Material::ToolTip:
-    case Window::Backdrop::Material::Glass: return {.effect = Effect::DesktopAcrylic};
-    default: return {.effect = Effect::Mica};
+    case Material::None: return {Effect::None, DWMSBT_NONE};
+    case Material::Mica: return {Effect::Mica, DWMSBT_MAINWINDOW};
+    case Material::MicaAlt: return {Effect::MicaAlt, DWMSBT_TABBEDWINDOW};
+    case Material::Acrylic: return {Effect::Acrylic, DWMSBT_TRANSIENTWINDOW};
+    default: throw ArgumentError("Invalid Windows backdrop material");
     }
+}
+
+Window::BackdropSupport GetNativeBackdropSupport(Window::Backdrop::Material material)
+{
+    return {.effect = GetNativeBackdrop(material).effect};
 }
 
 void ApplyNativeBackdrop(GLFWwindow* window, const Window::Backdrop& backdrop, std::unique_ptr<void, BackdropRelease>&)
 {
     HWND hwnd = static_cast<HWND>(GetNativeWindowHandle(window));
     WindowStyle& style = GetStyle(hwnd);
-    using Effect = Window::BackdropSupport::Effect;
-    const Effect effect = GetNativeBackdropSupport(backdrop.material).effect;
-    if (effect == Effect::None && !style.backdrop) return;
-    DWM_SYSTEMBACKDROP_TYPE type = DWMSBT_TRANSIENTWINDOW;
-
-    if (effect == Effect::None) type = DWMSBT_NONE;
-
-    else if (effect == Effect::Mica) type = DWMSBT_MAINWINDOW;
-
+    const DWM_SYSTEMBACKDROP_TYPE type = GetNativeBackdrop(backdrop.material).type;
+    if (type == DWMSBT_NONE && !style.backdrop) return;
     if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type))))
     {
         throw WindowError("The requested DWM backdrop is unavailable");

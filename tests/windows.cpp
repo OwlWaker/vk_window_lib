@@ -133,25 +133,33 @@ void CheckBackdrop(Window::Options options)
     Check(window.GetDefaultBackground().a == 0, "transparent clear");
     using Material = Window::Backdrop::Material;
     using Effect = Window::BackdropSupport::Effect;
-    for (Material material : {Material::Glass, Material::Menu, Material::Sidebar, Material::Titlebar, Material::None})
+    struct Case
+    {
+        Material material;
+        Effect effect;
+        DWM_SYSTEMBACKDROP_TYPE type;
+    };
+    constexpr Case cases[] = {
+        {Material::Acrylic, Effect::Acrylic, DWMSBT_TRANSIENTWINDOW},
+        {Material::Mica, Effect::Mica, DWMSBT_MAINWINDOW},
+        {Material::MicaAlt, Effect::MicaAlt, DWMSBT_TABBEDWINDOW},
+        {Material::None, Effect::None, DWMSBT_NONE},
+    };
+    for (const auto& [material, effect, type] : cases)
     {
         Window::Backdrop request;
         request.material = material;
         request.corner_radius = 47;
         window.SetBackdrop(request);
         const Window::BackdropSupport support = window.GetBackdropSupport();
-        const bool acrylic = material == Material::Glass || material == Material::Menu;
-        const bool none = material == Material::None;
-        Check(support.effect == (none ? Effect::None : acrylic ? Effect::DesktopAcrylic : Effect::Mica), "effect mapping");
+        Check(support.effect == effect, "effect mapping");
         Check(!support.corner_radius && !support.tint && !support.interactive && !support.within_window && !support.emphasized &&
                   !support.clear_glass && !support.state,
               "DWM options");
         Check(window.GetBackdrop().corner_radius == 47 && window.GetBackdrop().material == material, "request lost");
         DWM_SYSTEMBACKDROP_TYPE actual{};
         Check(SUCCEEDED(DwmGetWindowAttribute(static_cast<HWND>(window.GetNativeHandle()), DWMWA_SYSTEMBACKDROP_TYPE, &actual, sizeof(actual))) &&
-                  actual == (none      ? DWMSBT_NONE
-                             : acrylic ? DWMSBT_TRANSIENTWINDOW
-                                       : DWMSBT_MAINWINDOW),
+                  actual == type,
               "DWM effect");
     }
 }

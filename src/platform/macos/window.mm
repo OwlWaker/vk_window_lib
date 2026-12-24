@@ -137,7 +137,7 @@ static NSVisualEffectMaterial ToNativeMaterial(Window::Backdrop::Material materi
     case Window::Backdrop::Material::ToolTip: return NSVisualEffectMaterialToolTip;
     case Window::Backdrop::Material::ContentBackground: return NSVisualEffectMaterialContentBackground;
     case Window::Backdrop::Material::UnderPageBackground: return NSVisualEffectMaterialUnderPageBackground;
-    case Window::Backdrop::Material::Glass:
+    case Window::Backdrop::Material::LiquidGlass:
     case Window::Backdrop::Material::UnderWindowBackground: return NSVisualEffectMaterialUnderWindowBackground;
     case Window::Backdrop::Material::None:
     case Window::Backdrop::Material::Count: break;
@@ -181,7 +181,7 @@ Window::BackdropSupport GetNativeBackdropSupport(Window::Backdrop::Material mate
     using Effect = Window::BackdropSupport::Effect;
     if (material == Window::Backdrop::Material::None) return {};
 #if defined(MAC_OS_VERSION_26_0)
-    if (material == Window::Backdrop::Material::Glass)
+    if (material == Window::Backdrop::Material::LiquidGlass)
     {
         if (@available(macOS 26.0, *))
         {
@@ -211,7 +211,7 @@ static void* CreateWindowBackdrop(GLFWwindow* glfw_window, const Window::Backdro
         NSView* view = nil;
 
 #if defined(MAC_OS_VERSION_26_0)
-        if (backdrop.material == Window::Backdrop::Material::Glass)
+        if (backdrop.material == Window::Backdrop::Material::LiquidGlass)
         {
             if (@available(macOS 26.0, *))
             {
@@ -238,7 +238,7 @@ static void* CreateWindowBackdrop(GLFWwindow* glfw_window, const Window::Backdro
         }
 #endif
 
-        // Glass falls back to a window-wide background material on older systems or where the build SDK does not support it.
+        // Liquid Glass falls back to a window-wide background material on older systems or where the build SDK does not support it.
         if (!view)
         {
             NSVisualEffectView* effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];

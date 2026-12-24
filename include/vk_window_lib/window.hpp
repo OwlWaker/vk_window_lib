@@ -46,11 +46,20 @@ class Window
     // Window backdrop effect configuration.
     struct Backdrop
     {
-        // Semantic type of the window backdrop material. Non-Glass entries map to NSVisualEffectMaterial; Glass uses NSGlassEffectView.
+        // Native backdrop materials available on the target platform.
         enum class Material
         {
             // Disables the backdrop effect.
             None,
+#if defined(_WIN32)
+            // Windows DWM
+            Mica,
+            MicaAlt,
+            Acrylic,
+#elif defined(__APPLE__)
+            // macOS AppKit
+            // Liquid Glass on macOS 26 and later; older systems fall back to UnderWindowBackground.
+            LiquidGlass,
             // Title bar material.
             Titlebar,
             // Selection area material.
@@ -79,8 +88,7 @@ class Window
             UnderWindowBackground,
             // Material beneath a document page.
             UnderPageBackground,
-            // Liquid Glass on macOS 26 and later; older systems fall back to UnderWindowBackground.
-            Glass,
+#endif
             // Number of enumerators, used for range checks.
             Count
         };
@@ -104,15 +112,15 @@ class Window
         bool within_window = false;
         // Activation state of the material.
         State state = State::FollowsWindowActiveState;
-        // Whether to use the emphasized appearance; applies only to non-Glass materials.
+        // Whether to use the emphasized appearance for NSVisualEffectView.
         bool emphasized = false;
         // Requested radius in logical points. Zero disables masking, and the native effect applies at most 1024 points.
         float corner_radius = 0.0f;
-        // Uses the clearer Glass style; ignored by other materials.
+        // Uses the clearer Liquid Glass style; ignored by other materials.
         bool clear_glass = false;
-        // Glass tint; empty means no tint, and other materials ignore it.
+        // Liquid Glass tint; empty means no tint, and other materials ignore it.
         std::optional<Color> tint = std::nullopt;
-        // Glass interactive feedback; effective from macOS 27 and ignored by other materials.
+        // Liquid Glass interactive feedback; effective from macOS 27 and ignored by other materials.
         bool interactive = false;
     };
 
@@ -122,10 +130,11 @@ class Window
         enum class Effect
         {
             None,
-            VisualEffect,
-            LiquidGlass,
             Mica,
-            DesktopAcrylic
+            MicaAlt,
+            Acrylic,
+            VisualEffect,
+            LiquidGlass
         };
         Effect effect = Effect::None;
         bool within_window = false;
@@ -345,7 +354,7 @@ class Window
     Rect GetTitlebarRegion() const;
 
     // Sets the window backdrop effect.
-    // `options` — Material, compositing mode, activation state, corner radius, and Glass parameters.
+    // `options` — Material, compositing mode, activation state, corner radius, and Liquid Glass parameters.
     // Throws UsageError if an enumerator, corner radius, or tint is invalid, or a non-None material is requested while the window was created without
     // a transparent framebuffer.
     // Throws Error if the replacement native view could not be created. The previous effect is kept.
