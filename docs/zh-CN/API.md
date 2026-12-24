@@ -3429,14 +3429,14 @@ macOS 默认直接链接 MoltenVK。配置时设置 `VK_WINDOW_LIB_USE_VULKAN_LO
 
 ### 查询库版本
 
-**修改示例**　编译时要求版本至少为 1.3.0，对应的整数为 `1 × 10000 + 3 × 100 + 0 = 10300`。CMake 中可用 `find_package(vk_window_lib 1.3.0 EXACT CONFIG REQUIRED)` 指定精确版本。
+**修改示例**　编译时要求版本至少为 1.4.0，对应的整数为 `1 × 10000 + 4 × 100 + 0 = 10400`。CMake 中可用 `find_package(vk_window_lib 1.4.0 EXACT CONFIG REQUIRED)` 指定精确版本。
 
 补充头文件 `<vk_window_lib/version.hpp>`
 
 头文件之后、main 之前
 
 ```cpp
-static_assert(vk_window_lib::kVersion >= 10300, "Requires vk_window_lib 1.3.0 or later");
+static_assert(vk_window_lib::kVersion >= 10400, "Requires vk_window_lib 1.4.0 or later");
 ```
 
 **接口与约束**

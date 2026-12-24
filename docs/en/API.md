@@ -3429,14 +3429,14 @@ On Windows, if you need `windows.h` or `windowsx.h`, include them before the lib
 
 ### Check the library version
 
-**Edit the example** · Require at least 1.3.0 at compile time. Its encoded value is `1 × 10000 + 3 × 100 + 0 = 10300`. For an exact version in CMake use `find_package(vk_window_lib 1.3.0 EXACT CONFIG REQUIRED)`.
+**Edit the example** · Require at least 1.4.0 at compile time. Its encoded value is `1 × 10000 + 4 × 100 + 0 = 10400`. For an exact version in CMake use `find_package(vk_window_lib 1.4.0 EXACT CONFIG REQUIRED)`.
 
 Additional headers · `<vk_window_lib/version.hpp>`
 
 After the includes, before main
 
 ```cpp
-static_assert(vk_window_lib::kVersion >= 10300, "Requires vk_window_lib 1.3.0 or later");
+static_assert(vk_window_lib::kVersion >= 10400, "Requires vk_window_lib 1.4.0 or later");
 ```
 
 **Reference**
